@@ -42,7 +42,7 @@ async fn verified_download_lands_in_place_with_progress() {
     let dir = tempfile::tempdir().unwrap();
     let dest = dir.path().join("models").join("m.bin");
     let mut calls = Vec::new();
-    download(&url, &dest, &sha(&body), &AtomicBool::new(false), |d, t| {
+    download(&url, &dest, &sha(&body), None, &AtomicBool::new(false), |d, t| {
         calls.push((d, t))
     })
     .await
@@ -58,9 +58,16 @@ async fn hash_mismatch_deletes_file() {
     let url = serve(b"tampered".to_vec()).await;
     let dir = tempfile::tempdir().unwrap();
     let dest = dir.path().join("m.bin");
-    let err = download(&url, &dest, &sha(b"original"), &AtomicBool::new(false), |_, _| {})
-        .await
-        .unwrap_err();
+    let err = download(
+        &url,
+        &dest,
+        &sha(b"original"),
+        None,
+        &AtomicBool::new(false),
+        |_, _| {},
+    )
+    .await
+    .unwrap_err();
     assert!(matches!(err, DownloadError::HashMismatch { .. }), "{err}");
     assert!(!dest.exists());
     assert!(!dest.with_extension("part").exists());
@@ -71,9 +78,16 @@ async fn cancel_stops_and_cleans_up() {
     let url = serve(vec![7u8; 500_000]).await;
     let dir = tempfile::tempdir().unwrap();
     let dest = dir.path().join("m.bin");
-    let err = download(&url, &dest, &"0".repeat(64), &AtomicBool::new(true), |_, _| {})
-        .await
-        .unwrap_err();
+    let err = download(
+        &url,
+        &dest,
+        &"0".repeat(64),
+        None,
+        &AtomicBool::new(true),
+        |_, _| {},
+    )
+    .await
+    .unwrap_err();
     assert!(matches!(err, DownloadError::Cancelled));
     assert!(!dest.exists() && !dest.with_extension("part").exists());
 }
@@ -85,12 +99,29 @@ async fn http_error_is_reported() {
         "http://127.0.0.1:9/none",
         &dir.path().join("m.bin"),
         &"0".repeat(64),
+        None,
         &AtomicBool::new(false),
         |_, _| {},
     )
     .await
     .unwrap_err();
     assert!(matches!(err, DownloadError::Http(_)));
+}
+
+#[tokio::test]
+async fn refuses_unencrypted_remote_urls() {
+    let dir = tempfile::tempdir().unwrap();
+    let err = download(
+        "http://example.com/m.bin",
+        &dir.path().join("m.bin"),
+        &"0".repeat(64),
+        None,
+        &AtomicBool::new(false),
+        |_, _| {},
+    )
+    .await
+    .unwrap_err();
+    assert!(err.to_string().contains("未加密"), "{err}");
 }
 
 /// Network: run with `cargo test -- --ignored`. Hugging Face reports each LFS

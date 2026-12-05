@@ -27,6 +27,7 @@ const defaults: Settings = {
   autoAnswerDelayMs: 1200,
   opacity: 0.85,
   fontSize: 13,
+  proxy: "",
   hotkeys: {
     toggleOverlay: "Ctrl+Backslash",
     assist: "Ctrl+Shift+Enter",
@@ -206,6 +207,7 @@ describe("App", () => {
     (form.elements.namedItem("captureMic") as HTMLInputElement).checked = true;
     (form.elements.namedItem("userContext") as HTMLTextAreaElement).value = "我的履歷";
     (form.elements.namedItem("hotkey.assist") as HTMLInputElement).value = "Ctrl+J";
+    (form.elements.namedItem("proxy") as HTMLInputElement).value = " http://127.0.0.1:7890 ";
     ($("#key-anthropic") as HTMLInputElement).value = "  sk-ant-new  ";
     form.dispatchEvent(new Event("submit", { cancelable: true }));
 
@@ -215,6 +217,7 @@ describe("App", () => {
     expect(saved.captureMic).toBe(true);
     expect(saved.userContext).toBe("我的履歷");
     expect(saved.hotkeys.assist).toBe("Ctrl+J");
+    expect(saved.proxy).toBe("http://127.0.0.1:7890");
     expect(saved.hotkeys.toggleOverlay).toBe("Ctrl+Backslash");
     expect(saved.transcriptContextChars).toBe(6000);
     expect(saved.opacity).toBe(0.85);

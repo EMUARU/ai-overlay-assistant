@@ -455,6 +455,7 @@ export class App {
       "llmEffort",
       "answerLanguage",
       "userContext",
+      "proxy",
     ] as const) {
       this.field(name).value = String(s[name]);
     }
@@ -502,6 +503,7 @@ export class App {
       autoAnswer: this.field("autoAnswer").checked,
       autoAnswerDelayMs: Number(this.field("autoAnswerDelayMs").value),
       fontSize: Number(this.field("fontSize").value),
+      proxy: this.field("proxy").value.trim(),
       hotkeys,
     };
   }

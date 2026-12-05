@@ -26,7 +26,8 @@
         "resizable": true,
         "contentProtected": true,
         "minWidth": 320,
-        "minHeight": 360
+        "minHeight": 360,
+        "create": false
       }
     ],
     "security": {

@@ -127,6 +127,13 @@
 - F7.2 API 金鑰存在 Windows 認證管理員（不寫入設定檔），介面只顯示「已設定 / 未設定」。未設定時退回讀取 `ANTHROPIC_API_KEY` / `DEEPGRAM_API_KEY` 環境變數。**[自動：設定檔不含金鑰的測試]**
 - F7.3 一般設定存在 `%APPDATA%\dev.personal.ai-overlay-assistant\settings.json`；檔案缺欄位時使用預設值，檔案損毀時備份後重建。**[自動]**
 
+### F10 網路與隱私
+
+- F10.1 所有對外連線一律加密（Claude：HTTPS；Deepgram：WSS；模型下載：HTTPS）。程式拒絕連到非本機的未加密網址。**[自動]**
+- F10.2 Proxy 設定（`http://主機:連接埠`，可含帳密）：Deepgram 透過 HTTP CONNECT 通道連線（TLS 在通道內端對端建立）、模型下載與 AI 請求都走這個 Proxy；留空則用系統設定。格式錯誤時拒絕儲存。**[自動：Proxy 解析、CONNECT 通道（含帳密標頭）模擬測試]** **[人工]**
+- F10.3 不收集遙測或使用紀錄，不寫日誌檔。**[程式審查]**
+- F10.4 選擇本機 Whisper 時，聲音完全留在本機。**[程式審查]**
+
 ## 4. 非功能需求
 
 - N1 延遲：Deepgram 暫定文字在說話後約 1 秒內出現；按下「建議回答」後，第一個字在 Opus + effort low 下通常數秒內出現。**[人工]**

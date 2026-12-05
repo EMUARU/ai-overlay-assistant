@@ -32,6 +32,8 @@ pub struct DeepgramConfig {
     pub keepalive: Duration,
     /// After CloseStream, wait at most this long for the final results.
     pub close_timeout: Duration,
+    /// Tunnel through this HTTP proxy when set.
+    pub proxy: Option<crate::net::ProxyConfig>,
 }
 
 impl DeepgramConfig {
@@ -44,6 +46,7 @@ impl DeepgramConfig {
             sample_rate: crate::dsp::TARGET_RATE,
             keepalive: Duration::from_secs(4),
             close_timeout: Duration::from_secs(5),
+            proxy: None,
         }
     }
 
@@ -217,13 +220,26 @@ type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<t
 
 async fn connect(cfg: &DeepgramConfig) -> Result<Ws, DgError> {
     let url = cfg.listen_url().map_err(|e| DgError::Connect(e.to_string()))?;
+    crate::net::require_encrypted(&url).map_err(|e| DgError::BadRequest(0, e))?;
+    let host = url.host_str().unwrap_or_default().to_string();
+    let port = url.port_or_known_default().unwrap_or(443);
     let mut request = url
         .as_str()
         .into_client_request()
         .map_err(|e| DgError::Connect(e.to_string()))?;
     let auth = HeaderValue::from_str(&format!("Token {}", cfg.api_key)).map_err(|_| DgError::Auth(0))?;
     request.headers_mut().insert("Authorization", auth);
-    match tokio_tungstenite::connect_async(request).await {
+    let result = match &cfg.proxy {
+        Some(proxy) => {
+            let tcp = crate::net::connect_via_proxy(proxy, &host, port)
+                .await
+                .map_err(DgError::Connect)?;
+            // TLS is negotiated end-to-end inside the tunnel.
+            tokio_tungstenite::client_async_tls(request, tcp).await
+        }
+        None => tokio_tungstenite::connect_async(request).await,
+    };
+    match result {
         Ok((ws, _)) => Ok(ws),
         Err(tungstenite::Error::Http(resp)) => {
             let status = resp.status().as_u16();

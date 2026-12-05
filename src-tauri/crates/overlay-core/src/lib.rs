@@ -7,6 +7,7 @@
 pub mod deepgram;
 pub mod dsp;
 pub mod models;
+pub mod net;
 pub mod settings;
 pub mod stt;
 pub mod vad;

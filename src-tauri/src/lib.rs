@@ -350,13 +350,25 @@ async fn download_model(app: AppHandle, model: WhisperModel) -> Result<(), Strin
     let dest = models::path_in(&state.models_dir, model);
     let cancel = state.download_cancel.clone();
     let mut last_emit = 0u64;
-    let result = models::download(&models::url(model), &dest, info.sha256, &cancel, |done, total| {
-        // Throttle to about every 1 MB.
-        if done == 0 || done - last_emit >= 1 << 20 || Some(done) == total {
-            last_emit = done;
-            let _ = app.emit("model-download", DownloadProgress { model, done, total });
-        }
-    })
+    let proxy = state
+        .settings
+        .lock()
+        .ok()
+        .and_then(|s| overlay_core::net::parse_proxy(&s.proxy).ok().flatten());
+    let result = models::download(
+        &models::url(model),
+        &dest,
+        info.sha256,
+        proxy.as_ref(),
+        &cancel,
+        |done, total| {
+            // Throttle to about every 1 MB.
+            if done == 0 || done - last_emit >= 1 << 20 || Some(done) == total {
+                last_emit = done;
+                let _ = app.emit("model-download", DownloadProgress { model, done, total });
+            }
+        },
+    )
     .await;
     state.downloading.store(false, Ordering::SeqCst);
     result.map_err(|e| e.to_string())
@@ -454,6 +466,33 @@ pub fn run() {
                 frontend_ready: AtomicBool::new(false),
                 settings_backup: Mutex::new(loaded.backup),
             });
+
+            // The window is created here rather than from tauri.conf.json so the
+            // user's proxy setting can be applied to the webview (Claude requests).
+            let proxy = overlay_core::net::parse_proxy(
+                &app.state::<AppState>()
+                    .settings
+                    .lock()
+                    .map(|s| s.proxy.clone())
+                    .unwrap_or_default(),
+            )
+            .ok()
+            .flatten();
+            let window_config = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|w| w.label == WINDOW)
+                .cloned()
+                .ok_or_else(|| std::io::Error::other("overlay window config missing"))?;
+            let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?;
+            if let Some(p) = &proxy {
+                if let Ok(url) = tauri::Url::parse(&format!("http://{}:{}", p.host, p.port)) {
+                    builder = builder.proxy_url(url);
+                }
+            }
+            builder.build()?;
 
             let handle = app.handle().clone();
             if let Err(e) = register_hotkeys(&handle, &hotkeys, None) {

@@ -32,6 +32,7 @@ export interface Settings {
   autoAnswerDelayMs: number;
   opacity: number;
   fontSize: number;
+  proxy: string;
   hotkeys: Hotkeys;
 }
 

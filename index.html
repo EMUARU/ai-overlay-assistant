@@ -113,6 +113,13 @@
           </label>
           <label>字體大小（px） <input type="number" name="fontSize" min="11" max="22" step="1" /></label>
 
+          <h3>網路與隱私</h3>
+          <label>Proxy（選填，例如 http://127.0.0.1:7890；留空 = 使用系統設定）
+            <input name="proxy" placeholder="http://主機:連接埠" />
+          </label>
+          <p class="muted">所有連線都使用 TLS 加密；Proxy 只轉送加密後的資料。變更 Proxy 後請重新啟動程式，AI 請求才會套用。
+            程式不收集任何使用紀錄或遙測。選「本機 Whisper」時聲音完全不離開這台電腦；截圖只在要求回答時送往 Claude。</p>
+
           <h3>快捷鍵</h3>
           <div id="hotkey-fields" class="hotkeys"></div>
           <p class="muted">格式例如 Ctrl+Shift+Enter、Ctrl+Alt+ArrowUp、Ctrl+Backslash。</p>

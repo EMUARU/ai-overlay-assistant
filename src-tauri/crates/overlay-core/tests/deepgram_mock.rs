@@ -250,3 +250,76 @@ async fn stop_during_backoff_returns_promptly() {
     assert!(matches!(ev.first(), Some(SttEvent::Reconnecting { .. })));
     assert_eq!(ev.last(), Some(&SttEvent::Stopped));
 }
+
+/// A minimal HTTP CONNECT proxy that records the CONNECT target and then
+/// relays bytes both ways.
+async fn connect_proxy() -> (u16, Arc<Mutex<Vec<String>>>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let seen2 = seen.clone();
+    tokio::spawn(async move {
+        loop {
+            let (mut client, _) = listener.accept().await.unwrap();
+            let seen = seen2.clone();
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                let mut b = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    if client.read(&mut b).await.unwrap() == 0 {
+                        return;
+                    }
+                    head.push(b[0]);
+                }
+                let head = String::from_utf8(head).unwrap();
+                seen.lock().unwrap().push(head.clone());
+                let target = head.split_whitespace().nth(1).unwrap().to_string();
+                let mut upstream = tokio::net::TcpStream::connect(target).await.unwrap();
+                client
+                    .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                    .await
+                    .unwrap();
+                let _ = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
+            });
+        }
+    });
+    (port, seen)
+}
+
+#[tokio::test]
+async fn streams_through_http_proxy() {
+    let (url, seen) = mock_server(Mode::Normal).await;
+    let (proxy_port, proxy_seen) = connect_proxy().await;
+    let mut cfg = config(url);
+    cfg.proxy = overlay_core::net::parse_proxy(&format!("http://user:pw@127.0.0.1:{proxy_port}")).unwrap();
+    let (tx, rx) = mpsc::channel(4);
+    let feeder = tokio::spawn(async move {
+        tx.send(vec![0.1f32; 160]).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    });
+    let events = collect(cfg, rx).await;
+    feeder.await.unwrap();
+    let heads = proxy_seen.lock().unwrap();
+    assert_eq!(heads.len(), 1);
+    assert!(heads[0].starts_with("CONNECT 127.0.0.1:"), "{}", heads[0]);
+    assert!(
+        heads[0].contains("Proxy-Authorization: Basic dXNlcjpwdw=="),
+        "{}",
+        heads[0]
+    );
+    assert_eq!(seen.lock().unwrap().audio_bytes, 320);
+    assert_eq!(events.last(), Some(&SttEvent::Stopped));
+}
+
+#[tokio::test]
+async fn refuses_unencrypted_remote_endpoint() {
+    let mut cfg = config("ws://api.deepgram.com/v1/listen".into());
+    cfg.keepalive = Duration::from_secs(4);
+    let (_tx, rx) = mpsc::channel::<Vec<f32>>(4);
+    let events = collect(cfg, rx).await;
+    match events.as_slice() {
+        [SttEvent::Fatal(msg)] => assert!(msg.contains("未加密"), "{msg}"),
+        other => panic!("{other:?}"),
+    }
+}

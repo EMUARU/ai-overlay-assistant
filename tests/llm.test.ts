@@ -18,6 +18,7 @@ const settings: Settings = {
   autoAnswerDelayMs: 1200,
   opacity: 0.85,
   fontSize: 13,
+  proxy: "",
   hotkeys: {} as Settings["hotkeys"],
 };
 

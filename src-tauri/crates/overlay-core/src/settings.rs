@@ -110,6 +110,8 @@ pub struct Settings {
     pub auto_answer_delay_ms: u32,
     pub opacity: f32,
     pub font_size: u32,
+    /// Optional HTTP proxy for every connection (`http://host:port`); empty = system default.
+    pub proxy: String,
     pub hotkeys: Hotkeys,
 }
 
@@ -130,6 +132,7 @@ impl Default for Settings {
             auto_answer_delay_ms: 1_200,
             opacity: 0.85,
             font_size: 13,
+            proxy: String::new(),
             hotkeys: Hotkeys::default(),
         }
     }
@@ -183,6 +186,9 @@ impl Settings {
         }
         if !(11..=22).contains(&self.font_size) {
             errors.push("字體大小必須介於 11 與 22 之間".into());
+        }
+        if let Err(e) = crate::net::parse_proxy(&self.proxy) {
+            errors.push(e);
         }
         if self.user_context.chars().count() > 50_000 {
             errors.push("背景資料最多 50000 字".into());
@@ -317,7 +323,8 @@ mod tests {
         s.hotkeys.move_up = " ".into();
         s.auto_answer_delay_ms = 50;
         s.font_size = 40;
-        assert_eq!(s.validate().unwrap_err().len(), 7);
+        s.proxy = "socks5://x:1".into();
+        assert_eq!(s.validate().unwrap_err().len(), 8);
     }
 
     #[test]

@@ -89,6 +89,7 @@ pub async fn download(
     url: &str,
     dest: &Path,
     expected_sha256: &str,
+    proxy: Option<&crate::net::ProxyConfig>,
     cancel: &AtomicBool,
     mut progress: impl FnMut(u64, Option<u64>),
 ) -> Result<(), DownloadError> {
@@ -97,7 +98,17 @@ pub async fn download(
     }
     let part = dest.with_extension("part");
     let result = async {
-        let resp = reqwest::get(url)
+        let parsed = url::Url::parse(url).map_err(|e| DownloadError::Http(e.to_string()))?;
+        crate::net::require_encrypted(&parsed).map_err(DownloadError::Http)?;
+        let mut builder = reqwest::Client::builder();
+        if let Some(p) = proxy {
+            builder =
+                builder.proxy(reqwest::Proxy::all(&p.url).map_err(|e| DownloadError::Http(e.to_string()))?);
+        }
+        let client = builder.build().map_err(|e| DownloadError::Http(e.to_string()))?;
+        let resp = client
+            .get(url)
+            .send()
             .await
             .and_then(|r| r.error_for_status())
             .map_err(|e| DownloadError::Http(e.to_string()))?;
