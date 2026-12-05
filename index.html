@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <title>AI Overlay</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="panel">
+      <header data-tauri-drag-region>
+        <span data-tauri-drag-region>AI Overlay</span>
+        <span class="hint" data-tauri-drag-region>Ctrl+\ 顯示/隱藏</span>
+      </header>
+      <div id="transcript" class="box">（逐字稿會出現在這裡）</div>
+      <div id="answer" class="box">（AI 回答會出現在這裡）</div>
+      <form id="ask">
+        <input id="prompt" placeholder="輸入問題，Enter 送出" autocomplete="off" />
+      </form>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
