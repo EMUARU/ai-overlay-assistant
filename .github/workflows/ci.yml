@@ -10,13 +10,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Independent jobs run in parallel so a slow step does not hold up the others.
 jobs:
-  windows:
+  frontend:
     runs-on: windows-latest
-    timeout-minutes: 90
-    env:
-      CARGO_TERM_COLOR: always
-      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -24,6 +22,27 @@ jobs:
         with:
           node-version: 22
           cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  rust-lint:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+    steps:
+      - uses: actions/checkout@v4
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -33,18 +52,6 @@ jobs:
         with:
           workspaces: src-tauri
 
-      - name: Frontend install
-        run: npm ci
-
-      - name: Frontend typecheck
-        run: npm run typecheck
-
-      - name: Frontend tests
-        run: npm test
-
-      - name: Frontend build
-        run: npm run build
-
       - name: Rust format
         working-directory: src-tauri
         run: cargo fmt --all -- --check
@@ -52,6 +59,21 @@ jobs:
       - name: Rust clippy
         working-directory: src-tauri
         run: cargo clippy --workspace --all-targets -- -D warnings
+
+  rust-test:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
 
       - name: Cache Whisper test assets
         uses: actions/cache@v4
@@ -84,6 +106,29 @@ jobs:
       - name: Network tests (pinned model hashes)
         working-directory: src-tauri
         run: cargo test -p overlay-core --test model_download -- --ignored
+
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend
+        run: npm ci
 
       - name: Build installer
         run: npx tauri build
