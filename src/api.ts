@@ -1,6 +1,7 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
   DeviceList,
   ModelStatus,
@@ -31,6 +32,10 @@ export interface Backend {
   /** Maximize or restore; resolves with the new maximized state. */
   toggleMaximize(): Promise<boolean>;
   quitApp(): Promise<void>;
+  /** Start resizing the window from its bottom-right corner (the ◢ grip). */
+  startResize(): Promise<void>;
+  /** Default size, top-left of the primary monitor. */
+  resetWindow(): Promise<void>;
   appVersion(): Promise<string>;
   frontendReady(): Promise<void>;
   on<T>(event: string, handler: (payload: T) => void): Promise<() => void>;
@@ -54,6 +59,8 @@ export const tauriBackend: Backend = {
   hideOverlay: () => invoke("hide_overlay"),
   toggleMaximize: () => invoke("toggle_maximize"),
   quitApp: () => invoke("quit_app"),
+  startResize: () => getCurrentWindow().startResizeDragging("SouthEast"),
+  resetWindow: () => invoke("reset_window"),
   appVersion: () => getVersion(),
   frontendReady: () => invoke("frontend_ready"),
   on: (event, handler) => listen(event, (e) => handler(e.payload as never)),

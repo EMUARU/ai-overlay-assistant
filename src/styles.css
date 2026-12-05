@@ -79,7 +79,8 @@ button.small { font-size: 12px; padding: 2px 8px; }
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 8px;
-  overflow: hidden;
+  /* Visible so the ⋯ menu can drop over the next pane; the body scrolls itself. */
+  overflow: visible;
 }
 .pane[hidden] { display: none; }
 .pane-head {
@@ -88,6 +89,7 @@ button.small { font-size: 12px; padding: 2px 8px; }
   font-size: 12px; color: var(--muted);
   background: rgba(255, 255, 255, 0.04);
   user-select: none; flex: none;
+  position: relative; border-radius: 8px 8px 0 0;
 }
 .pane.collapsed .pane-body { display: none; }
 .pane.empty .pane-head { opacity: 0.6; }
@@ -102,7 +104,6 @@ button.pane-btn {
   background: transparent; border-color: transparent; color: var(--muted);
 }
 button.pane-btn:hover { background: rgba(255, 255, 255, 0.14); color: var(--fg); }
-button.pane-btn.pane-close:hover { background: rgba(255, 90, 90, 0.4); }
 button.pane-collapse { width: 20px; padding: 1px 0; }
 .pane-body { line-height: 1.5; padding: 6px 8px; overflow-y: auto; min-height: 0; flex: 1; }
 .pane-splitter { flex: none; height: 6px; cursor: row-resize; position: relative; }
@@ -110,7 +111,14 @@ button.pane-collapse { width: 20px; padding: 1px 0; }
   content: ""; position: absolute; left: 45%; right: 45%; top: 2px; height: 2px;
   border-radius: 1px; background: rgba(255, 255, 255, 0.18);
 }
-.pane-splitter:hover::after, .pane-splitter.dragging::after { left: 0; right: 0; background: rgba(106, 168, 255, 0.7); }
+.pane-splitter:hover::after, .pane-splitter.dragging::after, .pane-splitter:focus-visible::after { left: 0; right: 0; background: rgba(106, 168, 255, 0.7); }
+.pane-splitter { outline: none; }
+.pane-splitter:focus-visible { box-shadow: 0 0 0 1px rgba(106, 168, 255, 0.7); border-radius: 3px; }
+/* While dragging: the two panes' shares (UX §8.8). */
+.pane-splitter[data-share]::before {
+  content: attr(data-share); position: absolute; left: 50%; top: -9px; transform: translateX(-50%); z-index: 5;
+  font-size: 11px; padding: 0 6px; border-radius: 8px; background: rgba(106, 168, 255, 0.9); color: #fff;
+}
 .transcript { font-size: var(--transcript-font-size); }
 .pane:has(.answer.streaming) { border-color: rgba(106, 168, 255, 0.45); }
 .code .code-block { margin-bottom: 8px; border-radius: 6px; transition: box-shadow 0.3s; }
@@ -211,7 +219,6 @@ select option { background: #222; }
 .settings .version { margin-left: auto; }
 .hotkeys { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; }
 button:disabled { opacity: 0.35; cursor: default; }
-button.icon.stealth-off { background: rgba(255, 140, 60, 0.45); }
 .meters { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
 .meters[hidden] { display: none; }
 .meter { display: flex; align-items: center; gap: 6px; }
@@ -274,3 +281,62 @@ button.restore-chip:hover { background: rgba(106, 168, 255, 0.3); }
 .status-line[data-state="loading"], .status-line[data-state="reconnecting"] { color: var(--them); }
 .status-line[data-state="error"] { color: var(--danger); }
 .error-text { color: var(--danger); font-size: 12px; margin: 2px 0; }
+
+/* Unified controls (#33, docs/design/UX.md §8). */
+.status:not(:empty) { color: var(--them); }
+.controls { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; min-width: 0; }
+.controls .spacer { flex: 1; }
+/* Toggles are capsules: filled when on, outlined when off; the text says the state. */
+button.capsule {
+  border-radius: 999px; padding: 2px 10px; font-size: 12px; white-space: nowrap;
+  background: transparent; border: 1px solid rgba(255, 255, 255, 0.3);
+}
+button.capsule.on { border-color: transparent; }
+#btn-listen.on { background: rgba(230, 60, 60, 0.75); }
+#btn-listen.warn { border-color: #ffcf70; color: #ffcf70; }
+#btn-auto.on { background: rgba(255, 190, 40, 0.45); }
+#btn-stealth.on { background: rgba(60, 170, 90, 0.55); }
+#btn-stealth.stealth-off { border-color: var(--danger); color: var(--danger); }
+.split { display: inline-flex; }
+.split .split-main { border-radius: 999px 0 0 999px; padding: 2px 8px; }
+.split .split-menu { border-radius: 0 999px 999px 0; border-left: none; padding: 2px 6px; }
+/* Menus are text + ▾, never capsules. */
+button.menu-btn { background: transparent; border-color: transparent; font-size: 12px; padding: 2px 6px; white-space: nowrap; }
+button.menu-btn[aria-expanded="true"], button.menu-btn:hover { background: rgba(255, 255, 255, 0.12); }
+@media (max-width: 380px) {
+  /* Narrow window: capsules keep their icon only (title still says it all). */
+  button.capsule { max-width: 2.4em; overflow: hidden; text-overflow: clip; padding: 2px 6px; }
+  .split .split-main, .split .split-menu { max-width: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #btn-listen.warn { animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: 0.55; } }
+}
+.popover.menu { padding: 4px; gap: 0; width: auto; min-width: 180px; }
+.popover.menu > button, .popover.menu .pm-font {
+  display: flex; align-items: center; gap: 8px; text-align: left; width: 100%;
+  background: transparent; border-color: transparent; padding: 4px 8px; font-size: 12px; box-sizing: border-box;
+}
+.popover.menu > button:hover { background: rgba(255, 255, 255, 0.12); }
+.popover kbd { margin-left: auto; color: var(--muted); font-family: inherit; font-size: 11px; }
+#session-menu { top: 64px; left: 120px; right: auto; }
+.layout-menu { top: 64px; right: 10px; width: 300px; max-height: calc(100% - 80px); overflow-y: auto; }
+.layout-menu hr { width: 100%; border: none; border-top: 1px solid rgba(255, 255, 255, 0.12); margin: 2px 0; }
+.layout-menu label.radio { display: flex; align-items: center; gap: 6px; }
+.layout-menu label.radio .muted { font-size: 11px; }
+.layout-menu .pane-table { border-collapse: collapse; }
+.layout-menu .pane-table th { font-weight: normal; color: var(--muted); text-align: left; padding: 0 8px 2px 0; }
+.layout-menu .pane-table td { padding: 1px 8px 1px 0; }
+.layout-menu label.slider { display: flex; align-items: center; gap: 6px; }
+.layout-menu label.slider input { flex: 1; padding: 0; }
+.layout-menu .font-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.layout-menu .row { display: flex; align-items: center; gap: 6px; }
+.pane-menu { top: 100%; right: 2px; left: auto; z-index: 20; }
+.pane-menu .pm-font button { padding: 1px 8px; }
+.tune-sens-row.inactive { opacity: 0.55; }
+/* Visible bottom-right resize hint (the window edges work too). */
+button.resize-grip {
+  position: absolute; right: 2px; bottom: 0; padding: 0 2px; font-size: 10px; line-height: 1;
+  background: transparent; border: none; color: var(--muted); cursor: se-resize; opacity: 0.6;
+}
+button.resize-grip:hover { opacity: 1; }

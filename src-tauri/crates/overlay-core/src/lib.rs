@@ -17,3 +17,4 @@ pub mod vad;
 pub mod vision;
 #[cfg(feature = "whisper")]
 pub mod whisper;
+pub mod window_state;

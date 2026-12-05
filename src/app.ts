@@ -37,12 +37,13 @@ export const HOTKEY_LABELS: Record<HotkeyAction, string> = {
   assist: "建議回答",
   toggleListening: "開始 / 停止聆聽",
   toggleClickThrough: "滑鼠穿透",
-  clearSession: "清除",
+  clearSession: "清除對話並重新開始",
   moveUp: "往上移",
   moveDown: "往下移",
   moveLeft: "往左移",
   moveRight: "往右移",
   toggleStealth: "隱身模式開 / 關",
+  restartListening: "重新開始聆聽",
 };
 
 /** Same as `Hotkeys::default()` in settings.rs. */
@@ -52,6 +53,7 @@ export const DEFAULT_HOTKEYS: Record<HotkeyAction, string> = {
   toggleListening: "Ctrl+Shift+L",
   toggleClickThrough: "Ctrl+Shift+X",
   clearSession: "Ctrl+Shift+R",
+  restartListening: "Ctrl+Alt+R",
   moveUp: "Ctrl+Alt+ArrowUp",
   moveDown: "Ctrl+Alt+ArrowDown",
   moveLeft: "Ctrl+Alt+ArrowLeft",
@@ -223,7 +225,8 @@ export class App {
       }),
       b.on<HotkeyAction>("hotkey", (a) => {
         if (a === "assist") void this.run("assist");
-        if (a === "clearSession") this.clearSession();
+        if (a === "clearSession") void this.clearAndRestart();
+        if (a === "restartListening") void this.restartListening();
       }),
       b.on<null>("open-settings", () => void this.openSettings()),
       b.on<string>("app-error", (msg) => this.showBanner(msg, "error")),
@@ -253,18 +256,27 @@ export class App {
     for (const btn of this.doc.querySelectorAll<HTMLButtonElement>("#actions [data-mode]")) {
       btn.addEventListener("click", () => void this.run(btn.dataset.mode as Mode));
     }
-    this.el("#btn-clear").addEventListener("click", () => this.clearSession());
+    this.el("#btn-clear").addEventListener("click", () => {
+      this.closeSessionMenu();
+      this.clearSession();
+    });
+    this.bindControls();
     this.el("#btn-copy").addEventListener("click", () => void this.copy(this.answerText, "已複製回答"));
-    this.el("#btn-export").addEventListener("click", () => void this.copy(this.exportMarkdown(), "已複製逐字稿與回答"));
+    this.el("#btn-export").addEventListener("click", () => {
+      this.closeSessionMenu();
+      void this.copy(this.exportMarkdown(), "已複製逐字稿與回答");
+    });
     this.el("#btn-auto").addEventListener("click", () => void this.toggleAuto());
     this.el("#btn-stealth").addEventListener("click", () => void this.toggleStealth());
     const preset = this.el<HTMLSelectElement>("#preset");
     preset.addEventListener("change", () => void this.changeSetting({ promptPreset: preset.value as PromptPreset }));
     this.el("#btn-prev").addEventListener("click", () => this.showHistory(-1));
-    this.el("#btn-font-down").addEventListener("click", () => void this.bumpFont("fontSize", -1));
-    this.el("#btn-font-up").addEventListener("click", () => void this.bumpFont("fontSize", 1));
-    this.el("#btn-tfont-down").addEventListener("click", () => void this.bumpFont("transcriptFontSize", -1));
-    this.el("#btn-tfont-up").addEventListener("click", () => void this.bumpFont("transcriptFontSize", 1));
+    // A− / A+ in the pane ⋯ menus and in the layout menu.
+    for (const btn of this.doc.querySelectorAll<HTMLElement>("[data-font][data-step]")) {
+      btn.addEventListener("click", () =>
+        void this.bumpFont(btn.dataset.font as "fontSize" | "transcriptFontSize", Number(btn.dataset.step)),
+      );
+    }
     const onCodeClick = (e: Event) => {
       const target = e.target as HTMLElement;
       const ref = target.closest<HTMLElement>(".code-ref");
@@ -367,28 +379,53 @@ export class App {
     this.renderStatus();
   }
 
+  /**
+   * State is said once (UX §8.2): the capsules show listening / auto-answer /
+   * stealth; the title bar only shows what is wrong or unusual.
+   */
   renderStatus(): void {
-    const parts: string[] = [];
-    if (this.listening) {
-      const reconnecting = Object.values(this.sttState).some((s) => s?.state === "reconnecting");
-      parts.push(reconnecting ? "◌ 重新連線中" : "● 聆聽中");
-    } else {
-      parts.push("○ 未聆聽");
-    }
-    if (this.settings?.autoAnswer) parts.push("自動回答");
-    if (this.settings && !this.settings.stealth) parts.push("⚠ 未隱身");
-    if (this.clickThrough) parts.push("滑鼠穿透中");
-    this.el("#status").textContent = parts.join(" · ");
-    this.renderStatusLine();
-    this.el("#btn-listen").classList.toggle("active", this.listening);
-    this.el("#btn-auto").classList.toggle("on", !!this.settings?.autoAnswer);
-    const stealth = this.el("#btn-stealth");
+    const reconnecting = this.listening && Object.values(this.sttState).some((s) => s?.state === "reconnecting");
+    const alerts: string[] = [];
+    if (this.restarting) alerts.push("◌ 重新啟動中…");
+    else if (reconnecting) alerts.push("◌ 重新連線中…");
+    if (this.clickThrough) alerts.push(`滑鼠穿透中（${this.settings?.hotkeys.toggleClickThrough ?? DEFAULT_HOTKEYS.toggleClickThrough} 關閉）`);
+    this.el("#status").textContent = alerts.join(" · ");
+
+    const listen = this.el("#btn-listen");
+    const busy = this.restarting || this.starting;
+    listen.textContent = this.restarting
+      ? "◌ 重新啟動中…"
+      : reconnecting
+        ? "◌ 重新連線中"
+        : this.listening
+          ? "● 聆聽中"
+          : this.starting
+            ? "◌ 啟動中…"
+            : "○ 開始聆聽";
+    listen.setAttribute("aria-pressed", String(this.listening));
+    listen.classList.toggle("on", this.listening && !busy);
+    listen.classList.toggle("warn", reconnecting || busy);
+
+    const autoOn = !!this.settings?.autoAnswer;
+    const auto = this.el("#btn-auto");
+    auto.textContent = autoOn ? "⚡ 自動回答" : "⚡ 自動回答 關";
+    auto.setAttribute("aria-pressed", String(autoOn));
+    auto.classList.toggle("on", autoOn);
+
     const stealthOn = this.settings?.stealth ?? true;
+    const stealth = this.el("#btn-stealth");
+    stealth.textContent = stealthOn ? "👁 隱身中" : "⚠ 未隱身";
+    stealth.setAttribute("aria-pressed", String(stealthOn));
+    stealth.classList.toggle("on", stealthOn);
     stealth.classList.toggle("stealth-off", !stealthOn);
-    stealth.textContent = stealthOn ? "👁" : "📷";
     stealth.title = stealthOn
       ? "隱身中：截圖、螢幕分享、錄影都看不到這個視窗。按一下關閉（Ctrl+Shift+H）"
       : "未隱身：現在截圖或分享螢幕看得到這個視窗。按一下開啟隱身（Ctrl+Shift+H）";
+
+    this.el("#btn-restart").title = this.listening
+      ? "重新開始聆聽：停止再開始收音與辨識，保留逐字稿（Ctrl+Alt+R）"
+      : "開始聆聽（Ctrl+Alt+R）";
+    this.renderStatusLine();
     this.doc.body.classList.toggle("click-through", this.clickThrough);
   }
 
@@ -460,6 +497,7 @@ export class App {
 
   private applyAppearance(s: Settings): void {
     this.applyOpacity(s.opacity);
+    this.renderLayoutExtras();
     this.doc.documentElement.style.setProperty("--font-size", `${s.fontSize}px`);
     this.doc.documentElement.style.setProperty("--transcript-font-size", `${s.transcriptFontSize}px`);
   }
@@ -510,6 +548,69 @@ export class App {
     } catch (e) {
       this.showBanner(String(e), "error");
     }
+  }
+
+  /** Control bar (UX §8.2): restart split button, session menu, layout extras. */
+  private bindControls(): void {
+    const menu = this.el("#session-menu");
+    const toggle = this.el("#btn-session");
+    toggle.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const open = menu.hidden;
+      this.layout.closeMenus();
+      menu.hidden = !open;
+      toggle.setAttribute("aria-expanded", String(open));
+      if (open) menu.querySelector<HTMLElement>("button")?.focus();
+    });
+    menu.addEventListener("click", (e) => e.stopPropagation());
+    menu.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      this.closeSessionMenu();
+      toggle.focus();
+    });
+    this.doc.addEventListener("click", () => this.closeSessionMenu());
+    this.el("#btn-restart").addEventListener("click", () => void this.restartListening());
+    this.el("#btn-restart-item").addEventListener("click", () => {
+      this.closeSessionMenu();
+      void this.restartListening();
+    });
+    this.el("#btn-clear-restart").addEventListener("click", () => {
+      this.closeSessionMenu();
+      void this.clearAndRestart();
+    });
+    const opacity = this.el<HTMLInputElement>("#layout-opacity");
+    opacity.addEventListener("input", () => {
+      this.applyOpacity(Number(opacity.value));
+      // Save once the slider rests (UX §8.6: throttle writes to settings.json).
+      if (this.opacityTimer) clearTimeout(this.opacityTimer);
+      this.opacityTimer = setTimeout(() => void this.changeSetting({ opacity: Number(opacity.value) }), 300);
+    });
+    this.el("#btn-window-reset").addEventListener("click", () => void this.backend.resetWindow());
+    this.el("#resize-grip").addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      void this.backend.startResize();
+    });
+    this.doc.addEventListener("keydown", (e) => {
+      if (!this.el("#settings-view").hidden) return;
+      if (this.layout.handleKey(e)) e.preventDefault();
+    });
+  }
+
+  private opacityTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private closeSessionMenu(): void {
+    this.el("#session-menu").hidden = true;
+    this.el("#btn-session").setAttribute("aria-expanded", "false");
+  }
+
+  /** Values shown in the layout menu (opacity, font sizes). */
+  private renderLayoutExtras(): void {
+    if (!this.settings) return;
+    const opacity = this.el<HTMLInputElement>("#layout-opacity");
+    if (this.doc.activeElement !== opacity) opacity.value = String(this.settings.opacity);
+    this.el("#layout-opacity-value").textContent = `${Math.round(Number(opacity.value) * 100)}%`;
+    this.el("#layout-tfont").textContent = String(this.settings.transcriptFontSize);
+    this.el("#layout-font").textContent = String(this.settings.fontSize);
   }
 
   private async bumpFont(key: "fontSize" | "transcriptFontSize", step: number): Promise<void> {
@@ -655,6 +756,10 @@ export class App {
     sens.value = String(sensitivityOf(this.settings, speaker));
     pop.querySelector(".tune-gain-value")!.textContent = `${Number(gain.value).toFixed(1)} 倍`;
     pop.querySelector(".tune-sens-value")!.textContent = sens.value;
+    // Deepgram does its own speech detection: only the gain applies there.
+    const cloud = this.settings.sttEngine !== "whisper";
+    pop.querySelector<HTMLElement>(".tune-whisper-only")!.hidden = !cloud;
+    pop.querySelector(".tune-sens-row")!.classList.toggle("inactive", cloud);
   }
 
   /** Live: the meter follows at once, the backend after a short pause. */
@@ -793,6 +898,8 @@ export class App {
     this.doc.documentElement.style.setProperty("--panel-alpha", String(value));
     const label = this.doc.querySelector("#opacity-value");
     if (label) label.textContent = `${Math.round(value * 100)}%`;
+    const menuLabel = this.doc.querySelector("#layout-opacity-value");
+    if (menuLabel) menuLabel.textContent = `${Math.round(value * 100)}%`;
   }
 
   // ---- transcript ---------------------------------------------------------
@@ -835,7 +942,15 @@ export class App {
     this.setBusy(false);
   }
 
+  /** Clear the conversation; the banner offers undo for 6 seconds (F9.10). */
   clearSession(): void {
+    const snapshot = {
+      lines: this.store.snapshot(),
+      history: this.assistant.snapshot(),
+      log: [...this.log],
+      answerText: this.answerText,
+    };
+    const hadContent = snapshot.lines.length > 0 || snapshot.log.length > 0;
     this.auto.reset();
     this.runGen++;
     this.running = false;
@@ -848,6 +963,21 @@ export class App {
     this.setBusy(false);
     this.renderTranscript();
     this.renderAnswerPlaceholder();
+    if (hadContent) {
+      this.showBanner("已清除對話", "info", false, [
+        {
+          label: "復原",
+          run: () => {
+            this.store.restore(snapshot.lines);
+            this.assistant.restore(snapshot.history);
+            this.log.unshift(...snapshot.log);
+            this.answerText = snapshot.answerText;
+            this.renderTranscript();
+            if (this.log.length) this.showHistory(0);
+          },
+        },
+      ]);
+    }
   }
 
   /** One-click fixes offered when Whisper cannot keep up. */
@@ -887,10 +1017,31 @@ export class App {
     }
   }
 
+  /** ↻: stop and start capture + speech recognition, keeping the transcript. Not listening: start. */
   private async restartListening(): Promise<void> {
-    if (!this.listening) return;
-    await this.backend.stopListening();
-    await this.backend.startListening();
+    if (this.restarting) return;
+    if (!this.listening) return this.toggleListening();
+    this.restarting = true;
+    this.renderStatus();
+    try {
+      await this.backend.stopListening();
+      if (this.settings.sttEngine === "whisper") this.showLoadingBanner();
+      await this.backend.startListening();
+    } catch (e) {
+      this.showBanner(String(e), "error");
+    } finally {
+      this.restarting = false;
+      this.renderStatus();
+    }
+  }
+
+  private restarting = false;
+
+  /** A new interview: clear, and reconnect when listening (Ctrl+Shift+R). */
+  private async clearAndRestart(): Promise<void> {
+    const wasListening = this.listening;
+    this.clearSession();
+    if (wasListening) await this.restartListening();
   }
 
   /** Stays until the model is ready (connected), speech arrives or listening stops. */

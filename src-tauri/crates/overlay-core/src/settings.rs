@@ -60,6 +60,7 @@ pub struct Hotkeys {
     pub move_left: String,
     pub move_right: String,
     pub toggle_stealth: String,
+    pub restart_listening: String,
 }
 
 impl Default for Hotkeys {
@@ -75,6 +76,7 @@ impl Default for Hotkeys {
             move_left: "Ctrl+Alt+ArrowLeft".into(),
             move_right: "Ctrl+Alt+ArrowRight".into(),
             toggle_stealth: "Ctrl+Shift+H".into(),
+            restart_listening: "Ctrl+Alt+R".into(),
         }
     }
 }
@@ -93,10 +95,11 @@ pub enum HotkeyAction {
     MoveLeft,
     MoveRight,
     ToggleStealth,
+    RestartListening,
 }
 
 impl Hotkeys {
-    pub fn entries(&self) -> [(HotkeyAction, &str); 10] {
+    pub fn entries(&self) -> [(HotkeyAction, &str); 11] {
         use HotkeyAction::*;
         [
             (ToggleOverlay, &self.toggle_overlay),
@@ -109,7 +112,29 @@ impl Hotkeys {
             (MoveLeft, &self.move_left),
             (MoveRight, &self.move_right),
             (ToggleStealth, &self.toggle_stealth),
+            (RestartListening, &self.restart_listening),
         ]
+    }
+
+    /// A settings file from before `restart_listening` existed gets its
+    /// default; if the user already gave that combination to another action,
+    /// pick a free fallback instead of failing validation (which would
+    /// discard the whole file).
+    fn migrate_restart_listening(&mut self) {
+        let taken = |h: &Hotkeys, combo: &str| {
+            h.entries().iter().any(|(a, c)| {
+                *a != HotkeyAction::RestartListening && normalize_hotkey(c) == normalize_hotkey(combo)
+            })
+        };
+        if !taken(self, &self.restart_listening) {
+            return;
+        }
+        for combo in ["Ctrl+Alt+R", "Ctrl+Shift+Alt+R", "Ctrl+Alt+F5"] {
+            if !taken(self, combo) {
+                self.restart_listening = combo.into();
+                return;
+            }
+        }
     }
 }
 
@@ -363,6 +388,7 @@ pub fn load(path: &Path) -> Loaded {
         if deepgram_supports(&s.deepgram_model, &s.stt_language) == Some(false) {
             s.deepgram_model = "nova-3".into();
         }
+        s.hotkeys.migrate_restart_listening();
         s
     });
     match parsed {
@@ -409,7 +435,7 @@ mod tests {
         let mut norms: Vec<String> = h.entries().iter().map(|(_, c)| normalize_hotkey(c)).collect();
         norms.sort();
         norms.dedup();
-        assert_eq!(norms.len(), 10);
+        assert_eq!(norms.len(), h.entries().len());
     }
 
     #[test]
@@ -563,6 +589,26 @@ mod tests {
         assert_eq!(l.settings.deepgram_model, "nova-3");
         assert_eq!(l.settings.stt_language, "multi");
         assert_eq!(l.settings.user_context, "我的履歷");
+    }
+
+    #[test]
+    fn old_file_keeps_its_hotkeys_when_the_new_restart_combo_is_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut old = serde_json::to_value(Settings::default()).unwrap();
+        old["hotkeys"].as_object_mut().unwrap().remove("restartListening");
+        old["hotkeys"]["assist"] = "Ctrl+Alt+R".into();
+        old["userContext"] = "我的履歷".into();
+        std::fs::write(&path, old.to_string()).unwrap();
+        let l = load(&path);
+        assert!(l.backup.is_none(), "must not discard the file");
+        assert_eq!(l.settings.hotkeys.assist, "Ctrl+Alt+R");
+        assert_eq!(l.settings.hotkeys.restart_listening, "Ctrl+Shift+Alt+R");
+        assert_eq!(l.settings.user_context, "我的履歷");
+        // Without a clash the default is kept.
+        old["hotkeys"]["assist"] = "Ctrl+Shift+Enter".into();
+        std::fs::write(&path, old.to_string()).unwrap();
+        assert_eq!(load(&path).settings.hotkeys.restart_listening, "Ctrl+Alt+R");
     }
 
     #[test]

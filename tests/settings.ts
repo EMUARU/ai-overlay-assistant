@@ -40,5 +40,6 @@ export const TEST_SETTINGS: Settings = {
     moveLeft: "Ctrl+Alt+ArrowLeft",
     moveRight: "Ctrl+Alt+ArrowRight",
     toggleStealth: "Ctrl+Shift+H",
+    restartListening: "Ctrl+Alt+R",
   },
 };

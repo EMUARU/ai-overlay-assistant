@@ -9,27 +9,54 @@
     <div id="panel">
       <header data-tauri-drag-region>
         <span class="title" data-tauri-drag-region>AI Overlay</span>
-        <span id="status" class="status" data-tauri-drag-region></span>
-        <span class="tools">
-          <button id="btn-listen" class="icon" title="開始 / 停止聆聽（Ctrl+Shift+L）">🎙</button>
-          <button id="btn-auto" class="icon" title="自動回答：對方問完問題時自動回答">⚡</button>
-          <button id="btn-stealth" class="icon" title="隱身模式（Ctrl+Shift+H）">👁</button>
-          <button id="btn-layout" class="icon" title="版面：選擇要顯示的區塊">▤</button>
-          <button id="btn-settings" class="icon" title="設定">⚙</button>
-        </span>
+        <span id="status" class="status" data-tauri-drag-region role="status"></span>
         <span class="window-controls">
-          <button id="btn-minimize" class="win" title="最小化到系統匣（Ctrl+\ 或點系統匣圖示叫回）">—</button>
-          <button id="btn-maximize" class="win" title="最大化">□</button>
-          <button id="btn-close" class="win close" title="結束程式">✕</button>
+          <button id="btn-minimize" class="win" title="最小化到系統匣（Ctrl+\ 或點系統匣圖示叫回）" aria-label="最小化到系統匣">—</button>
+          <button id="btn-maximize" class="win" title="最大化（雙擊標題列也可以）" aria-label="最大化">□</button>
+          <button id="btn-close" class="win close" title="結束程式" aria-label="結束程式">✕</button>
         </span>
       </header>
-      <div id="layout-menu" class="popover" hidden>
-        <div class="popover-title">顯示的區塊</div>
-        <label class="check"><input type="checkbox" data-pane="transcript" />逐字稿</label>
-        <label class="check"><input type="checkbox" data-pane="answer" />回答</label>
-        <label class="check"><input type="checkbox" data-pane="code" />程式碼（關閉時程式碼顯示在回答裡）</label>
-        <div class="muted">點區塊標題列收合 / 展開；拖曳區塊之間的分隔線調整高度。關閉的區塊會在下方出現「＋」按鈕，點一下叫回。</div>
-        <button type="button" id="btn-layout-reset" class="small">恢復預設版面</button>
+      <div id="controls" class="controls">
+        <button id="btn-listen" class="capsule" aria-pressed="false" title="開始 / 停止聆聽（Ctrl+Shift+L）"></button>
+        <button id="btn-auto" class="capsule" aria-pressed="false" title="自動回答：對方問完問題時自動回答"></button>
+        <button id="btn-stealth" class="capsule" aria-pressed="true" title="隱身模式（Ctrl+Shift+H）"></button>
+        <span class="split">
+          <button id="btn-restart" class="capsule split-main" title="重新開始聆聽：停止再開始收音與辨識，保留逐字稿（Ctrl+Alt+R）" aria-label="重新開始聆聽">↻</button><button id="btn-session" class="capsule split-menu" title="本場對話：重新開始、匯出、清除" aria-label="本場對話選單" aria-haspopup="menu" aria-expanded="false">▾</button>
+        </span>
+        <span class="spacer"></span>
+        <button id="btn-layout" class="menu-btn" aria-haspopup="true" aria-expanded="false" title="版面：版面預設、區塊、透明度、字體">版面 ▾</button>
+        <button id="btn-settings" class="icon" title="設定" aria-label="設定">⚙</button>
+      </div>
+      <div id="session-menu" class="popover menu" role="menu" hidden>
+        <button type="button" role="menuitem" id="btn-restart-item">↻ 重新開始聆聽<kbd>Ctrl+Alt+R</kbd></button>
+        <button type="button" role="menuitem" id="btn-clear-restart">⟲ 清除對話並重新開始<kbd>Ctrl+Shift+R</kbd></button>
+        <button type="button" role="menuitem" id="btn-export">⤓ 匯出逐字稿與回答（Markdown）</button>
+        <button type="button" role="menuitem" id="btn-clear">🗑 清除對話（不重新聆聽）</button>
+      </div>
+      <div id="layout-menu" class="popover layout-menu" hidden role="dialog" aria-label="版面">
+        <div class="popover-title">版面預設 <span id="layout-adjusted" class="muted" hidden>（已調整）</span></div>
+        <label class="radio"><input type="radio" name="layout-preset" value="interview" />面試<span class="muted">逐字稿小、回答大</span><kbd>Alt+1</kbd></label>
+        <label class="radio"><input type="radio" name="layout-preset" value="technical" />技術面試<span class="muted">回答與程式碼各半</span><kbd>Alt+2</kbd></label>
+        <label class="radio"><input type="radio" name="layout-preset" value="answerOnly" />只看回答<span class="muted">程式碼放回答裡</span><kbd>Alt+3</kbd></label>
+        <label class="radio"><input type="radio" name="layout-preset" value="custom" />我的版面<span class="muted">你最後調整的樣子</span><kbd>Alt+4</kbd></label>
+        <hr />
+        <table class="pane-table">
+          <thead><tr><th>區塊</th><th>顯示</th><th>展開</th></tr></thead>
+          <tbody>
+            <tr><td>逐字稿</td><td><input type="checkbox" data-pane="transcript" aria-label="顯示逐字稿" /></td><td><input type="checkbox" data-expand="transcript" aria-label="展開逐字稿" /></td></tr>
+            <tr><td>回答</td><td><input type="checkbox" data-pane="answer" aria-label="顯示回答" /></td><td><input type="checkbox" data-expand="answer" aria-label="展開回答" /></td></tr>
+            <tr><td>程式碼</td><td><input type="checkbox" data-pane="code" aria-label="顯示程式碼（隱藏時程式碼顯示在回答裡）" /></td><td><input type="checkbox" data-expand="code" aria-label="展開程式碼" /></td></tr>
+          </tbody>
+        </table>
+        <hr />
+        <label class="slider">透明度 <input type="range" id="layout-opacity" min="0.3" max="1" step="0.05" /> <output id="layout-opacity-value"></output></label>
+        <div class="font-row">字體
+          逐字稿 <button type="button" class="small" data-font="transcriptFontSize" data-step="-1" aria-label="縮小逐字稿字體">A−</button><output id="layout-tfont"></output><button type="button" class="small" data-font="transcriptFontSize" data-step="1" aria-label="放大逐字稿字體">A+</button>
+          回答 <button type="button" class="small" data-font="fontSize" data-step="-1" aria-label="縮小回答字體">A−</button><output id="layout-font"></output><button type="button" class="small" data-font="fontSize" data-step="1" aria-label="放大回答字體">A+</button>
+        </div>
+        <hr />
+        <div class="row"><button type="button" id="btn-layout-reset" class="small">重設版面</button><span class="muted">恢復目前預設的原始比例</span><kbd>Alt+0</kbd></div>
+        <div class="row"><button type="button" id="btn-window-reset" class="small">回到預設位置</button><span class="muted">視窗回到主螢幕左上角、預設大小</span></div>
       </div>
       <div id="banner" class="banner" hidden></div>
 
@@ -48,9 +75,10 @@
           <label>音量（增益）<output class="tune-gain-value"></output>
             <input type="range" class="tune-gain" min="0.5" max="8" step="0.1" />
           </label>
-          <label>語音偵測靈敏度 <output class="tune-sens-value"></output>
+          <label class="tune-sens-row">語音偵測靈敏度 <output class="tune-sens-value"></output>
             <input type="range" class="tune-sens" min="1" max="10" step="1" />
           </label>
+          <div class="muted tune-whisper-only" hidden>目前用 Deepgram：靈敏度只對本機 Whisper 有效，音量（增益）兩種都有效。</div>
           <div class="muted tune-hint">說話時音量條要越過白線；收不到音就調高音量，雜音被當成說話就調低靈敏度。立即生效。</div>
           <div class="row"><button type="button" class="small tune-reset">恢復預設</button></div>
         </div>
@@ -60,9 +88,6 @@
           <button data-mode="screen" title="看目前螢幕上的題目、程式碼或文件來回答">分析螢幕</button>
           <button data-mode="summary" title="整理目前為止的重點與待辦">摘要</button>
           <button data-mode="followup" title="建議你可以反問的問題">追問</button>
-          <span class="spacer"></span>
-          <button id="btn-export" class="icon" title="匯出：把逐字稿與所有回答複製成 Markdown">⤓</button>
-          <button id="btn-clear" class="icon" title="清除逐字稿與對話（Ctrl+Shift+R）">🗑</button>
         </div>
         <div id="panes" class="panes">
           <div class="pane" data-pane="transcript">
@@ -70,10 +95,14 @@
               <button class="pane-collapse pane-btn" title="收合">▾</button>
               <span class="pane-title">逐字稿</span>
               <span class="pane-tools">
-                <button id="btn-tfont-down" class="pane-btn" title="縮小逐字稿字體">A−</button>
-                <button id="btn-tfont-up" class="pane-btn" title="放大逐字稿字體">A+</button>
-                <button class="pane-close pane-btn" title="關閉（下方的 ＋ 按鈕或標題列 ▤ 可叫回）">✕</button>
+                <button class="pane-more pane-btn" title="更多：收合、字體、只看這個區塊、隱藏" aria-label="更多" aria-haspopup="menu" aria-expanded="false">⋯</button>
               </span>
+              <div class="pane-menu popover menu" role="menu" hidden>
+                <button type="button" role="menuitem" class="pm-collapse">收合</button>
+                <div class="pm-font">字體 <button type="button" role="menuitem" id="btn-tfont-down" class="small" data-font="transcriptFontSize" data-step="-1" aria-label="縮小字體">A−</button><button type="button" role="menuitem" id="btn-tfont-up" class="small" data-font="transcriptFontSize" data-step="1" aria-label="放大字體">A+</button></div>
+                <button type="button" role="menuitem" class="pm-solo">只看這個區塊</button>
+                <button type="button" role="menuitem" class="pm-hide">隱藏這個區塊</button>
+              </div>
             </div>
             <div id="transcript" class="pane-body transcript" aria-live="polite"></div>
           </div>
@@ -88,10 +117,14 @@
                   <button id="btn-next" class="pane-btn" title="下一個回答" disabled>▶</button>
                 </span>
                 <button id="btn-copy" class="pane-btn" title="複製目前的回答">複製</button>
-                <button id="btn-font-down" class="pane-btn" title="縮小回答與程式碼字體">A−</button>
-                <button id="btn-font-up" class="pane-btn" title="放大回答與程式碼字體">A+</button>
-                <button class="pane-close pane-btn" title="關閉（下方的 ＋ 按鈕或標題列 ▤ 可叫回）">✕</button>
+                <button class="pane-more pane-btn" title="更多：收合、字體、只看這個區塊、隱藏" aria-label="更多" aria-haspopup="menu" aria-expanded="false">⋯</button>
               </span>
+              <div class="pane-menu popover menu" role="menu" hidden>
+                <button type="button" role="menuitem" class="pm-collapse">收合</button>
+                <div class="pm-font">字體 <button type="button" role="menuitem" id="btn-font-down" class="small" data-font="fontSize" data-step="-1" aria-label="縮小字體">A−</button><button type="button" role="menuitem" id="btn-font-up" class="small" data-font="fontSize" data-step="1" aria-label="放大字體">A+</button></div>
+                <button type="button" role="menuitem" class="pm-solo">只看這個區塊</button>
+                <button type="button" role="menuitem" class="pm-hide">隱藏這個區塊</button>
+              </div>
             </div>
             <div id="answer" class="pane-body answer markdown"></div>
           </div>
@@ -100,8 +133,14 @@
               <button class="pane-collapse pane-btn" title="收合">▾</button>
               <span class="pane-title">程式碼 <span class="pane-count"></span></span>
               <span class="pane-tools">
-                <button class="pane-close pane-btn" title="關閉：程式碼改為顯示在回答裡（下方的 ＋ 按鈕或標題列 ▤ 可叫回）">✕</button>
+                <button class="pane-more pane-btn" title="更多：收合、字體、只看這個區塊、隱藏" aria-label="更多" aria-haspopup="menu" aria-expanded="false">⋯</button>
               </span>
+              <div class="pane-menu popover menu" role="menu" hidden>
+                <button type="button" role="menuitem" class="pm-collapse">收合</button>
+                <div class="pm-font">字體 <button type="button" role="menuitem"  class="small" data-font="fontSize" data-step="-1" aria-label="縮小字體">A−</button><button type="button" role="menuitem"  class="small" data-font="fontSize" data-step="1" aria-label="放大字體">A+</button></div>
+                <button type="button" role="menuitem" class="pm-solo">只看這個區塊</button>
+                <button type="button" role="menuitem" class="pm-hide">隱藏這個區塊</button>
+              </div>
             </div>
             <div id="code" class="pane-body code markdown"></div>
           </div>
@@ -112,6 +151,7 @@
           <label class="chip" title="勾選後，你打的問題會連同目前螢幕畫面一起送給 AI（例如畫面上有題目時問「這題怎麼解？」）。建議回答、分析螢幕本來就會附上畫面。"><input type="checkbox" id="attach-screen" />📷 附上畫面</label>
           <button type="button" id="btn-stop" hidden>停止</button>
         </form>
+        <button type="button" id="resize-grip" class="resize-grip" title="拖曳調整視窗大小" aria-label="調整視窗大小">◢</button>
       </section>
 
       <section id="settings-view" class="view settings" hidden>

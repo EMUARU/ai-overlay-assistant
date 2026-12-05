@@ -14,7 +14,8 @@ export type HotkeyAction =
   | "moveDown"
   | "moveLeft"
   | "moveRight"
-  | "toggleStealth";
+  | "toggleStealth"
+  | "restartListening";
 
 export type Hotkeys = Record<HotkeyAction, string>;
 

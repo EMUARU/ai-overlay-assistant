@@ -8,6 +8,7 @@ mod smoke;
 use overlay_core::models;
 use overlay_core::settings::{self, HotkeyAction, Settings, WhisperModel};
 use overlay_core::vision::EncodedImage;
+use overlay_core::window_state;
 use secrets::{SecretName, SecretSource};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -16,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 const WINDOW: &str = "overlay";
@@ -25,6 +26,9 @@ const MOVE_STEP: i32 = 60;
 pub struct AppState {
     settings: Mutex<Settings>,
     settings_path: PathBuf,
+    /// Last window position and size (window_state, UX §8.8).
+    window_path: PathBuf,
+    last_window_save: Mutex<Option<std::time::Instant>>,
     models_dir: PathBuf,
     /// Shortcut id -> action, for the global shortcut handler.
     shortcuts: Mutex<HashMap<u32, HotkeyAction>>,
@@ -183,6 +187,70 @@ fn move_overlay(app: &AppHandle, dx: i32, dy: i32) {
     }
 }
 
+fn monitor_rect(r: &tauri::PhysicalRect<i32, u32>) -> window_state::Rect {
+    window_state::Rect {
+        x: r.position.x,
+        y: r.position.y,
+        width: r.size.width,
+        height: r.size.height,
+    }
+}
+
+/// Open where the window was last time, if a monitor still shows it.
+fn restore_window_placement(app: &AppHandle, win: &WebviewWindow) {
+    let saved = window_state::load(&app.state::<AppState>().window_path);
+    place_window(win, saved);
+}
+
+fn place_window(win: &WebviewWindow, saved: Option<window_state::Rect>) {
+    let Ok(Some(primary)) = win.primary_monitor() else {
+        return;
+    };
+    let areas: Vec<window_state::Rect> = win
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| monitor_rect(m.work_area()))
+        .collect();
+    let rect = window_state::place(
+        saved,
+        &areas,
+        &monitor_rect(primary.work_area()),
+        primary.scale_factor(),
+    );
+    let _ = win.set_size(PhysicalSize::new(rect.width, rect.height));
+    let _ = win.set_position(PhysicalPosition::new(rect.x, rect.y));
+}
+
+/// Save the current position and size (not while maximized or minimized).
+/// `throttle` limits writes while the user drags the window around.
+fn save_window_placement(app: &AppHandle, throttle: bool) {
+    let state = app.state::<AppState>();
+    if throttle {
+        let mut last = match state.last_window_save.lock() {
+            Ok(l) => l,
+            Err(_) => return,
+        };
+        if last.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(500)) {
+            return;
+        }
+        *last = Some(std::time::Instant::now());
+    }
+    let Ok(win) = overlay(app) else { return };
+    if win.is_maximized().unwrap_or(false) || win.is_minimized().unwrap_or(false) {
+        return;
+    }
+    if let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) {
+        let rect = window_state::Rect {
+            x: pos.x,
+            y: pos.y,
+            width: size.width,
+            height: size.height,
+        };
+        let _ = window_state::save(&state.window_path, &rect);
+    }
+}
+
 fn apply_click_through(app: &AppHandle, enabled: bool) -> Result<(), String> {
     let win = overlay(app)?;
     win.set_ignore_cursor_events(enabled).map_err(|e| e.to_string())?;
@@ -263,7 +331,7 @@ fn on_hotkey(app: &AppHandle, action: HotkeyAction) {
             show_overlay(app, false);
             let _ = app.emit("hotkey", action);
         }
-        HotkeyAction::ClearSession => {
+        HotkeyAction::ClearSession | HotkeyAction::RestartListening => {
             let _ = app.emit("hotkey", action);
         }
         HotkeyAction::ToggleListening => toggle_listening(app),
@@ -505,8 +573,21 @@ fn toggle_maximize(app: AppHandle) -> Result<bool, String> {
     Ok(!maximized)
 }
 
+/// Back to the default size at the top-left of the primary monitor.
+#[tauri::command]
+fn reset_window(app: AppHandle) -> Result<(), String> {
+    let win = overlay(&app)?;
+    if win.is_maximized().unwrap_or(false) {
+        win.unmaximize().map_err(|e| e.to_string())?;
+    }
+    place_window(&win, None);
+    save_window_placement(&app, false);
+    Ok(())
+}
+
 #[tauri::command]
 fn quit_app(app: AppHandle) {
+    save_window_placement(&app, false);
     stop_listening_inner(&app);
     app.exit(0);
 }
@@ -589,6 +670,8 @@ pub fn run() {
             app.manage(AppState {
                 settings: Mutex::new(loaded.settings),
                 settings_path,
+                window_path: config_dir.join("window.json"),
+                last_window_save: Mutex::new(None),
                 models_dir: data_dir.join("models"),
                 shortcuts: Mutex::new(HashMap::new()),
                 session: Mutex::new(None),
@@ -627,7 +710,14 @@ pub fn run() {
                     builder = builder.proxy_url(url);
                 }
             }
-            builder.build()?;
+            let win = builder.build()?;
+            restore_window_placement(app.handle(), &win);
+            let save_handle = app.handle().clone();
+            win.on_window_event(move |e| {
+                if matches!(e, tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_)) {
+                    save_window_placement(&save_handle, true);
+                }
+            });
 
             let handle = app.handle().clone();
             if let Err(e) = register_hotkeys(&handle, &hotkeys, None) {
@@ -669,6 +759,7 @@ pub fn run() {
             cancel_download,
             hide_overlay,
             toggle_maximize,
+            reset_window,
             quit_app,
             frontend_ready
         ])
