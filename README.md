@@ -1,9 +1,26 @@
 # AI Overlay Assistant
 
-個人 side project：會議 / 面試用的 AI 浮動視窗（Windows 10/11，Tauri 2 + Rust + TypeScript）。
-完整規格與驗收標準見 [docs/SPEC.md](docs/SPEC.md)；開發流程見 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)，設計決策見 [docs/adr/](docs/adr/)。
+**即時聽懂會議、看懂畫面，在對方問完問題的那一刻給你一句能直接說出口的答案；分享螢幕時對方看不到。**
+
+Windows 10/11 桌面程式 · Tauri 2（Rust）+ TypeScript · Claude Opus 5.5 · Deepgram / 本機 Whisper（Vulkan GPU）
 
 [![CI](https://github.com/EMUARU/ai-overlay-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/EMUARU/ai-overlay-assistant/actions/workflows/ci.yml)
+
+> 🎬 **Demo**：錄製中（放在 `docs/media/demo.gif`）。內容：分享螢幕時對方畫面看不到浮動視窗 → 面試官問完問題、停頓後自動出現答案。
+
+## 技術亮點
+
+| 挑戰 | 做法 | 證明 |
+|---|---|---|
+| 分享螢幕 / 錄影時看不到視窗，也不進工作列 | `WDA_EXCLUDEFROMCAPTURE`，加上攔截 `WM_STYLECHANGING` 保住 tool window 樣式（Tauri 每次顯示都會重設） | CI 安裝程式後實際截圖，**含對照組**：受保護時和隱藏時相同，關閉保護時明顯不同 |
+| 錄下「電腦播放的聲音」 | WASAPI loopback，不需要虛擬音效卡；串流 windowed-sinc 重取樣（任意取樣率 / 聲道 → 16 kHz，降頻抗混疊） | DSP 測試：正弦波頻率不變、切塊處理和一次處理結果相同 |
+| 本機 Whisper 跟不上即時語音 | 找出預設參數為離線轉錄設計：`audio_ctx` 依語音長度設定、關閉溫度重試、flash attention、排隊合併；再加 Vulkan GPU（各家顯示卡），沒有 GPU 自動用 CPU | CI 速度比較測試：**快 5.1 倍**；無 GPU 的 CI 機器驗證 CPU 退回路徑 |
+| 什麼時候該自動回答 | 中英文問句規則、排除寒暄與「我補充一下」、停頓計時（對方再開口就重新計時、我開口就取消） | 55 句標註例句全部判斷正確；計時邏輯用假時鐘測試 |
+| 兩種語音辨識、網路不穩 | Deepgram 與 Whisper 共用一個介面；指數退避重連、KeepAlive、401 停止重試、HTTP CONNECT Proxy | 本機假 WebSocket 伺服器與 Proxy 的整合測試 |
+| 金鑰與模型輸出的安全 | Windows 認證管理員、DOMPurify、CSP、到各服務一律 TLS、模型 SHA-256 驗證 | [威脅模型](docs/architecture/THREAT-MODEL.md)（STRIDE） |
+
+面試講稿與每個亮點的細節：[docs/TECHNICAL-HIGHLIGHTS.md](docs/TECHNICAL-HIGHLIGHTS.md)。
+規格與驗收標準：[SPEC](docs/SPEC.md) · 架構：[ARCHITECTURE](docs/architecture/ARCHITECTURE.md) · 設計決策：[ADR](docs/adr/) · 開發流程：[DEVELOPMENT](docs/DEVELOPMENT.md)
 
 ## 架構
 
