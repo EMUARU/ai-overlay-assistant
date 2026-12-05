@@ -1,7 +1,7 @@
 # Sprint 紀錄
 
 採用的流程見 [敏捷流程（AGILE.md）](../process/AGILE.md)，看板設定見 [BOARD.md](../process/BOARD.md)。
-Sprint 為期一週，週一開始、週日結束（台灣時間）。
+Sprint 為期一週，週一開始、週日結束（台灣時間，UTC+8）。
 
 | Sprint | 期間 | 目標 | 承諾 / 完成點數 | 規劃 | 回顧 |
 |---|---|---|---|---|---|

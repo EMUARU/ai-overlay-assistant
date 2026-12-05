@@ -22,7 +22,7 @@
 
 ### 文件
 - 混合式敏捷流程：一週一輪的 Sprint（規劃、非同步站會、檢視、回顧）、Fibonacci 估點標籤、GitHub Projects 看板設定與 WIP 上限；Sprint 規劃 / 回顧範本、Sprint 0 回顧紀錄與 Sprint 1 規劃（草已確認）（#44）。
-- 看板建立步驟依實際 GitHub 介面修正（Status 選項與預設值、Create a project field、Auto-add 篩選），README 加上看板與 Sprint 紀錄連結。
+- 看板建立步驟依實際 GitHub 介面修正（Status 選項與預設值、Create a project field、Auto-add 篩選），README 加上看板與 Sprint 紀錄連結。燃起圖 X 軸改用 Time；Sprint 1 註明 3 個項目已提前完成（承諾仍為 36 點）。估點改為開發者與審查者各自獨立估、點數以 Issue 標籤為唯一正本；#22 知識庫（13 點）拆成 #51、#52、#53。
 - UX 設計：視窗與區塊的統一控制方式（控制列、版面選單與版面預設、重新開始聆聽、記住視窗位置）設計（#33，使用者已核准）。
 - README 首頁改寫成作品集形式（一句話介紹、Demo 位置、技術亮點表），新增 `docs/TECHNICAL-HIGHLIGHTS.md` 面試講稿。
 - 開發前期各角色文件：產品需求（PRD v0.3.0）、UX 設計（資訊架構、線框圖、無障礙準則）、系統架構與資料流、威脅模型與隱私審查、測試策略與 v0.3.0 測試計畫（含實機驗收清單與簽核）、團隊角色與 RACI。
