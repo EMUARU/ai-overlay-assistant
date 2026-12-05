@@ -38,8 +38,10 @@ const FILLER = /^(嗯+|恩+|呃+|啊+|喔+|哦+|噢+|欸+|好+|好的|對|是|ok
  */
 const SMALL_TALK: RegExp[] = [
   /^(你好|您好|大家好|哈囉|嗨)?(你|您)?(最近)?(好嗎|還好嗎|还好吗|好吗)$/,
-  /(聽|听)(得|的)?(到|見|见|清楚)(我|我的聲音|我的声音|嗎|吗|聲音|声音)/,
-  /(看|看得)(得)?(到|見|见)(我的)?(畫面|画面|螢幕|屏幕|分享|我)/,
+  // Whole sentence only: "你有聽清楚我的問題嗎" is a real question.
+  /^(現在|现在)?(你|您|大家)?(現在|现在)?(可以|能)?(聽|听)(得|的)?(到|見|见|清楚)(我|我的聲音|我的声音|聲音|声音)?(了)?(嗎|吗)?$/,
+  // Whole sentence only: "你看到我畫面上的這段程式碼，有什麼問題" is a real question.
+  /^(現在|现在)?(你|您|大家)?(現在|现在)?(可以|能)?(看|看得)(得)?(到|見|见)(我的?|我)?(畫面|画面|螢幕|屏幕|分享)?(了)?(嗎|吗)?$/,
   /(有|有沒有|有没有)(聲音|声音|畫面|画面)(嗎|吗)?$/,
   /^(準備|准备)好了?(嗎|吗)$/,
   /^(可以|能)(開始|开始)了?(嗎|吗)$/,
@@ -103,8 +105,15 @@ function asks(s: string): boolean {
 export function looksLikeQuestion(text: string): boolean {
   const s = meaningfulSentences(text).at(-1) ?? "";
   if (!s || FILLER.test(bare(s))) return false;
+  if (isSmallTalk(s)) return false;
   const tag = lastClause(s);
-  if (isSmallTalk(s) || (tag && isSmallTalk(tag))) return false;
+  if (tag && isSmallTalk(tag)) {
+    // "…，好嗎？" / "…, OK?": judge what comes before the tag. A request or
+    // question ("請你自我介紹一下，好嗎？") is answered; a statement seeking
+    // agreement ("這樣比較快，對吧？") is not.
+    const head = s.slice(0, s.length - tag.length).replace(/[，,、\s]+$/, "");
+    return !!head && !isSmallTalk(head) && !CONTINUES.test(head) && asks(head);
+  }
   if (CONTINUES.test(s)) return false;
   return asks(s);
 }

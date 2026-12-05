@@ -47,7 +47,18 @@ describe("looksLikeQuestion", () => {
     ["Why should we hire you? Um.", true],
     ["Could you explain how a hash map works", true],
     ["Give me an example of a project you led.", true],
+    // Requests with a tag question, and questions about what is on screen
+    ["請你簡單自我介紹一下，好嗎？", true],
+    ["如果流量暴增十倍，你會怎麼處理，可以嗎？", true],
+    ["Tell me about your last project, OK?", true],
+    ["你看到我畫面上的這段程式碼，有什麼問題？", true],
+    ["你有聽清楚我的問題嗎", true],
+    ["我們開始吧。先說說你為什麼離職？", true],
+    ["Can you see my screen? What does this function return?", true],
     // Small talk, checks, reactions (zh)
+    ["你之前用過 Kubernetes，對吧？", false],
+    ["現在看得到嗎？", false],
+    ["你聽得到我嗎", false],
     ["你好嗎？", false],
     ["聽得到我的聲音嗎？", false],
     ["可以聽到嗎", false],
