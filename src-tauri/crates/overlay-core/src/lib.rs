@@ -1,0 +1,15 @@
+//! Platform-independent core of the AI overlay assistant.
+//!
+//! Everything here is plain Rust with no Tauri or Windows dependency, so it can
+//! be unit tested on any OS. The Tauri app (`src-tauri/src`) wires these pieces
+//! to real devices, windows and events.
+
+pub mod deepgram;
+pub mod dsp;
+pub mod models;
+pub mod settings;
+pub mod stt;
+pub mod vad;
+pub mod vision;
+#[cfg(feature = "whisper")]
+pub mod whisper;

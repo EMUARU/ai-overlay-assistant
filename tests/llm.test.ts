@@ -1,0 +1,166 @@
+import { describe, expect, it } from "vitest";
+import { Assistant, AssistantError, MAX_HISTORY_TURNS } from "../src/llm";
+import type { Settings } from "../src/types";
+import { errorResponse, fakeFetch, sseResponse, streamBody } from "./helpers";
+
+const settings: Settings = {
+  sttEngine: "deepgram",
+  sttLanguage: "zh-TW",
+  deepgramModel: "nova-3",
+  whisperModel: "small",
+  captureMic: false,
+  llmModel: "claude-opus-5-5",
+  llmEffort: "low",
+  transcriptContextChars: 6000,
+  userContext: "應徵後端工程師",
+  answerLanguage: "繁體中文",
+  autoAnswer: true,
+  autoAnswerDelayMs: 1200,
+  opacity: 0.85,
+  fontSize: 13,
+  hotkeys: {} as Settings["hotkeys"],
+};
+
+const shot = { mediaType: "image/jpeg" as const, data: "QUJD", width: 10, height: 10 };
+
+function make(responder: Parameters<typeof fakeFetch>[0], key: string | null = "sk-ant-test") {
+  const f = fakeFetch(responder);
+  const assistant = new Assistant({ getApiKey: async () => key, fetch: f.fetch });
+  return { assistant, requests: f.requests };
+}
+
+describe("Assistant", () => {
+  it("streams text and sends the expected request", async () => {
+    const { assistant, requests } = make(() => sseResponse(streamBody(["你好", "，我是", "助理"])));
+    const deltas: string[] = [];
+    const result = await assistant.ask(
+      { mode: "assist", transcript: "對方：請自我介紹", screenshot: shot },
+      settings,
+      { onText: (d) => deltas.push(d) },
+    );
+    expect(deltas).toEqual(["你好", "，我是", "助理"]);
+    expect(result).toEqual({ text: "你好，我是助理", notice: undefined });
+
+    const req = requests[0];
+    expect(req.url).toContain("/v1/messages");
+    // SDK 1.x sends the key as a bearer token; older versions used x-api-key.
+    expect(req.headers["authorization"] ?? req.headers["x-api-key"]).toContain("sk-ant-test");
+    expect(req.headers["anthropic-dangerous-direct-browser-access"]).toBe("true");
+    expect(req.headers["anthropic-beta"]).toContain("server-side-fallback-2026-07-01");
+    expect(req.body.model).toBe("claude-opus-5-5");
+    expect(req.body.stream).toBe(true);
+    expect(req.body.max_tokens).toBe(16000);
+    expect(req.body.output_config).toEqual({ effort: "low" });
+    expect(req.body.fallbacks).toBe("default");
+    expect(req.body.thinking).toBeUndefined();
+    expect(req.body.system[0].cache_control).toEqual({ type: "ephemeral" });
+    expect(req.body.system[0].text).toContain("應徵後端工程師");
+    const content = req.body.messages[0].content;
+    expect(content[0].type).toBe("image");
+    expect(content[1].text).toContain("對方：請自我介紹");
+  });
+
+  it("keeps text-only history for follow-ups", async () => {
+    let n = 0;
+    const { assistant, requests } = make(() => sseResponse(streamBody([`答案${++n}`])));
+    await assistant.ask({ mode: "assist", transcript: "t1", screenshot: shot }, settings, { onText: () => {} });
+    await assistant.ask({ mode: "ask", question: "再詳細一點", transcript: "t2" }, settings, { onText: () => {} });
+    const msgs = requests[1].body.messages;
+    expect(msgs).toHaveLength(3);
+    expect(msgs[0]).toEqual({ role: "user", content: "［建議回答］（附截圖）" });
+    expect(msgs[1]).toEqual({ role: "assistant", content: "答案1" });
+    expect(msgs[2].content[0].text).toContain("再詳細一點");
+    expect(JSON.stringify(msgs.slice(0, 2))).not.toContain("QUJD");
+    expect(assistant.turns).toBe(2);
+  });
+
+  it("caps history length", async () => {
+    const { assistant } = make(() => sseResponse(streamBody(["ok"])));
+    for (let i = 0; i < MAX_HISTORY_TURNS + 3; i++) {
+      await assistant.ask({ mode: "ask", question: `q${i}`, transcript: "" }, settings, { onText: () => {} });
+    }
+    expect(assistant.turns).toBe(MAX_HISTORY_TURNS);
+    assistant.clear();
+    expect(assistant.turns).toBe(0);
+  });
+
+  it("does not request fallbacks for Haiku", async () => {
+    const { assistant, requests } = make(() => sseResponse(streamBody(["ok"], "end_turn", "claude-haiku-5-5")));
+    await assistant.ask({ mode: "ask", question: "q", transcript: "" }, { ...settings, llmModel: "claude-haiku-5-5" }, {
+      onText: () => {},
+    });
+    expect(requests[0].body.fallbacks).toBeUndefined();
+    expect(requests[0].headers["anthropic-beta"] ?? "").not.toContain("server-side-fallback");
+    expect(requests[0].body.model).toBe("claude-haiku-5-5");
+  });
+
+  it("reports refusals and truncation", async () => {
+    const refused = make(() => sseResponse(streamBody([], "refusal")));
+    const r1 = await refused.assistant.ask({ mode: "ask", question: "q", transcript: "" }, settings, { onText: () => {} });
+    expect(r1?.notice).toContain("拒絕");
+    expect(refused.assistant.turns).toBe(0);
+
+    const cut = make(() => sseResponse(streamBody(["很長"], "max_tokens")));
+    const r2 = await cut.assistant.ask({ mode: "ask", question: "q", transcript: "" }, settings, { onText: () => {} });
+    expect(r2).toEqual({ text: "很長", notice: "回答太長，已被截斷。" });
+  });
+
+  it("explains a missing key without calling the API", async () => {
+    const { assistant, requests } = make(() => sseResponse(streamBody(["x"])), null);
+    await expect(assistant.ask({ mode: "ask", question: "q", transcript: "" }, settings, { onText: () => {} }))
+      .rejects.toThrow(/尚未設定 Anthropic 金鑰/);
+    expect(requests).toHaveLength(0);
+  });
+
+  it.each([
+    [401, "authentication_error", /金鑰無效/],
+    [403, "permission_error", /沒有使用此模型的權限/],
+    [429, "rate_limit_error", /額度/],
+    [400, "invalid_request_error", /請求被拒絕/],
+    [529, "overloaded_error", /繁忙/],
+  ])("maps HTTP %i to a helpful message", async (status, type, pattern) => {
+    const { assistant } = make(() => {
+      const r = errorResponse(status, type, "boom");
+      r.headers.set("x-should-retry", "false");
+      return r;
+    });
+    const err = await assistant
+      .ask({ mode: "ask", question: "q", transcript: "" }, settings, { onText: () => {} })
+      .catch((e) => e);
+    expect(err).toBeInstanceOf(AssistantError);
+    expect(err.message).toMatch(pattern);
+  });
+
+  it("a new question cancels the previous answer", async () => {
+    let call = 0;
+    const { assistant } = make((req) => {
+      call++;
+      if (call === 1) {
+        // Hang until aborted, like a slow network.
+        return new Promise<Response>((_, reject) => {
+          req.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        });
+      }
+      return sseResponse(streamBody(["second"]));
+    });
+    const first = assistant.ask({ mode: "ask", question: "1", transcript: "" }, settings, { onText: () => {} });
+    await new Promise((r) => setTimeout(r, 20));
+    const second = assistant.ask({ mode: "ask", question: "2", transcript: "" }, settings, { onText: () => {} });
+    await expect(first).resolves.toBeNull();
+    await expect(second).resolves.toEqual({ text: "second", notice: undefined });
+    expect(assistant.busy).toBe(false);
+  });
+
+  it("abort() resolves the running answer with null", async () => {
+    const { assistant } = make(
+      (req) =>
+        new Promise<Response>((_, reject) => {
+          req.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        }),
+    );
+    const p = assistant.ask({ mode: "ask", question: "1", transcript: "" }, settings, { onText: () => {} });
+    await new Promise((r) => setTimeout(r, 20));
+    assistant.abort();
+    await expect(p).resolves.toBeNull();
+  });
+});

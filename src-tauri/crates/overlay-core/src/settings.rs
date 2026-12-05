@@ -1,0 +1,410 @@
+//! User settings: model, persistence and validation.
+//!
+//! Settings live in a JSON file in the app's config directory. API keys are
+//! deliberately *not* part of this struct: they are kept in the OS credential
+//! store by the app layer, so the settings file never contains a secret.
+
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+pub const LLM_MODELS: &[&str] = &["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
+pub const LLM_EFFORTS: &[&str] = &["low", "medium", "high"];
+/// Deepgram language codes offered in the UI. `multi` is code-switching.
+pub const STT_LANGUAGES: &[&str] = &["zh-TW", "zh-CN", "en", "multi", "ja", "ko"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SttEngine {
+    Deepgram,
+    Whisper,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WhisperModel {
+    Base,
+    Small,
+    LargeV3TurboQ5,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Hotkeys {
+    pub toggle_overlay: String,
+    pub assist: String,
+    pub toggle_listening: String,
+    pub toggle_click_through: String,
+    pub clear_session: String,
+    pub move_up: String,
+    pub move_down: String,
+    pub move_left: String,
+    pub move_right: String,
+}
+
+impl Default for Hotkeys {
+    fn default() -> Self {
+        Self {
+            toggle_overlay: "Ctrl+Backslash".into(),
+            assist: "Ctrl+Shift+Enter".into(),
+            toggle_listening: "Ctrl+Shift+L".into(),
+            toggle_click_through: "Ctrl+Shift+X".into(),
+            clear_session: "Ctrl+Shift+R".into(),
+            move_up: "Ctrl+Alt+ArrowUp".into(),
+            move_down: "Ctrl+Alt+ArrowDown".into(),
+            move_left: "Ctrl+Alt+ArrowLeft".into(),
+            move_right: "Ctrl+Alt+ArrowRight".into(),
+        }
+    }
+}
+
+/// Every hotkey action, in a fixed order, so the app can register them in a loop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HotkeyAction {
+    ToggleOverlay,
+    Assist,
+    ToggleListening,
+    ToggleClickThrough,
+    ClearSession,
+    MoveUp,
+    MoveDown,
+    MoveLeft,
+    MoveRight,
+}
+
+impl Hotkeys {
+    pub fn entries(&self) -> [(HotkeyAction, &str); 9] {
+        use HotkeyAction::*;
+        [
+            (ToggleOverlay, &self.toggle_overlay),
+            (Assist, &self.assist),
+            (ToggleListening, &self.toggle_listening),
+            (ToggleClickThrough, &self.toggle_click_through),
+            (ClearSession, &self.clear_session),
+            (MoveUp, &self.move_up),
+            (MoveDown, &self.move_down),
+            (MoveLeft, &self.move_left),
+            (MoveRight, &self.move_right),
+        ]
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Settings {
+    pub stt_engine: SttEngine,
+    pub stt_language: String,
+    pub deepgram_model: String,
+    pub whisper_model: WhisperModel,
+    pub capture_mic: bool,
+    pub llm_model: String,
+    pub llm_effort: String,
+    /// How much of the most recent transcript goes into each prompt.
+    pub transcript_context_chars: u32,
+    /// Free text the user wants the AI to know: resume, job description, notes.
+    pub user_context: String,
+    pub answer_language: String,
+    /// Answer automatically when the other side finishes a question.
+    pub auto_answer: bool,
+    /// Pause after the question before answering automatically.
+    pub auto_answer_delay_ms: u32,
+    pub opacity: f32,
+    pub font_size: u32,
+    pub hotkeys: Hotkeys,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            stt_engine: SttEngine::Deepgram,
+            stt_language: "zh-TW".into(),
+            deepgram_model: "nova-3".into(),
+            whisper_model: WhisperModel::Small,
+            capture_mic: false,
+            llm_model: "claude-opus-5-5".into(),
+            llm_effort: "low".into(),
+            transcript_context_chars: 6_000,
+            user_context: String::new(),
+            answer_language: "繁體中文".into(),
+            auto_answer: true,
+            auto_answer_delay_ms: 1_200,
+            opacity: 0.85,
+            font_size: 13,
+            hotkeys: Hotkeys::default(),
+        }
+    }
+}
+
+/// Normalise an accelerator for duplicate detection: modifiers in a fixed
+/// order, case-insensitive, common aliases folded together.
+pub fn normalize_hotkey(s: &str) -> String {
+    let mut mods: Vec<&str> = Vec::new();
+    let mut key = String::new();
+    for part in s.split('+').map(str::trim).filter(|p| !p.is_empty()) {
+        match part.to_ascii_lowercase().as_str() {
+            "ctrl" | "control" | "commandorcontrol" | "cmdorctrl" => mods.push("ctrl"),
+            "shift" => mods.push("shift"),
+            "alt" | "option" => mods.push("alt"),
+            "super" | "win" | "meta" | "cmd" | "command" => mods.push("super"),
+            other => key = other.trim_start_matches("arrow").to_string(),
+        }
+    }
+    mods.sort_unstable();
+    mods.dedup();
+    mods.push(&key);
+    mods.join("+")
+}
+
+impl Settings {
+    /// Check value ranges and hotkey uniqueness. Whether each hotkey string
+    /// parses as an OS accelerator is checked by the app layer.
+    pub fn validate(&self) -> Result<(), Vec<String>> {
+        let mut errors = Vec::new();
+        if !LLM_MODELS.contains(&self.llm_model.as_str()) {
+            errors.push(format!("不支援的模型：{}", self.llm_model));
+        }
+        if !LLM_EFFORTS.contains(&self.llm_effort.as_str()) {
+            errors.push(format!("不支援的思考深度：{}", self.llm_effort));
+        }
+        if !STT_LANGUAGES.contains(&self.stt_language.as_str()) {
+            errors.push(format!("不支援的語言：{}", self.stt_language));
+        }
+        if self.deepgram_model.trim().is_empty() {
+            errors.push("Deepgram 模型不可為空".into());
+        }
+        if !(0.3..=1.0).contains(&self.opacity) || self.opacity.is_nan() {
+            errors.push("透明度必須介於 30% 與 100% 之間".into());
+        }
+        if !(500..=50_000).contains(&self.transcript_context_chars) {
+            errors.push("逐字稿上下文長度必須介於 500 與 50000 字之間".into());
+        }
+        if !(300..=5_000).contains(&self.auto_answer_delay_ms) {
+            errors.push("自動回答等待時間必須介於 300 與 5000 毫秒之間".into());
+        }
+        if !(11..=22).contains(&self.font_size) {
+            errors.push("字體大小必須介於 11 與 22 之間".into());
+        }
+        if self.user_context.chars().count() > 50_000 {
+            errors.push("背景資料最多 50000 字".into());
+        }
+        if self.answer_language.trim().is_empty() {
+            errors.push("回答語言不可為空".into());
+        }
+        let mut seen: Vec<(String, HotkeyAction)> = Vec::new();
+        for (action, combo) in self.hotkeys.entries() {
+            if combo.trim().is_empty() {
+                errors.push(format!("快捷鍵 {action:?} 不可為空"));
+                continue;
+            }
+            let norm = normalize_hotkey(combo);
+            if let Some((_, other)) = seen.iter().find(|(n, _)| *n == norm) {
+                errors.push(format!("快捷鍵 {combo} 同時用在 {other:?} 與 {action:?}"));
+            } else {
+                seen.push((norm, action));
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Loaded {
+    pub settings: Settings,
+    /// Set when the file was unreadable and was moved aside to this path.
+    pub backup: Option<PathBuf>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum SettingsError {
+    #[error("設定無效：{}", .0.join("；"))]
+    Invalid(Vec<String>),
+    #[error("無法寫入設定檔：{0}")]
+    Io(#[from] std::io::Error),
+    #[error("無法序列化設定：{0}")]
+    Json(#[from] serde_json::Error),
+}
+
+/// Load settings. A missing file gives defaults; a corrupt or invalid file is
+/// renamed to `settings.json.bak` (so nothing is lost) and defaults are used.
+pub fn load(path: &Path) -> Loaded {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(_) => {
+            return Loaded {
+                settings: Settings::default(),
+                backup: None,
+            }
+        }
+    };
+    match serde_json::from_str::<Settings>(&text) {
+        Ok(s) if s.validate().is_ok() => Loaded {
+            settings: s,
+            backup: None,
+        },
+        _ => {
+            let backup = path.with_extension("json.bak");
+            let moved = std::fs::rename(path, &backup).is_ok();
+            Loaded {
+                settings: Settings::default(),
+                backup: moved.then_some(backup),
+            }
+        }
+    }
+}
+
+/// Validate and write atomically (temp file + rename), creating the directory.
+pub fn save(path: &Path, settings: &Settings) -> Result<(), SettingsError> {
+    settings.validate().map_err(SettingsError::Invalid)?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_vec_pretty(settings)?)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::field_reassign_with_default)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_are_valid() {
+        Settings::default().validate().unwrap();
+    }
+
+    #[test]
+    fn default_hotkeys_are_unique() {
+        let h = Hotkeys::default();
+        let mut norms: Vec<String> = h.entries().iter().map(|(_, c)| normalize_hotkey(c)).collect();
+        norms.sort();
+        norms.dedup();
+        assert_eq!(norms.len(), 9);
+    }
+
+    #[test]
+    fn normalize_folds_aliases_and_order() {
+        assert_eq!(
+            normalize_hotkey("Shift+Control+L"),
+            normalize_hotkey("ctrl+shift+l")
+        );
+        assert_eq!(
+            normalize_hotkey("CommandOrControl+Alt+Up"),
+            normalize_hotkey("Ctrl+Alt+ArrowUp")
+        );
+    }
+
+    #[test]
+    fn duplicate_hotkeys_rejected() {
+        let mut s = Settings::default();
+        s.hotkeys.assist = "control+backslash".into();
+        let errs = s.validate().unwrap_err();
+        assert!(errs.iter().any(|e| e.contains("同時用在")), "{errs:?}");
+    }
+
+    #[test]
+    fn out_of_range_values_rejected() {
+        let mut s = Settings::default();
+        s.opacity = 0.1;
+        s.llm_model = "gpt-4".into();
+        s.llm_effort = "extreme".into();
+        s.transcript_context_chars = 10;
+        s.hotkeys.move_up = " ".into();
+        s.auto_answer_delay_ms = 50;
+        s.font_size = 40;
+        assert_eq!(s.validate().unwrap_err().len(), 7);
+    }
+
+    #[test]
+    fn serializes_camel_case_and_round_trips() {
+        let s = Settings::default();
+        let json = serde_json::to_value(&s).unwrap();
+        assert_eq!(json["sttEngine"], "deepgram");
+        assert_eq!(json["whisperModel"], "small");
+        assert_eq!(json["hotkeys"]["toggleOverlay"], "Ctrl+Backslash");
+        assert_eq!(json["autoAnswer"], true);
+        assert_eq!(json["autoAnswerDelayMs"], 1200);
+        assert_eq!(json["fontSize"], 13);
+        let back: Settings = serde_json::from_value(json).unwrap();
+        assert_eq!(back, s);
+    }
+
+    #[test]
+    fn missing_fields_use_defaults() {
+        let s: Settings = serde_json::from_str(r#"{"opacity":0.5,"hotkeys":{"assist":"Ctrl+J"}}"#).unwrap();
+        assert_eq!(s.opacity, 0.5);
+        assert_eq!(s.hotkeys.assist, "Ctrl+J");
+        assert_eq!(s.hotkeys.toggle_overlay, "Ctrl+Backslash");
+        assert_eq!(s.llm_model, "claude-opus-5-5");
+    }
+
+    #[test]
+    fn settings_never_contain_api_keys() {
+        let json = serde_json::to_string(&Settings::default())
+            .unwrap()
+            .to_lowercase();
+        assert!(
+            !json.contains("apikey")
+                && !json.contains("api_key")
+                && !json.contains("token")
+                && !json.contains("secret")
+        );
+    }
+
+    #[test]
+    fn load_missing_file_gives_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let l = load(&dir.path().join("settings.json"));
+        assert_eq!(l.settings, Settings::default());
+        assert!(l.backup.is_none());
+    }
+
+    #[test]
+    fn save_then_load_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nested").join("settings.json");
+        let mut s = Settings::default();
+        s.user_context = "我是後端工程師，五年 Rust 經驗".into();
+        s.stt_engine = SttEngine::Whisper;
+        save(&path, &s).unwrap();
+        assert_eq!(load(&path).settings, s);
+        assert!(!path.with_extension("json.tmp").exists());
+    }
+
+    #[test]
+    fn corrupt_file_is_backed_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, "{not json").unwrap();
+        let l = load(&path);
+        assert_eq!(l.settings, Settings::default());
+        let backup = l.backup.expect("backup path");
+        assert_eq!(std::fs::read_to_string(backup).unwrap(), "{not json");
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn invalid_values_in_file_are_backed_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, r#"{"opacity": 5}"#).unwrap();
+        let l = load(&path);
+        assert_eq!(l.settings, Settings::default());
+        assert!(l.backup.is_some());
+    }
+
+    #[test]
+    fn save_rejects_invalid() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut s = Settings::default();
+        s.opacity = 2.0;
+        assert!(matches!(save(&path, &s), Err(SettingsError::Invalid(_))));
+        assert!(!path.exists());
+    }
+}

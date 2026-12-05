@@ -1,0 +1,65 @@
+# CLAUDE.md
+
+AI meeting/interview overlay for Windows: Tauri 2 (Rust) + TypeScript. The
+product spec and acceptance criteria are in `docs/SPEC.md`; keep it in sync
+when behaviour changes. The user writes Traditional Chinese; UI text and user
+docs are Traditional Chinese, code and comments are English.
+
+## Layout
+
+```
+index.html, src/              frontend (Vite + TS, no framework)
+  app.ts                      UI controller (DOM wiring, settings form, answer rendering)
+  autoAnswer.ts               when to answer automatically (question detection + pause timer)
+  llm.ts                      Claude streaming via the official @anthropic-ai/sdk
+  prompt.ts                   system prompt and per-turn content
+  transcript.ts               live transcript state (interim/final per speaker)
+  markdown.ts                 marked + DOMPurify (model output is untrusted)
+  api.ts                      Backend interface over Tauri invoke/listen (faked in tests)
+tests/                        vitest (jsdom for DOM tests)
+src-tauri/
+  crates/overlay-core/        platform-independent logic, no Tauri dependency
+    dsp.rs                    downmix + windowed-sinc resampling to 16 kHz
+    vad.rs                    energy VAD segmenter (for Whisper)
+    deepgram.rs               Deepgram live WebSocket client (+ reconnect, keepalive)
+    whisper.rs                whisper.cpp engine (feature `whisper`)
+    models.rs                 Whisper model catalog + SHA-256 verified downloader
+    settings.rs               Settings model, validation, atomic load/save
+    vision.rs                 screenshot resize to Claude vision limits + JPEG
+  src/                        Tauri app (thin glue, Windows-only device code behind cfg(windows))
+    lib.rs                    state, commands, hotkeys, tray, window behaviour
+    audio.rs                  cpal capture: WASAPI loopback (system audio) and mic
+    listening.rs              capture -> STT engine -> "transcript"/"stt-status" events
+    screen.rs                 xcap monitor capture
+    secrets.rs                API keys in Windows Credential Manager (env var fallback)
+    smoke.rs                  launch self-test used by CI (OVERLAY_SMOKE_TEST)
+```
+
+## Conventions
+
+- Put logic in `overlay-core` (testable anywhere) or in plain TS modules;
+  keep `src-tauri/src` and `app.ts` as wiring.
+- API keys never go in `settings.json`; only `secrets.rs` touches them.
+- Claude calls use the official TS SDK from the webview (`dangerouslyAllowBrowser`
+  is intentional: it is the user's own key on their own machine). Default model
+  `claude-opus-5-5`; do not hardcode other models without the user asking.
+- Events Rust -> UI: `transcript`, `stt-status`, `listening`, `hotkey`,
+  `click-through`, `open-settings`, `app-error`, `model-download`, `settings-changed`.
+- Settings are serde camelCase; mirror any field change in `src/types.ts`, the
+  settings form in `index.html`/`app.ts`, and the tests.
+
+## Checks (CI runs all of these on windows-latest)
+
+```
+npm ci && npm run typecheck && npm test && npm run build
+cd src-tauri
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo test -p overlay-core --test model_download -- --ignored   # network: pinned model hashes
+npx tauri build, then run the exe with OVERLAY_SMOKE_TEST=report.json
+```
+
+On Linux only `overlay-core` builds natively (`cargo test -p overlay-core`);
+check the app crate with `cargo clippy --target x86_64-pc-windows-msvc --no-default-features`.
+Building with Whisper needs CMake, a C++ compiler and libclang.

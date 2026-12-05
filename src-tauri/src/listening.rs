@@ -1,0 +1,197 @@
+//! A listening session: audio capture -> STT engine -> events to the UI.
+
+use crate::audio::{self, CaptureHandle};
+use crate::secrets::{self, SecretName};
+use overlay_core::deepgram::{self, Backoff, DeepgramConfig};
+use overlay_core::settings::{Settings, SttEngine};
+use overlay_core::stt::{Speaker, SttEvent};
+use serde::Serialize;
+use std::path::Path;
+use tauri::{AppHandle, Emitter};
+use tokio::sync::mpsc;
+
+/// Audio chunks buffered between capture and STT (~10 s at 10 ms chunks).
+const CHANNEL_CAPACITY: usize = 1024;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscriptPayload {
+    pub speaker: Speaker,
+    pub text: String,
+    pub is_final: bool,
+    pub start: f64,
+    pub duration: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SttStatusPayload {
+    pub speaker: Speaker,
+    /// connected | reconnecting | error | fatal | stopped
+    pub state: &'static str,
+    pub message: String,
+}
+
+pub struct Session {
+    // Dropping the captures closes the audio channels; the engines then
+    // flush their last results and stop on their own.
+    _captures: Vec<CaptureHandle>,
+}
+
+fn emit_event(app: &AppHandle, speaker: Speaker, event: SttEvent) {
+    let status = |state: &'static str, message: String| SttStatusPayload {
+        speaker,
+        state,
+        message,
+    };
+    let _ = match event {
+        SttEvent::Transcript(t) => app.emit(
+            "transcript",
+            TranscriptPayload {
+                speaker,
+                text: t.text,
+                is_final: t.is_final,
+                start: t.start,
+                duration: t.duration,
+            },
+        ),
+        SttEvent::Connected => app.emit("stt-status", status("connected", String::new())),
+        SttEvent::Reconnecting {
+            attempt,
+            delay_ms,
+            reason,
+        } => app.emit(
+            "stt-status",
+            status(
+                "reconnecting",
+                format!(
+                    "{reason}（第 {attempt} 次重試，{} 秒後）",
+                    delay_ms.div_ceil(1000)
+                ),
+            ),
+        ),
+        SttEvent::Error(e) => app.emit("stt-status", status("error", e)),
+        SttEvent::Fatal(e) => app.emit("stt-status", status("fatal", e)),
+        SttEvent::Stopped => app.emit("stt-status", status("stopped", String::new())),
+    };
+}
+
+#[cfg(feature = "whisper")]
+pub type WhisperCache = std::sync::Mutex<
+    Option<(
+        overlay_core::settings::WhisperModel,
+        String,
+        std::sync::Arc<overlay_core::whisper::WhisperEngine>,
+    )>,
+>;
+#[cfg(not(feature = "whisper"))]
+pub type WhisperCache = std::sync::Mutex<Option<()>>;
+
+/// Start capturing and transcribing according to `settings`.
+pub fn start(
+    app: &AppHandle,
+    settings: &Settings,
+    models_dir: &Path,
+    whisper_cache: &WhisperCache,
+) -> Result<Session, String> {
+    let mut speakers = vec![Speaker::Them];
+    if settings.capture_mic {
+        speakers.push(Speaker::Me);
+    }
+
+    // Validate the engine before opening any device.
+    enum Engine {
+        Deepgram(DeepgramConfig),
+        #[cfg(feature = "whisper")]
+        Whisper(std::sync::Arc<overlay_core::whisper::WhisperEngine>),
+    }
+    let engine = match settings.stt_engine {
+        SttEngine::Deepgram => {
+            let key = secrets::get(SecretName::Deepgram).ok_or("尚未設定 Deepgram 金鑰（設定 → 金鑰）")?;
+            Engine::Deepgram(DeepgramConfig::new(
+                key,
+                &settings.deepgram_model,
+                &settings.stt_language,
+            ))
+        }
+        SttEngine::Whisper => {
+            #[cfg(feature = "whisper")]
+            {
+                use overlay_core::models;
+                let model = settings.whisper_model;
+                if !models::is_installed(models_dir, model) {
+                    return Err("尚未下載 Whisper 模型（設定 → 語音辨識）".into());
+                }
+                let mut cache = whisper_cache.lock().map_err(|_| "Whisper 快取損毀")?;
+                let reuse =
+                    matches!(&*cache, Some((m, lang, _)) if *m == model && *lang == settings.stt_language);
+                if !reuse {
+                    let e = overlay_core::whisper::WhisperEngine::load(
+                        &models::path_in(models_dir, model),
+                        &settings.stt_language,
+                    )?;
+                    *cache = Some((model, settings.stt_language.clone(), std::sync::Arc::new(e)));
+                }
+                Engine::Whisper(
+                    cache
+                        .as_ref()
+                        .map(|(_, _, e)| e.clone())
+                        .expect("cache filled above"),
+                )
+            }
+            #[cfg(not(feature = "whisper"))]
+            {
+                let _ = (models_dir, whisper_cache);
+                return Err("這個版本沒有內建本機 Whisper".into());
+            }
+        }
+    };
+
+    let mut captures = Vec::new();
+    for speaker in speakers {
+        let (tx, rx) = mpsc::channel::<Vec<f32>>(CHANNEL_CAPACITY);
+        let err_app = app.clone();
+        let capture = audio::start(speaker, tx, move |e| {
+            emit_event(&err_app, speaker, SttEvent::Error(e))
+        })
+        .map_err(|e| {
+            format!(
+                "{}：{e}",
+                if speaker == Speaker::Them {
+                    "系統聲音"
+                } else {
+                    "麥克風"
+                }
+            )
+        })?;
+        let ev_app = app.clone();
+        match &engine {
+            Engine::Deepgram(cfg) => {
+                let cfg = cfg.clone();
+                tauri::async_runtime::spawn(async move {
+                    deepgram::run(
+                        cfg,
+                        rx,
+                        move |e| emit_event(&ev_app, speaker, e),
+                        Backoff::default(),
+                    )
+                    .await;
+                });
+            }
+            #[cfg(feature = "whisper")]
+            Engine::Whisper(engine) => {
+                let engine = engine.clone();
+                std::thread::Builder::new()
+                    .name(format!("whisper-{speaker:?}"))
+                    .spawn(move || {
+                        overlay_core::whisper::run_blocking(&engine, rx, move |e| {
+                            emit_event(&ev_app, speaker, e)
+                        })
+                    })
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        captures.push(capture);
+    }
+    Ok(Session { _captures: captures })
+}

@@ -1,0 +1,54 @@
+//! Real transcription with a real model (feature `whisper`).
+//!
+//! Needs `WHISPER_TEST_MODEL` (e.g. ggml-tiny.en.bin) and `WHISPER_TEST_WAV`
+//! (whisper.cpp's samples/jfk.wav). CI downloads both; locally the test is
+//! skipped when they are not set.
+#![cfg(feature = "whisper")]
+
+use overlay_core::dsp::MonoResampler;
+use overlay_core::stt::SttEvent;
+use overlay_core::whisper::{run_blocking, WhisperEngine};
+
+fn inputs() -> Option<(String, String)> {
+    Some((
+        std::env::var("WHISPER_TEST_MODEL").ok()?,
+        std::env::var("WHISPER_TEST_WAV").ok()?,
+    ))
+}
+
+fn load_wav(path: &str) -> (u32, u16, Vec<f32>) {
+    let mut r = hound::WavReader::open(path).unwrap();
+    let spec = r.spec();
+    let samples = r.samples::<i16>().map(|s| s.unwrap() as f32 / 32768.0).collect();
+    (spec.sample_rate, spec.channels, samples)
+}
+
+#[test]
+fn transcribes_sample_through_vad_pipeline() {
+    let Some((model, wav)) = inputs() else {
+        eprintln!("skipped: WHISPER_TEST_MODEL / WHISPER_TEST_WAV not set");
+        return;
+    };
+    let engine = WhisperEngine::load(model.as_ref(), "en").unwrap();
+    let (rate, channels, samples) = load_wav(&wav);
+
+    // Feed it like the live pipeline does: device-rate chunks -> 16 kHz -> VAD.
+    let (tx, rx) = tokio::sync::mpsc::channel(1024);
+    let mut resampler = MonoResampler::new(rate, channels);
+    for chunk in samples.chunks(rate as usize / 100 * channels as usize) {
+        tx.blocking_send(resampler.process(chunk)).unwrap();
+    }
+    tx.blocking_send(vec![0.0; 16_000]).unwrap(); // trailing silence
+    drop(tx);
+
+    let mut text = String::new();
+    run_blocking(&engine, rx, |e| {
+        if let SttEvent::Transcript(t) = e {
+            assert!(t.is_final);
+            text.push_str(&t.text);
+            text.push(' ');
+        }
+    });
+    let lower = text.to_lowercase();
+    assert!(lower.contains("ask not what your country"), "transcript: {text}");
+}

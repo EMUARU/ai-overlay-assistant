@@ -1,0 +1,43 @@
+//! Engine-independent speech-to-text types.
+
+use serde::Serialize;
+
+/// Whose voice a transcript line belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Speaker {
+    /// System audio (the other people in the meeting).
+    Them,
+    /// The user's microphone.
+    Me,
+}
+
+/// One recognised piece of speech.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Transcript {
+    pub text: String,
+    /// `false` while the engine may still revise this text.
+    pub is_final: bool,
+    /// Start of the audio this text covers, seconds since the stream began.
+    pub start: f64,
+    pub duration: f64,
+}
+
+/// What an engine reports while running.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SttEvent {
+    Connected,
+    Transcript(Transcript),
+    /// The connection dropped; a new attempt starts after `delay_ms`.
+    Reconnecting {
+        attempt: u32,
+        delay_ms: u64,
+        reason: String,
+    },
+    /// A recoverable problem worth showing (one segment failed...).
+    Error(String),
+    /// Unrecoverable: the engine stopped (bad key, bad config...).
+    Fatal(String),
+    Stopped,
+}
