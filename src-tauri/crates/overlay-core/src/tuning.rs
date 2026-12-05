@@ -29,6 +29,10 @@ pub struct Tuning {
     pub gain: LiveF32,
     /// RMS below this is never speech (VadConfig::min_rms).
     pub min_rms: LiveF32,
+    /// The detection threshold actually in use (fixed floor or adaptive noise
+    /// floor), published by the Whisper segmenter for the meter; 0 = none
+    /// (Deepgram detects speech itself).
+    pub threshold: LiveF32,
 }
 
 impl Default for Tuning {
@@ -36,6 +40,7 @@ impl Default for Tuning {
         Self {
             gain: LiveF32::new(1.0),
             min_rms: LiveF32::new(sensitivity_to_min_rms(DEFAULT_SENSITIVITY)),
+            threshold: LiveF32::new(0.0),
         }
     }
 }

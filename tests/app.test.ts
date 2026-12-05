@@ -618,10 +618,46 @@ describe("App", () => {
     expect(pop.hidden).toBe(true);
   });
 
-  it("hides the threshold line for Deepgram", async () => {
+  it("hides the threshold line for Deepgram and never highlights speech there", async () => {
     const { emit } = await setup();
     emit("listening", true);
     expect($('.meter[data-speaker="them"] .threshold').hidden).toBe(true);
+    emit("audio-level", { speaker: "them", level: 0.5, threshold: 0 });
+    expect($('.meter[data-speaker="them"] .fill').classList.contains("speech")).toBe(false);
+  });
+
+  it("the threshold line follows the detector's real threshold (background noise)", async () => {
+    const { emit, backend } = await setup();
+    (backend.getSettings as ReturnType<typeof vi.fn>).mockResolvedValue({ ...defaults, sttEngine: "whisper" });
+    emit("settings-changed", { ...defaults, sttEngine: "whisper" });
+    emit("listening", true);
+    const meter = $('.meter[data-speaker="them"]');
+    const line = meter.querySelector<HTMLElement>(".threshold")!;
+    const fill = meter.querySelector<HTMLElement>(".fill")!;
+    const quiet = parseFloat(line.style.left);
+    // A fan raised the noise floor: 0.02 is above the fixed floor but not speech.
+    emit("audio-level", { speaker: "them", level: 0.02, threshold: 0.05 });
+    expect(parseFloat(line.style.left)).toBeGreaterThan(quiet);
+    expect(fill.classList.contains("speech")).toBe(false);
+    emit("audio-level", { speaker: "them", level: 0.2, threshold: 0.05 });
+    expect(fill.classList.contains("speech")).toBe(true);
+  });
+
+  it("keeps the saved tuning when the backend refuses a change, Esc closes the panel", async () => {
+    const { emit, backend } = await setup();
+    (backend.saveSettings as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("麥克風增益必須介於 0.5 與 8 倍之間"));
+    emit("listening", true);
+    ($('.meter[data-speaker="them"] .tune') as HTMLElement).click();
+    const pop = $("#tune-popover");
+    const gain = pop.querySelector<HTMLInputElement>(".tune-gain")!;
+    expect(document.activeElement).toBe(gain);
+    gain.value = "3";
+    gain.dispatchEvent(new Event("input"));
+    await vi.waitFor(() => expect($("#banner").textContent).toContain("增益"));
+    await vi.waitFor(() => expect(gain.value).toBe("1"));
+    pop.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(pop.hidden).toBe(true);
+    expect(document.activeElement).toBe($('.meter[data-speaker="them"] .tune'));
   });
 
   it("shows whether Whisper runs on the GPU or the CPU", async () => {

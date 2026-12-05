@@ -117,9 +117,15 @@ impl Segmenter {
         None
     }
 
+    /// The RMS a frame must exceed to count as speech right now: the fixed
+    /// floor or the adaptive noise floor times the ratio, whichever is higher.
+    pub fn threshold(&self) -> f32 {
+        self.cfg.min_rms.max(self.noise_floor * self.cfg.noise_ratio)
+    }
+
     fn is_speech(&mut self, frame: &[f32]) -> bool {
         let rms = (frame.iter().map(|v| v * v).sum::<f32>() / frame.len() as f32).sqrt();
-        let speech = rms > self.cfg.min_rms.max(self.noise_floor * self.cfg.noise_ratio);
+        let speech = rms > self.threshold();
         // Minimum tracking: drop to any quieter frame at once, otherwise creep
         // up slowly. Pauses between words keep the floor near the background
         // while someone talks; steady noise (a fan) pulls it up within seconds.
@@ -234,6 +240,15 @@ mod tests {
         let mut segs = s.push(&quiet);
         segs.extend(s.push(&silence(1_000)));
         assert_eq!(segs.len(), 1, "highest sensitivity hears it");
+    }
+
+    #[test]
+    fn threshold_rises_with_steady_background_noise() {
+        let mut s = Segmenter::new(VadConfig::default());
+        let quiet = s.threshold();
+        assert_eq!(quiet, VadConfig::default().min_rms);
+        s.push(&noise(5_000, 0.05)); // a fan: well above the fixed floor
+        assert!(s.threshold() > 2.0 * quiet, "{} vs {quiet}", s.threshold());
     }
 
     #[test]

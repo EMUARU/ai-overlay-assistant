@@ -195,6 +195,7 @@ export class App {
         if (on && this.loadingBanner) this.hideBanner();
         this.listening = on;
         if (!on) {
+          this.liveThreshold = {};
           if (this.loadingBanner) this.hideBanner();
           this.sttState = {};
           this.auto.reset();
@@ -506,13 +507,28 @@ export class App {
     this.renderThresholds();
   }
 
+  /** Detection threshold per speaker as last reported by the backend. */
+  private liveThreshold: Partial<Record<Speaker, number>> = {};
+
   private onAudioLevel(p: AudioLevelPayload): void {
     if (!this.listening) return;
     const fill = this.doc.querySelector<HTMLElement>(`.meter[data-speaker="${p.speaker}"] .fill`);
     if (!fill) return;
     fill.style.width = `${levelToPct(p.level).toFixed(0)}%`;
-    // Bright while above the speech-detection threshold.
-    fill.classList.toggle("speech", p.level >= sensitivityToMinRms(sensitivityOf(this.settings, p.speaker)));
+    if (p.threshold > 0) {
+      this.liveThreshold[p.speaker] = p.threshold;
+      this.renderThresholds();
+    }
+    // Bright while above the threshold the speech detector really uses
+    // (local Whisper only: Deepgram detects speech itself).
+    const local = this.settings?.sttEngine === "whisper";
+    fill.classList.toggle("speech", local && p.level > this.thresholdOf(p.speaker));
+  }
+
+  /** The real detection threshold if known, else the configured floor. */
+  private thresholdOf(speaker: Speaker): number {
+    const floor = sensitivityToMinRms(sensitivityOf(this.settings, speaker));
+    return Math.max(floor, this.liveThreshold[speaker] ?? 0);
   }
 
   // ---- input tuning (gain / sensitivity) -----------------------------------
@@ -531,6 +547,12 @@ export class App {
       });
     }
     pop.addEventListener("click", (e) => e.stopPropagation());
+    pop.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        this.closeTuning();
+      }
+    });
     this.doc.addEventListener("click", () => this.closeTuning());
     const gain = pop.querySelector<HTMLInputElement>(".tune-gain")!;
     const sens = pop.querySelector<HTMLInputElement>(".tune-sens")!;
@@ -551,12 +573,18 @@ export class App {
 
   private openTuning(speaker: Speaker): void {
     this.tuneSpeaker = speaker;
-    this.el("#tune-popover").hidden = false;
+    const pop = this.el("#tune-popover");
+    pop.hidden = false;
     this.renderTuning();
+    pop.querySelector<HTMLInputElement>(".tune-gain")!.focus();
   }
 
   private closeTuning(): void {
-    this.el("#tune-popover").hidden = true;
+    const pop = this.el("#tune-popover");
+    if (pop.hidden) return;
+    pop.hidden = true;
+    // Back to the 🎚 that opened it.
+    if (this.tuneSpeaker) this.doc.querySelector<HTMLElement>(`.meter .tune[data-speaker="${this.tuneSpeaker}"]`)?.focus();
   }
 
   private renderTuning(): void {
@@ -575,15 +603,28 @@ export class App {
 
   /** Live: the meter follows at once, the backend after a short pause. */
   private setTuning(speaker: Speaker, gain: number, sensitivity: number): void {
+    const saved = this.tuneSaved ?? this.settings;
+    this.tuneSaved = saved;
     this.settings = { ...this.settings, ...tuningPatch(speaker, gain, sensitivity) };
+    delete this.liveThreshold[speaker]; // the detector reports the new one
     this.renderTuning();
     this.renderThresholds();
     if (this.tuneSave) clearTimeout(this.tuneSave);
     this.tuneSave = setTimeout(() => {
       this.tuneSave = null;
-      void this.changeSetting({});
+      const next = this.settings;
+      // Saved values to fall back to if the backend refuses these.
+      this.settings = saved;
+      this.tuneSaved = null;
+      void this.changeSetting(tuningPatch(speaker, gainOf(next, speaker), sensitivityOf(next, speaker))).then(() => {
+        this.renderTuning();
+        this.renderThresholds();
+      });
     }, 250);
   }
+
+  /** Settings as last saved, while a tuning change waits to be saved. */
+  private tuneSaved: Settings | null = null;
 
   private renderThresholds(): void {
     const local = this.settings?.sttEngine === "whisper";
@@ -592,7 +633,7 @@ export class App {
       if (!line || !this.settings) continue;
       // Only local Whisper uses this threshold; Deepgram detects speech itself.
       line.hidden = !local;
-      line.style.left = `${levelToPct(sensitivityToMinRms(sensitivityOf(this.settings, speaker))).toFixed(0)}%`;
+      line.style.left = `${levelToPct(this.thresholdOf(speaker)).toFixed(0)}%`;
     }
   }
 

@@ -63,6 +63,8 @@ export interface AudioLevelPayload {
   speaker: Speaker;
   /** RMS level, 0..1. */
   level: number;
+  /** Speech-detection threshold in use (local Whisper; rises with background noise); 0 = none. */
+  threshold: number;
 }
 
 export interface DeviceList {

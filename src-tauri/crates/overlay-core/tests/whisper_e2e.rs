@@ -62,7 +62,7 @@ fn pipeline(high_priority: bool) {
         rx,
         &PriorityGate::new(),
         high_priority,
-        &Tuning::default().min_rms,
+        &Tuning::default(),
         |e| match e {
             SttEvent::Transcript(t) if t.is_final => {
                 text.push_str(&t.text);

@@ -52,6 +52,8 @@ pub struct TranscriptPayload {
 pub struct AudioLevelPayload {
     pub speaker: Speaker,
     pub level: f32,
+    /// Speech-detection threshold in use (local Whisper); 0 = none.
+    pub threshold: f32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -200,6 +202,10 @@ pub fn start(
             &settings.input_device
         };
         let tuning = tunings.get(speaker);
+        let level_tuning = tuning.clone();
+        // A new session (maybe Deepgram) starts with no threshold until the
+        // Whisper segmenter publishes one.
+        tuning.threshold.set(0.0);
         let capture = audio::start(
             speaker,
             device,
@@ -207,7 +213,15 @@ pub fn start(
             tuning.clone(),
             move |e| emit_event(&err_app, speaker, SttEvent::Error(e)),
             move |level| {
-                let _ = level_app.emit("audio-level", AudioLevelPayload { speaker, level });
+                let threshold = level_tuning.threshold.get();
+                let _ = level_app.emit(
+                    "audio-level",
+                    AudioLevelPayload {
+                        speaker,
+                        level,
+                        threshold,
+                    },
+                );
             },
         )
         .map_err(|e| {
