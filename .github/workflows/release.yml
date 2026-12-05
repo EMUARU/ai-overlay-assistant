@@ -1,11 +1,17 @@
 name: Release
 
-# Push a tag vX.Y.Z on main to publish that version:
-#   git tag v0.2.0 && git push origin v0.2.0
-# See docs/DEVELOPMENT.md §9.
+# Publish a version, either way (docs/DEVELOPMENT.md §9):
+#   - push a tag on main:  git tag v0.2.0 && git push origin v0.2.0
+#   - or Actions -> Release -> Run workflow on main, version 0.2.0
+#     (the workflow creates the tag on the commit it built)
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish, e.g. 0.2.0 (must match package.json and CHANGELOG.md)"
+        required: true
 
 permissions:
   contents: write
@@ -21,6 +27,7 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
       LIBCLANG_PATH: C:\Program Files\LLVM\bin
+      TAG: ${{ github.event_name == 'workflow_dispatch' && format('v{0}', inputs.version) || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,14 +39,19 @@ jobs:
           cache: npm
 
       - name: Check versions and changelog match the tag
-        run: node scripts/release.ts check ${{ github.ref_name }}
+        run: node scripts/release.ts check ${{ env.TAG }}
 
-      - name: Tag must be on main
+      - name: Release must come from main and be new
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git fetch origin main
           git merge-base --is-ancestor $env:GITHUB_SHA origin/main
-          if ($LASTEXITCODE -ne 0) { throw "tag ${{ github.ref_name }} is not on main" }
+          if ($LASTEXITCODE -ne 0) { throw "$env:TAG ($env:GITHUB_SHA) is not on main" }
+          gh release view $env:TAG 2>$null
+          if ($LASTEXITCODE -eq 0) { throw "release $env:TAG already exists" }
+          $global:LASTEXITCODE = 0
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -72,9 +84,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "${{ github.ref_name }}"
+          $tag = $env:TAG
           node scripts/release.ts notes $tag | Out-File -Encoding utf8 "$env:RUNNER_TEMP\notes.md"
           $installer = Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe | Select-Object -First 1
           $sha = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLower()
           "`n`n---`nSHA-256（$($installer.Name)）：``$sha``" | Out-File -Append -Encoding utf8 "$env:RUNNER_TEMP\notes.md"
-          gh release create $tag $installer.FullName --title "AI Overlay Assistant $tag" --notes-file "$env:RUNNER_TEMP\notes.md" --verify-tag
+          gh release create $tag $installer.FullName --title "AI Overlay Assistant $tag" --notes-file "$env:RUNNER_TEMP\notes.md" --target $env:GITHUB_SHA

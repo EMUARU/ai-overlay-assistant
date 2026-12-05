@@ -32,5 +32,5 @@
   自動回答、螢幕分析、Claude 串流回答、設定頁、系統匣、全域快捷鍵、Windows CI 與安裝檔。
 
 [未發佈]: https://github.com/EMUARU/ai-overlay-assistant/compare/v0.2.0...HEAD
-[0.2.0]: https://github.com/EMUARU/ai-overlay-assistant/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/EMUARU/ai-overlay-assistant/releases/tag/v0.1.0
+[0.2.0]: https://github.com/EMUARU/ai-overlay-assistant/compare/285e32f...v0.2.0
+[0.1.0]: https://github.com/EMUARU/ai-overlay-assistant/tree/285e32f

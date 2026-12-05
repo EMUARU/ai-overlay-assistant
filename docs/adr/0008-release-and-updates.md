@@ -11,7 +11,7 @@
 ## 考慮過的選項
 
 1. **手動發佈**：自己建置、上傳。容易漏步驟，結果無法重現。
-2. **推標籤自動發佈**：`vX.Y.Z` 標籤觸發 `release.yml`，檢查版本一致、測試、建置、冒煙測試，
+2. **推標籤（或在 Actions 按 Run workflow）自動發佈**：`vX.Y.Z` 標籤或手動觸發 `release.yml`，檢查版本一致、測試、建置、冒煙測試，
    建立 GitHub Release（安裝檔、SHA-256、CHANGELOG 該段）。
 3. **再加上程式內自動更新**（`tauri-plugin-updater`）：程式啟動時讀 `latest.json`，下載並驗證簽章後更新。
 
@@ -26,5 +26,5 @@
 - 每個版本都有固定的下載位置、版本號、變更說明與雜湊值，不會過期。
 - `scripts/release.ts` 確保 `package.json`、`Cargo.toml`、`tauri.conf.json` 版本一致（CI 每次都檢查），
   且 CHANGELOG 有該版本的內容。
-- 標籤必須在 `main` 上，避免從未審查的分支發佈。
+- 發佈的 commit 必須在 `main` 上，避免從未審查的分支發佈；同一版本不能發佈兩次。
 - 使用者目前要手動下載新版安裝；安裝檔沒有程式碼簽章，Windows 會顯示 SmartScreen 警告。

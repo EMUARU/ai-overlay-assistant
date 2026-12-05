@@ -72,5 +72,5 @@ Building with Whisper needs CMake, a C++ compiler and libclang.
 Follow `docs/DEVELOPMENT.md`: issue with acceptance criteria -> SPEC -> ADR for
 hard-to-reverse decisions -> PR (template) -> green CI -> merge. Every PR adds
 its user-visible changes to `CHANGELOG.md` under 「未發佈」. Releases: bump the
-three versions + CHANGELOG in a PR, then push tag `vX.Y.Z` on main
-(`.github/workflows/release.yml`).
+three versions + CHANGELOG in a PR, then push tag `vX.Y.Z` on main or run
+the Release workflow on main (`.github/workflows/release.yml`).

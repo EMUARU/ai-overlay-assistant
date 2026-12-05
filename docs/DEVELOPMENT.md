@@ -132,14 +132,17 @@ PR 綠燈且審查通過後用 merge commit 合併到 `main`，保留完整歷�
 1. 確認里程碑內的 Issue 都已完成。
 2. 開一個 PR：把 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 的版本改成新版本，
    並把 `CHANGELOG.md` 的「未發佈」段落改成新版本號與日期。
-3. 合併後在 `main` 上打標籤並推上去：
+3. 合併後觸發發佈，兩種方式擇一：
+   - GitHub 網頁：**Actions → Release → Run workflow**，分支選 `main`，版本填 `0.2.0`。
+     workflow 會在它建置的 commit 上建立 `v0.2.0` 標籤。
+   - 指令列：在 `main` 上打標籤並推上去：
 
-   ```
-   git tag v0.2.0
-   git push origin v0.2.0
-   ```
+     ```
+     git tag v0.2.0
+     git push origin v0.2.0
+     ```
 
-4. `release.yml` 自動：檢查標籤和三個檔案的版本一致、CHANGELOG 有該版內容、標籤在 `main` 上 →
+4. `release.yml` 自動：檢查標籤和三個檔案的版本一致、CHANGELOG 有該版內容、commit 在 `main` 上、這個版本還沒發佈過 →
    跑測試 → 建置安裝檔 → 冒煙測試 → 建立 GitHub Release（附安裝檔、SHA-256、CHANGELOG 該段內容）。
 5. 使用者到 Releases 頁面下載新版安裝。程式內自動更新等 repo 公開後再加（見 ADR 0008）。
 
