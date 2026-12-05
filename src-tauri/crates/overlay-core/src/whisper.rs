@@ -97,37 +97,48 @@ impl WhisperEngine {
 
 /// Blocking loop: read audio until the channel closes, emit one final
 /// transcript per detected utterance. Run it on a dedicated thread.
+///
+/// Segmentation runs on its own thread so the audio channel keeps draining
+/// while an utterance is being transcribed; otherwise a slow model would let
+/// the capture side drop audio. Finished utterances queue up without limit.
 pub fn run_blocking(
     engine: &WhisperEngine,
     mut audio: tokio::sync::mpsc::Receiver<Vec<f32>>,
     mut on_event: impl FnMut(SttEvent),
 ) {
-    let mut segmenter = Segmenter::new(VadConfig::default());
-    let mut consumed = 0usize;
-    let emit = |seg: Vec<f32>, end: usize, on_event: &mut dyn FnMut(SttEvent)| {
-        let duration = seg.len() as f64 / 16_000.0;
-        let start = (end.saturating_sub(seg.len())) as f64 / 16_000.0;
-        match engine.transcribe(&seg) {
-            Ok(text) if !text.is_empty() => on_event(SttEvent::Transcript(Transcript {
-                text,
-                is_final: true,
-                start,
-                duration,
-            })),
-            Ok(_) => {}
-            Err(e) => on_event(SttEvent::Error(e)),
-        }
-    };
     on_event(SttEvent::Connected);
-    while let Some(chunk) = audio.blocking_recv() {
-        consumed += chunk.len();
-        for seg in segmenter.push(&chunk) {
-            emit(seg, consumed, &mut on_event);
+    let (seg_tx, seg_rx) = std::sync::mpsc::channel::<(Vec<f32>, usize)>();
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            let mut segmenter = Segmenter::new(VadConfig::default());
+            let mut consumed = 0usize;
+            while let Some(chunk) = audio.blocking_recv() {
+                consumed += chunk.len();
+                for seg in segmenter.push(&chunk) {
+                    if seg_tx.send((seg, consumed)).is_err() {
+                        return;
+                    }
+                }
+            }
+            if let Some(seg) = segmenter.flush() {
+                let _ = seg_tx.send((seg, consumed));
+            }
+        });
+        for (seg, end) in seg_rx {
+            let duration = seg.len() as f64 / 16_000.0;
+            let start = end.saturating_sub(seg.len()) as f64 / 16_000.0;
+            match engine.transcribe(&seg) {
+                Ok(text) if !text.is_empty() => on_event(SttEvent::Transcript(Transcript {
+                    text,
+                    is_final: true,
+                    start,
+                    duration,
+                })),
+                Ok(_) => {}
+                Err(e) => on_event(SttEvent::Error(e)),
+            }
         }
-    }
-    if let Some(seg) = segmenter.flush() {
-        emit(seg, consumed, &mut on_event);
-    }
+    });
     on_event(SttEvent::Stopped);
 }
 
