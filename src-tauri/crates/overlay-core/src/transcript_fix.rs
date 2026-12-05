@@ -177,7 +177,9 @@ pub fn to_taiwan_traditional(text: &str) -> String {
     let mut clause = String::new();
     let flush = |clause: &mut String, out: &mut String| {
         if clause.chars().any(|c| simplified_only(cc, c)) {
-            out.push_str(&cc.convert(clause));
+            // OpenCC writes 台 as 臺 (the formal form); everyday Taiwan writing,
+            // and the rest of the transcript, uses 台.
+            out.push_str(&cc.convert(clause).replace('臺', "台"));
         } else {
             out.push_str(clause);
         }
@@ -295,6 +297,7 @@ mod tests {
         }
         // Shared characters in a Simplified clause follow the clause.
         assert_eq!(to_taiwan_traditional("这种干净的后面"), "這種乾淨的後面");
+        assert_eq!(to_taiwan_traditional("我们在台湾的后台"), "我們在台灣的後台");
     }
 
     #[test]
