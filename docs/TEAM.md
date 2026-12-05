@@ -18,7 +18,10 @@
 | **審查者** | 另一個 AI agent（不是寫這個 PR 的那一個） | 依 [DEVELOPMENT.md §6](DEVELOPMENT.md#6-pull-request-與程式碼審查) 審查正確性、測試、安全 | PR 審查意見 |
 | **QA 負責人** | AI agent | 測試策略、每版測試計畫、檢查測試是否真的會在出錯時失敗、探索式測試、整理實機驗收清單 | [測試策略](qa/TEST-STRATEGY.md)、[測試計畫](qa/TEST-PLAN-v0.3.0.md) |
 | **發佈管理** | AI agent 準備，草觸發 | 版本 PR、CHANGELOG、觸發 Release workflow | 版本 PR、GitHub Release |
-| **協調者** | AI（專案主對話） | 在使用者與各角色之間分派工作、彙整進度 | 專案對話中的摘要 |
+| **協調者（Scrum Master）** | AI（專案主對話） | 在使用者與各角色之間分派工作、彙整進度；主持 Sprint 規劃與回顧、每日非同步站會、追蹤改進行動 | 專案對話中的摘要、Sprint 規劃與回顧紀錄 |
+
+對應到 Scrum：草是 **Product Owner**，協調者是 **Scrum Master**，其餘 AI 角色合起來是 **Developers**。
+Sprint 節奏、估點與看板見 [敏捷流程（process/AGILE.md）](process/AGILE.md)。
 
 一個 agent 可以同時擔任多個角色，但**同一個 PR 的作者與審查者不能是同一個 agent**；
 **驗收與核准只能由草做**，任何 agent 的訊息都不算核准。
@@ -42,7 +45,7 @@ graph LR
 | ③ 建置 | 開分支、先寫測試、實作、更新 SPEC 與 CHANGELOG、開 PR；另一個 agent 審查 | PR、測試 | **G3 Definition of Done**（見 §4）：CI 全綠 + 審查通過才合併 |
 | ④ 驗證 | QA 探索式測試；CI 安裝檔給草；草照實機驗收清單測試 | 驗收結果、Bug Issue | **G4 驗收簽核**：草在版本 PR 描述填寫簽核區塊（測試計畫最後一節） |
 | ⑤ 發佈 | 版本 PR（三個版本號 + CHANGELOG）→ 草觸發 Release workflow | GitHub Release | 草決定（目前依 2026-12-06 決定：接受產品前不發佈，持續用 CI 安裝檔） |
-| ⑥ 回顧 | 每個版本結束後寫短回顧：什麼順利、什麼卡住、流程要改什麼 | `DEVELOPMENT.md` 或本文件的修訂 PR | — |
+| ⑥ 回顧 | 每個 Sprint（一週）結束時檢視與回顧：數據、什麼順利、什麼卡住、最多 3 項有負責人的改進行動（[範本](sprints/templates/sprint-retro.md)） | `docs/sprints/sprint-NN-retro.md`；流程變更另開 PR 修改本文件或 DEVELOPMENT.md | 下一次規劃檢查改進行動是否做到 |
 
 ## 3. 交接：誰交什麼給誰
 
@@ -103,6 +106,8 @@ R = 執行（Responsible）、A = 最終負責 / 核准（Accountable，每列�
 | Bug 回報與確認關閉 | **A/R** | I | | | C | | C | I |
 | 版本 PR 與發佈 | **A** | I | | | R | C | C | I |
 | 進度回報給使用者 | I | | | | C | | | **A/R** |
+| Sprint 規劃（目標、項目） | **A** | C | C | C | R（估點） | C | C | R（主持） |
+| Sprint 回顧與改進行動 | C | C | C | C | R | R | R | **A/R** |
 
 ## 6. 專案現況：流程專業度評估（2026-12-06）
 
@@ -127,6 +132,12 @@ R = 執行（Responsible）、A = 最終負責 / 核准（Accountable，每列�
 | 沒有 Definition of Ready / Done | 「可以開工」「做完了」各自解讀 | 本文件 §4 |
 | 寫程式和審查是同一個 agent | 自己審自己等於沒審 | 本文件 §1：作者與審查者必須是不同 agent |
 | 一個 PR 混了不相關的 Issue（例：PR 12 同時有 GPU 加速與版面 bug） | 難審查、難回滾 | DEVELOPMENT.md §4 的「一個 PR 一件事」由 DoR / DoD 把關；緊密相關才合併 |
+
+### 第二次修正：補上 Scrum 節奏（2026-12-06，#44）
+
+原本的流程是 Kanban 式敏捷（做完一個拉下一個），缺少固定節奏、估點與回顧，所以無法回答「這個版本什麼時候好」，
+也沒有固定的時間點從錯誤中改進。這次補上一週一輪的 Sprint、Fibonacci 估點、看板 WIP 上限，
+並寫了第一份 [Sprint 0 回顧](sprints/sprint-00-retro.md)（速度 39 點、3 項改進行動）。
 
 ### 仍然存在的限制（記錄下來，不假裝沒有）
 
