@@ -699,6 +699,43 @@ describe("App", () => {
     expect((backend.saveSettings as ReturnType<typeof vi.fn>).mock.calls[0][0].transcriptFontSize).toBe(11);
   });
 
+  it("Deepgram model is a dropdown with a custom option and a language check", async () => {
+    const { backend } = await setup({
+      getSettings: vi.fn(async () => ({ ...defaults, sttEngine: "deepgram" as const, deepgramModel: "nova-3-general" })),
+    });
+    $("#btn-settings").click();
+    await vi.waitFor(() => expect($("#settings-view").hidden).toBe(false));
+    const form = $("#settings-form") as HTMLFormElement;
+    const model = form.elements.namedItem("deepgramModel") as HTMLSelectElement;
+    const custom = form.elements.namedItem("deepgramModelCustom") as HTMLInputElement;
+    // An unknown stored name shows up as "custom" with the name filled in.
+    expect([...model.options].map((o) => o.value)).toEqual(["nova-3", "nova-2", "nova-3-medical", "custom"]);
+    expect(model.value).toBe("custom");
+    expect(custom.value).toBe("nova-3-general");
+    expect($("#deepgram-custom-row").hidden).toBe(false);
+    expect($("#deepgram-warning").hidden).toBe(true);
+
+    model.value = "nova-2";
+    model.dispatchEvent(new Event("change"));
+    expect($("#deepgram-custom-row").hidden).toBe(true);
+    const lang = form.elements.namedItem("sttLanguage") as HTMLSelectElement;
+    lang.value = "multi";
+    lang.dispatchEvent(new Event("change"));
+    expect($("#deepgram-warning").hidden).toBe(false);
+    expect($("#deepgram-warning").textContent).toContain("nova-2 不支援");
+    // No warning when Whisper is the engine.
+    const engine = form.elements.namedItem("sttEngine") as HTMLSelectElement;
+    engine.value = "whisper";
+    engine.dispatchEvent(new Event("change"));
+    expect($("#deepgram-warning").hidden).toBe(true);
+
+    engine.value = "deepgram";
+    lang.value = "zh-TW";
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalled());
+    expect((backend.saveSettings as ReturnType<typeof vi.fn>).mock.calls[0][0].deepgramModel).toBe("nova-2");
+  });
+
   it("A− / A+ change the answer font size and save it", async () => {
     const { backend } = await setup();
     $("#btn-font-up").click();

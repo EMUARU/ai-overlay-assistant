@@ -217,7 +217,11 @@
                 <option value="ko">한국어</option>
               </select>
             </label>
-            <label>Deepgram 模型 <input name="deepgramModel" /></label>
+            <label>Deepgram 模型
+              <select name="deepgramModel" id="deepgram-model"></select>
+            </label>
+            <label id="deepgram-custom-row" hidden>自訂模型名稱 <input name="deepgramModelCustom" placeholder="例如 nova-3-general" /></label>
+            <p id="deepgram-warning" class="error-text" role="alert" hidden></p>
             <label>Whisper 模型
               <select name="whisperModel" id="whisper-model"></select>
             </label>
