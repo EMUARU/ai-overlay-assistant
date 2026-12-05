@@ -13,6 +13,8 @@
 1. 到本 repo 的 **Security** 分頁。
 2. 按 **Report a vulnerability**，填寫表單。
 
+行為準則（[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)）的檢舉也用這個表單，標題請以 `Code of Conduct` 開頭。
+
 回報內容請盡量包含：
 
 - 受影響的版本或 commit
