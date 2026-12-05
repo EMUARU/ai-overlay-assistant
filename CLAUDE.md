@@ -14,6 +14,7 @@ index.html, src/              frontend (Vite + TS, no framework)
   llm.ts                      Claude streaming via the official @anthropic-ai/sdk
   prompt.ts                   system prompt and per-turn content
   transcript.ts               live transcript state (interim/final per speaker)
+  tuning.ts                   gain / sensitivity helpers (mirror of tuning.rs)
   layout.ts                   resizable / collapsible / closable panes (localStorage)
   markdown.ts                 marked + DOMPurify (model output is untrusted)
   api.ts                      Backend interface over Tauri invoke/listen (faked in tests)
@@ -28,6 +29,7 @@ src-tauri/
     whisper.rs                whisper.cpp engine (feature `whisper`)
     stt_queue.rs              local STT batching + them-first ordering (per-session gate)
     transcript_fix.rs         loop/repeat clean-up, Simplified -> Taiwan Traditional
+    tuning.rs                 live per-speaker gain + VAD sensitivity (mirrored in src/tuning.ts)
     models.rs                 Whisper model catalog + SHA-256 verified downloader
     settings.rs               Settings model, validation, atomic load/save
     vision.rs                 screenshot resize to Claude vision limits + JPEG

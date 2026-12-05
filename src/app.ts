@@ -5,6 +5,15 @@ import { Assistant } from "./llm";
 import { renderMarkdown } from "./markdown";
 import { MODE_LABEL, PRESETS } from "./prompt";
 import { SPEAKER_LABEL, TranscriptStore } from "./transcript";
+import {
+  DEFAULT_SENSITIVITY,
+  gainOf,
+  levelToPct,
+  MAX_GAIN,
+  sensitivityOf,
+  sensitivityToMinRms,
+  tuningPatch,
+} from "./tuning";
 import type {
   AudioLevelPayload,
   DeviceList,
@@ -18,6 +27,7 @@ import type {
   Settings,
   SttStatusPayload,
   TranscriptPayload,
+  Speaker,
 } from "./types";
 
 export const HOTKEY_LABELS: Record<HotkeyAction, string> = {
@@ -257,6 +267,7 @@ export class App {
     this.el("#answer").addEventListener("click", onCodeClick);
     this.el("#code").addEventListener("click", onCodeClick);
     this.layout.bind();
+    this.bindTuning();
     this.el("#btn-next").addEventListener("click", () => this.showHistory(1));
     this.el("#btn-stop").addEventListener("click", () => this.stopRun());
     this.el<HTMLFormElement>("#ask").addEventListener("submit", (e) => {
@@ -423,6 +434,11 @@ export class App {
     this.field("autoAnswer").checked = s.autoAnswer;
     this.field("promptPreset").value = s.promptPreset;
     this.field("fontSize").value = String(s.fontSize);
+    this.field("micGain").value = String(s.micGain);
+    this.field("micSensitivity").value = String(s.micSensitivity);
+    this.field("systemGain").value = String(s.systemGain);
+    this.field("systemSensitivity").value = String(s.systemSensitivity);
+    this.renderTuningOutputs();
     this.renderPresetDescription();
   }
 
@@ -485,15 +501,105 @@ export class App {
       label.classList.toggle("bad", !!st && st.state !== "connected");
       if (!this.listening) row.querySelector<HTMLElement>(".fill")!.style.width = "0%";
     }
+    this.renderThresholds();
   }
 
   private onAudioLevel(p: AudioLevelPayload): void {
     if (!this.listening) return;
-    // Map RMS to a perceptual 0-100 % scale: -60 dBFS = empty, 0 dBFS = full.
-    const db = 20 * Math.log10(Math.max(p.level, 1e-6));
-    const pct = Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
     const fill = this.doc.querySelector<HTMLElement>(`.meter[data-speaker="${p.speaker}"] .fill`);
-    if (fill) fill.style.width = `${pct.toFixed(0)}%`;
+    if (!fill) return;
+    fill.style.width = `${levelToPct(p.level).toFixed(0)}%`;
+    // Bright while above the speech-detection threshold.
+    fill.classList.toggle("speech", p.level >= sensitivityToMinRms(sensitivityOf(this.settings, p.speaker)));
+  }
+
+  // ---- input tuning (gain / sensitivity) -----------------------------------
+
+  private tuneSpeaker: Speaker | null = null;
+  private tuneSave: ReturnType<typeof setTimeout> | null = null;
+
+  private bindTuning(): void {
+    const pop = this.el("#tune-popover");
+    for (const btn of this.doc.querySelectorAll<HTMLElement>(".meter .tune")) {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const speaker = btn.dataset.speaker as Speaker;
+        if (this.tuneSpeaker === speaker && !pop.hidden) this.closeTuning();
+        else this.openTuning(speaker);
+      });
+    }
+    pop.addEventListener("click", (e) => e.stopPropagation());
+    this.doc.addEventListener("click", () => this.closeTuning());
+    const gain = pop.querySelector<HTMLInputElement>(".tune-gain")!;
+    const sens = pop.querySelector<HTMLInputElement>(".tune-sens")!;
+    const changed = () => {
+      if (this.tuneSpeaker) this.setTuning(this.tuneSpeaker, Number(gain.value), Number(sens.value));
+    };
+    gain.addEventListener("input", changed);
+    sens.addEventListener("input", changed);
+    pop.querySelector(".tune-reset")!.addEventListener("click", () => {
+      if (this.tuneSpeaker) this.setTuning(this.tuneSpeaker, 1, DEFAULT_SENSITIVITY);
+      this.renderTuning();
+    });
+    // The settings form shows the value next to each slider.
+    for (const name of ["micGain", "micSensitivity", "systemGain", "systemSensitivity"] as const) {
+      this.field(name).addEventListener("input", () => this.renderTuningOutputs());
+    }
+  }
+
+  private openTuning(speaker: Speaker): void {
+    this.tuneSpeaker = speaker;
+    this.el("#tune-popover").hidden = false;
+    this.renderTuning();
+  }
+
+  private closeTuning(): void {
+    this.el("#tune-popover").hidden = true;
+  }
+
+  private renderTuning(): void {
+    const speaker = this.tuneSpeaker;
+    if (!speaker) return;
+    const pop = this.el("#tune-popover");
+    const gain = pop.querySelector<HTMLInputElement>(".tune-gain")!;
+    const sens = pop.querySelector<HTMLInputElement>(".tune-sens")!;
+    pop.querySelector(".tune-title")!.textContent = speaker === "me" ? "麥克風（我）" : "系統聲音（對方）";
+    gain.max = String(MAX_GAIN[speaker]);
+    gain.value = String(gainOf(this.settings, speaker));
+    sens.value = String(sensitivityOf(this.settings, speaker));
+    pop.querySelector(".tune-gain-value")!.textContent = `${Number(gain.value).toFixed(1)} 倍`;
+    pop.querySelector(".tune-sens-value")!.textContent = sens.value;
+  }
+
+  /** Live: the meter follows at once, the backend after a short pause. */
+  private setTuning(speaker: Speaker, gain: number, sensitivity: number): void {
+    this.settings = { ...this.settings, ...tuningPatch(speaker, gain, sensitivity) };
+    this.renderTuning();
+    this.renderThresholds();
+    if (this.tuneSave) clearTimeout(this.tuneSave);
+    this.tuneSave = setTimeout(() => {
+      this.tuneSave = null;
+      void this.changeSetting({});
+    }, 250);
+  }
+
+  private renderThresholds(): void {
+    const local = this.settings?.sttEngine === "whisper";
+    for (const speaker of ["them", "me"] as const) {
+      const line = this.doc.querySelector<HTMLElement>(`.meter[data-speaker="${speaker}"] .threshold`);
+      if (!line || !this.settings) continue;
+      // Only local Whisper uses this threshold; Deepgram detects speech itself.
+      line.hidden = !local;
+      line.style.left = `${levelToPct(sensitivityToMinRms(sensitivityOf(this.settings, speaker))).toFixed(0)}%`;
+    }
+  }
+
+  private renderTuningOutputs(): void {
+    const show = (id: string, text: string) => (this.el(id).textContent = text);
+    show("#mic-gain-value", `${Number(this.field("micGain").value).toFixed(1)} 倍`);
+    show("#mic-sens-value", this.field("micSensitivity").value);
+    show("#system-gain-value", `${Number(this.field("systemGain").value).toFixed(1)} 倍`);
+    show("#system-sens-value", this.field("systemSensitivity").value);
   }
 
   // ---- presets & history ----------------------------------------------------
@@ -887,6 +993,11 @@ export class App {
     this.field("opacity").value = String(s.opacity);
     this.field("captureMic").checked = s.captureMic;
     this.field("whisperGpu").checked = s.whisperGpu;
+    this.field("micGain").value = String(s.micGain);
+    this.field("micSensitivity").value = String(s.micSensitivity);
+    this.field("systemGain").value = String(s.systemGain);
+    this.field("systemSensitivity").value = String(s.systemSensitivity);
+    this.renderTuningOutputs();
     this.field("stealth").checked = s.stealth;
     this.fillDevices(true);
     this.renderPresetDescription();
@@ -930,6 +1041,10 @@ export class App {
       whisperModel: this.field("whisperModel").value as Settings["whisperModel"],
       captureMic: this.field("captureMic").checked,
       whisperGpu: this.field("whisperGpu").checked,
+      micGain: Number(this.field("micGain").value),
+      micSensitivity: Number(this.field("micSensitivity").value),
+      systemGain: Number(this.field("systemGain").value),
+      systemSensitivity: Number(this.field("systemSensitivity").value),
       outputDevice: this.field("outputDevice").value,
       inputDevice: this.field("inputDevice").value,
       promptPreset: this.field("promptPreset").value as PromptPreset,

@@ -30,6 +30,8 @@ pub struct AppState {
     shortcuts: Mutex<HashMap<u32, HotkeyAction>>,
     session: Mutex<Option<listening::Session>>,
     whisper_cache: listening::WhisperCache,
+    /// Live gain / sensitivity, kept in step with the settings.
+    tunings: listening::Tunings,
     click_through: AtomicBool,
     download_cancel: Arc<AtomicBool>,
     downloading: AtomicBool,
@@ -205,6 +207,7 @@ fn start_listening_inner(app: &AppHandle) -> Result<(), String> {
         &settings,
         &state.models_dir,
         &state.whisper_cache,
+        &state.tunings,
     )?);
     let _ = app.emit("listening", true);
     Ok(())
@@ -315,6 +318,8 @@ fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> 
         return Err(e.to_string());
     }
     *state.settings.lock().map_err(|_| "狀態鎖定失敗")? = settings.clone();
+    // Gain and sensitivity apply at once, also to a running session.
+    state.tunings.apply(&settings);
     if old.stealth != settings.stealth {
         apply_stealth(&app, settings.stealth);
     }
@@ -570,6 +575,8 @@ pub fn run() {
             let settings_path = config_dir.join("settings.json");
             let loaded = settings::load(&settings_path);
             let hotkeys = loaded.settings.hotkeys.clone();
+            let tunings = listening::Tunings::default();
+            tunings.apply(&loaded.settings);
             app.manage(AppState {
                 settings: Mutex::new(loaded.settings),
                 settings_path,
@@ -577,6 +584,7 @@ pub fn run() {
                 shortcuts: Mutex::new(HashMap::new()),
                 session: Mutex::new(None),
                 whisper_cache: Default::default(),
+                tunings,
                 click_through: AtomicBool::new(false),
                 download_cancel: Arc::new(AtomicBool::new(false)),
                 downloading: AtomicBool::new(false),

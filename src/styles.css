@@ -219,8 +219,18 @@ button.icon.stealth-off { background: rgba(255, 140, 60, 0.45); }
 .meter .who { width: 28px; font-weight: 600; }
 .meter .who.them { color: var(--them); }
 .meter .who.me { color: var(--me); }
-.meter .bar { flex: 1; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
-.meter .fill { display: block; height: 100%; width: 0; background: var(--me); transition: width 90ms linear; }
+.meter .bar { flex: 1; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.1); overflow: visible; }
+.meter .bar { position: relative; }
+.meter .fill { display: block; height: 100%; width: 0; background: var(--me); opacity: 0.55; transition: width 90ms linear; }
+.meter .fill.speech { opacity: 1; }
+.meter .threshold { position: absolute; top: -2px; bottom: -2px; width: 2px; background: rgba(255, 255, 255, 0.85); left: 0; }
+.meter .threshold[hidden] { display: none; }
+.meter .tune { padding: 0 4px; font-size: 11px; line-height: 1.2; }
+.tune-popover { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; margin: 2px 0 4px; }
+.tune-popover[hidden] { display: none; }
+.tune-popover .tune-title { font-weight: 600; }
+.tune-popover label { display: flex; flex-direction: column; gap: 2px; }
+.tune-popover output { color: var(--muted); }
 .meter[data-speaker="them"] .fill { background: var(--them); }
 .meter .state { color: var(--muted); min-width: 64px; text-align: right; white-space: nowrap; }
 .meter .state.bad { color: var(--danger); }

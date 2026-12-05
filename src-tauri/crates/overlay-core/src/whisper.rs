@@ -6,6 +6,7 @@
 use crate::stt::{SttEvent, Transcript};
 use crate::stt_queue::{self, PriorityGate, Utterance};
 use crate::transcript_fix::{self, RepeatFilter};
+use crate::tuning::LiveF32;
 use crate::vad::{Segmenter, VadConfig};
 use std::path::Path;
 use std::sync::Mutex;
@@ -284,6 +285,7 @@ pub fn run_blocking(
     mut audio: tokio::sync::mpsc::Receiver<Vec<f32>>,
     gate: &PriorityGate,
     high_priority: bool,
+    min_rms: &LiveF32,
     mut on_event: impl FnMut(SttEvent),
 ) {
     on_event(SttEvent::Connected);
@@ -293,6 +295,8 @@ pub fn run_blocking(
             let mut segmenter = Segmenter::new(VadConfig::default());
             let mut consumed = 0usize;
             while let Some(chunk) = audio.blocking_recv() {
+                // Sensitivity can change while listening.
+                segmenter.set_min_rms(min_rms.get());
                 consumed += chunk.len();
                 for seg in segmenter.push(&chunk) {
                     if !stt_queue::enqueue(&seg_tx, gate, high_priority, (seg, consumed)) {

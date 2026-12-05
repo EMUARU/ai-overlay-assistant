@@ -99,6 +99,7 @@ pub fn start(
     speaker: Speaker,
     device_name_wanted: &str,
     tx: mpsc::Sender<Vec<f32>>,
+    tuning: std::sync::Arc<overlay_core::tuning::Tuning>,
     on_error: impl Fn(String) + Send + 'static,
     on_level: impl Fn(f32) + Send + 'static,
 ) -> Result<CaptureHandle, String> {
@@ -171,6 +172,7 @@ pub fn start(
                 macro_rules! stream_for {
                     ($t:ty) => {{
                         let tx = tx.clone();
+                        let tuning = tuning.clone();
                         device.build_input_stream::<$t, _, _>(
                             config.clone(),
                             move |data: &[$t], _| {
@@ -178,8 +180,10 @@ pub fn start(
                                     .iter()
                                     .map(|&s| <f32 as cpal::FromSample<$t>>::from_sample_(s))
                                     .collect();
-                                let out = resampler.process(&floats);
+                                let mut out = resampler.process(&floats);
                                 if !out.is_empty() {
+                                    // Gain first: the meter, VAD and STT all see it.
+                                    overlay_core::tuning::apply_gain(&mut out, tuning.gain.get());
                                     meter.push(&out, &on_level);
                                     let _ = tx.try_send(out);
                                 }
@@ -236,6 +240,7 @@ pub fn start(
     _speaker: Speaker,
     _device: &str,
     _tx: mpsc::Sender<Vec<f32>>,
+    _tuning: std::sync::Arc<overlay_core::tuning::Tuning>,
     _on_error: impl Fn(String) + Send + 'static,
     _on_level: impl Fn(f32) + Send + 'static,
 ) -> Result<CaptureHandle, String> {

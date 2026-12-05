@@ -75,6 +75,14 @@ impl Segmenter {
         }
     }
 
+    /// Change the silence floor while running (sensitivity setting). The
+    /// adaptive noise floor keeps its current estimate.
+    pub fn set_min_rms(&mut self, min_rms: f32) {
+        if min_rms.is_finite() && min_rms > 0.0 {
+            self.cfg.min_rms = min_rms;
+        }
+    }
+
     fn ms_to_frames(&self, ms: u32) -> u32 {
         ms.div_ceil(self.cfg.frame_ms)
     }
@@ -211,6 +219,21 @@ mod tests {
                 amp * ((x >> 16) as f32 / 32_768.0 - 1.0)
             })
             .collect()
+    }
+
+    #[test]
+    fn sensitivity_decides_whether_quiet_speech_counts() {
+        // Quiet speech (RMS ~0.004 in tone bursts): below the default floor.
+        let quiet: Vec<f32> = speech(1_200).iter().map(|x| x * 0.02).collect();
+        let mut s = Segmenter::new(VadConfig::default());
+        let mut segs = s.push(&quiet);
+        segs.extend(s.push(&silence(1_000)));
+        assert!(segs.is_empty(), "default sensitivity ignores it");
+        let mut s = Segmenter::new(VadConfig::default());
+        s.set_min_rms(crate::tuning::sensitivity_to_min_rms(10));
+        let mut segs = s.push(&quiet);
+        segs.extend(s.push(&silence(1_000)));
+        assert_eq!(segs.len(), 1, "highest sensitivity hears it");
     }
 
     #[test]

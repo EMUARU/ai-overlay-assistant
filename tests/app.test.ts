@@ -18,6 +18,10 @@ const defaults: Settings = {
   deepgramModel: "nova-3",
   whisperModel: "small",
   whisperGpu: true,
+  micGain: 1,
+  micSensitivity: 5,
+  systemGain: 1,
+  systemSensitivity: 5,
   captureMic: false,
   llmModel: "claude-opus-5-5",
   llmEffort: "low",
@@ -572,6 +576,53 @@ describe("App", () => {
     ($("#history-pos") as HTMLElement).click();
     expect(answer.classList.contains("collapsed")).toBe(false);
     expect($('.pane[data-pane="answer"] .pane-collapse').getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("tunes mic gain and sensitivity live from the meter", async () => {
+    const { emit, backend } = await setup();
+    (backend.getSettings as ReturnType<typeof vi.fn>).mockResolvedValue({ ...defaults, sttEngine: "whisper", captureMic: true });
+    emit("settings-changed", { ...defaults, sttEngine: "whisper", captureMic: true });
+    emit("listening", true);
+    const meter = $('.meter[data-speaker="me"]');
+    const line = meter.querySelector<HTMLElement>(".threshold")!;
+    expect(line.hidden).toBe(false);
+    const before = parseFloat(line.style.left);
+    // Quiet speech below the threshold shows dim, above it bright.
+    const fill = meter.querySelector<HTMLElement>(".fill")!;
+    emit("audio-level", { speaker: "me", level: 0.003 });
+    expect(fill.classList.contains("speech")).toBe(false);
+
+    ($('.meter[data-speaker="me"] .tune') as HTMLElement).click();
+    const pop = $("#tune-popover");
+    expect(pop.hidden).toBe(false);
+    expect(pop.textContent).toContain("麥克風");
+    const gain = pop.querySelector<HTMLInputElement>(".tune-gain")!;
+    const sens = pop.querySelector<HTMLInputElement>(".tune-sens")!;
+    expect(gain.max).toBe("8");
+    gain.value = "3";
+    gain.dispatchEvent(new Event("input"));
+    sens.value = "9";
+    sens.dispatchEvent(new Event("input"));
+    expect(parseFloat(line.style.left)).toBeLessThan(before);
+    emit("audio-level", { speaker: "me", level: 0.003 });
+    expect(fill.classList.contains("speech")).toBe(true);
+    await vi.waitFor(() =>
+      expect(backend.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ micGain: 3, micSensitivity: 9 })),
+    );
+    // The settings form shows the same values.
+    expect(($('[name="micGain"]') as HTMLInputElement).value).toBe("3");
+    expect($("#mic-sens-value").textContent).toBe("9");
+    // Reset, and clicking elsewhere closes it.
+    (pop.querySelector(".tune-reset") as HTMLElement).click();
+    expect(gain.value).toBe("1");
+    document.body.click();
+    expect(pop.hidden).toBe(true);
+  });
+
+  it("hides the threshold line for Deepgram", async () => {
+    const { emit } = await setup();
+    emit("listening", true);
+    expect($('.meter[data-speaker="them"] .threshold').hidden).toBe(true);
   });
 
   it("shows whether Whisper runs on the GPU or the CPU", async () => {

@@ -12,6 +12,7 @@ pub mod settings;
 pub mod stt;
 pub mod stt_queue;
 pub mod transcript_fix;
+pub mod tuning;
 pub mod vad;
 pub mod vision;
 #[cfg(feature = "whisper")]

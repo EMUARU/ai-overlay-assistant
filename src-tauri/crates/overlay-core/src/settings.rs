@@ -109,6 +109,14 @@ pub struct Settings {
     pub output_device: String,
     /// Microphone device name; empty = Windows default input.
     pub input_device: String,
+    /// Microphone gain (×), applied before speech detection and STT.
+    pub mic_gain: f32,
+    /// Microphone speech-detection sensitivity, 1 (loud only) .. 10 (whispers).
+    pub mic_sensitivity: u8,
+    /// System-audio gain (×).
+    pub system_gain: f32,
+    /// System-audio speech-detection sensitivity, 1 .. 10.
+    pub system_sensitivity: u8,
     pub llm_model: String,
     pub llm_effort: String,
     /// Claude Console workspace ID (`wrkspc_...`), sent as `anthropic-workspace-id`.
@@ -138,6 +146,11 @@ pub struct Settings {
     pub hotkeys: Hotkeys,
 }
 
+/// Input gain limits (×).
+pub const MIN_GAIN: f32 = 0.5;
+pub const MAX_MIC_GAIN: f32 = 8.0;
+pub const MAX_SYSTEM_GAIN: f32 = 4.0;
+
 /// Empty, or a Console workspace ID: `wrkspc_` followed by letters and digits.
 /// (It goes into an HTTP header, so nothing else is allowed.)
 pub fn valid_workspace_id(id: &str) -> bool {
@@ -158,6 +171,10 @@ impl Default for Settings {
             capture_mic: false,
             output_device: String::new(),
             input_device: String::new(),
+            mic_gain: 1.0,
+            mic_sensitivity: crate::tuning::DEFAULT_SENSITIVITY,
+            system_gain: 1.0,
+            system_sensitivity: crate::tuning::DEFAULT_SENSITIVITY,
             llm_model: "claude-opus-5-5".into(),
             llm_effort: "low".into(),
             anthropic_workspace_id: String::new(),
@@ -214,6 +231,22 @@ impl Settings {
         }
         if self.deepgram_model.trim().is_empty() {
             errors.push("Deepgram 模型不可為空".into());
+        }
+        for (gain, max, name) in [
+            (self.mic_gain, MAX_MIC_GAIN, "麥克風"),
+            (self.system_gain, MAX_SYSTEM_GAIN, "系統聲音"),
+        ] {
+            if !(MIN_GAIN..=max).contains(&gain) || gain.is_nan() {
+                errors.push(format!("{name}增益必須介於 {MIN_GAIN} 與 {max} 倍之間"));
+            }
+        }
+        for (s, name) in [
+            (self.mic_sensitivity, "麥克風"),
+            (self.system_sensitivity, "系統聲音"),
+        ] {
+            if !(crate::tuning::MIN_SENSITIVITY..=crate::tuning::MAX_SENSITIVITY).contains(&s) {
+                errors.push(format!("{name}靈敏度必須介於 1 與 10 之間"));
+            }
         }
         if !(0.3..=1.0).contains(&self.opacity) || self.opacity.is_nan() {
             errors.push("透明度必須介於 30% 與 100% 之間".into());
@@ -379,7 +412,11 @@ mod tests {
         s.anthropic_workspace_id = "my workspace".into();
         s.prompt_preset = "poetry".into();
         s.transcript_font_size = 40;
-        assert_eq!(s.validate().unwrap_err().len(), 11);
+        s.mic_gain = 20.0;
+        s.system_gain = f32::NAN;
+        s.mic_sensitivity = 0;
+        s.system_sensitivity = 11;
+        assert_eq!(s.validate().unwrap_err().len(), 15);
     }
 
     #[test]
@@ -405,6 +442,10 @@ mod tests {
         assert_eq!(json["stealth"], true);
         assert_eq!(json["transcriptFontSize"], 12);
         assert_eq!(json["whisperGpu"], true);
+        assert_eq!(json["micGain"], 1.0);
+        assert_eq!(json["micSensitivity"], 5);
+        assert_eq!(json["systemGain"], 1.0);
+        assert_eq!(json["systemSensitivity"], 5);
         assert_eq!(json["promptPreset"], "interview");
         assert_eq!(json["outputDevice"], "");
         assert_eq!(json["hotkeys"]["toggleStealth"], "Ctrl+Shift+H");
