@@ -62,6 +62,14 @@ git checkout -b feat/whisper-speed origin/main
 
 **為什麼**：小 PR 容易審查、容易回滾；`main` 保持乾淨，任何時候都能出版本。
 
+**合併後的分支**：PR 合併後分支就刪掉，`main` 是唯一長期存在的分支，分支清單只看得到進行中的工作。
+repo 設定開啟「Automatically delete head branches」（Settings → General → Pull Requests），合併時 GitHub 自動刪除；
+刪掉的分支可以在已合併的 PR 頁面按「Restore branch」救回，commit 也都已經在 `main` 裡。
+本機清理：`git fetch --prune` 移除已刪的遠端分支，`git branch -d <分支>` 刪本機分支。
+
+> 本專案的 AI 開發環境限定只能推一個固定分支（`claude/project-thread-…`），所以每個 PR 都從最新的 `main`
+> 重新建立這個分支再開新 PR，等同「用完即刪、下次重開」。
+
 ## 5. 實作 + 測試
 
 **放哪裡**（見 `CLAUDE.md`）：
