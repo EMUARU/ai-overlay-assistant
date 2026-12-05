@@ -69,6 +69,10 @@ export class App {
   private readonly backend: Backend;
   readonly auto: AutoAnswerer;
   private currentAuto = false;
+  /** Bumped by every run (and by stop/clear) so a superseded run stops touching the UI. */
+  private runGen = 0;
+  /** True from the start of a run (including its screenshot) until it finishes. */
+  private running = false;
   private readonly log: LogEntry[] = [];
   private readonly copyText: (text: string) => Promise<void>;
 
@@ -155,10 +159,7 @@ export class App {
     this.el("#btn-copy").addEventListener("click", () => void this.copy(this.answerText, "已複製回答"));
     this.el("#btn-export").addEventListener("click", () => void this.copy(this.exportMarkdown(), "已複製逐字稿與回答"));
     this.el("#btn-auto").addEventListener("click", () => void this.toggleAuto());
-    this.el("#btn-stop").addEventListener("click", () => {
-      this.assistant.abort();
-      this.setBusy(false);
-    });
+    this.el("#btn-stop").addEventListener("click", () => this.stopRun());
     this.el<HTMLFormElement>("#ask").addEventListener("submit", (e) => {
       e.preventDefault();
       const input = this.el<HTMLInputElement>("#prompt");
@@ -257,7 +258,7 @@ export class App {
 
   private onAutoTrigger(question: string): void {
     // Never replace an answer the user asked for themselves.
-    if (this.assistant.busy && !this.currentAuto) return;
+    if (this.running && !this.currentAuto) return;
     void this.run("assist", `對方剛剛的問題：${question}`, true);
   }
 
@@ -317,8 +318,18 @@ export class App {
     if (atBottom) box.scrollTop = box.scrollHeight;
   }
 
+  /** Stop the current run, including one still waiting for its screenshot. */
+  private stopRun(): void {
+    this.runGen++;
+    this.running = false;
+    this.assistant.abort();
+    this.setBusy(false);
+  }
+
   clearSession(): void {
     this.auto.reset();
+    this.runGen++;
+    this.running = false;
     this.assistant.clear();
     this.store.clear();
     this.answerText = "";
@@ -374,7 +385,10 @@ export class App {
   /** Run one AI request and stream it into the answer box. */
   async run(mode: Mode, question?: string, auto = false): Promise<void> {
     if (!auto) this.auto.cancel(); // a manual request wins over a pending auto answer
+    const gen = ++this.runGen;
+    const current = () => gen === this.runGen;
     this.currentAuto = auto;
+    this.running = true;
     this.closeSettings();
     this.hideBanner();
     this.answerText = "";
@@ -384,14 +398,16 @@ export class App {
     this.setBusy(true);
     try {
       const screenshot = await this.screenshotFor(mode);
+      if (!current()) return; // a newer run (or stop) arrived while capturing
       const transcript = this.store.recentText(this.settings.transcriptContextChars);
       const result = await this.assistant.ask({ mode, question, transcript, screenshot }, this.settings, {
         onText: (delta) => {
+          if (!current()) return;
           this.answerText += delta;
           this.renderAnswer();
         },
       });
-      if (result === null) return; // superseded or stopped
+      if (result === null || !current()) return; // superseded or stopped
       this.answerText = result.text;
       if (result.notice) this.answerText += `\n\n> ⚠ ${result.notice}`;
       if (!this.answerText.trim()) this.answerText = "（沒有回答內容）";
@@ -399,12 +415,15 @@ export class App {
       this.renderAnswer();
       this.setBusy(false);
     } catch (e) {
+      if (!current()) return;
       this.setBusy(false);
       box.innerHTML = "";
       const err = this.doc.createElement("div");
       err.className = "error";
       err.textContent = e instanceof Error ? e.message : String(e);
       box.append(err);
+    } finally {
+      if (current()) this.running = false;
     }
   }
 

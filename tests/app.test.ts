@@ -262,6 +262,39 @@ describe("App", () => {
     expect(requests).toHaveLength(0);
   });
 
+  it("an auto answer never replaces a manual request still taking its screenshot", async () => {
+    let release!: () => void;
+    const shot = { mediaType: "image/jpeg" as const, data: "SU1H", width: 4, height: 3 };
+    const captureScreen = vi.fn(
+      () => new Promise<typeof shot>((res) => (release = () => res(shot))),
+    );
+    const { emit, requests } = await setup({ captureScreen });
+    emit("listening", true);
+    emit("hotkey", "assist"); // manual run, now waiting on the screenshot
+    emit("transcript", { speaker: "them", text: "你為什麼想換工作？", isFinal: true, start: 0, duration: 1 });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(captureScreen).toHaveBeenCalledOnce(); // the auto answer did not start
+    release();
+    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0].body.messages[0].content.at(-1).text).not.toContain("對方剛剛的問題");
+  });
+
+  it("stop during the screenshot cancels the request", async () => {
+    let release!: () => void;
+    const shot = { mediaType: "image/jpeg" as const, data: "SU1H", width: 4, height: 3 };
+    const captureScreen = vi.fn(
+      () => new Promise<typeof shot>((res) => (release = () => res(shot))),
+    );
+    const { emit, requests } = await setup({ captureScreen });
+    emit("hotkey", "assist");
+    await flush();
+    $("#btn-stop").click();
+    release();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(requests).toHaveLength(0);
+    expect($("#btn-stop").hidden).toBe(true);
+  });
+
   it("the ⚡ button toggles auto-answer and saves it", async () => {
     const { backend } = await setup();
     expect($("#status").textContent).toContain("自動回答");
