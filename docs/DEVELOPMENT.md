@@ -1,0 +1,157 @@
+# 開發流程
+
+這份文件說明這個專案從「想到一個需求」到「使用者裝上新版本」的每一步：
+做什麼、在哪裡做、為什麼要這樣做。流程本身就是這個 repo 實際在用的流程，
+每一步都附上這個專案裡真的發生過的例子。
+
+```
+ 需求 ──▶ 規格 ──▶ 設計 ──▶ 拆工作 ──▶ 實作 + 測試 ──▶ PR + 審查 ──▶ CI ──▶ 合併 ──▶ 發佈（CD）──▶ 驗收 / 回饋
+ Issue    SPEC.md   ADR      分支       程式 + tests     PR 範本        Actions  main    tag → Release   Bug Issue
+   ▲                                                                                                     │
+   └─────────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+## 1. 需求：GitHub Issue
+
+**做什麼**：每個新功能、問題都先開一個 Issue。功能用「功能需求」範本，問題用「錯誤回報」範本
+（`.github/ISSUE_TEMPLATE/`）。
+
+一個好的功能 Issue 有三樣東西：
+
+- **使用者故事**：「身為 ___，我想要 ___，這樣 ___。」說清楚是誰、要什麼、為什麼。
+- **驗收標準**：做到什麼程度才算完成，要寫成可以檢查的句子。
+  例如「Whisper 在一般筆電上，對方說完一句話後 3 秒內出現文字」，而不是「Whisper 要快」。
+- **範圍外**：明確寫出不做什麼，避免越做越多。
+
+**為什麼**：寫下來的需求可以被討論、排優先順序、追蹤進度；口頭需求做完才發現理解不同是最貴的錯誤。
+
+**標籤**：`type: feature` / `type: bug` / `type: docs` / `type: ci`，加上 `priority: high|medium|low`。
+**里程碑**：每個 Issue 掛在一個版本（例如 `v0.2.0`），版本內的 Issue 都關掉就可以發佈。
+
+例子：使用者回報「語音有夠慢，幾分鐘都沒好」→ 錯誤回報 Issue，附上重現步驟與預期結果。
+
+## 2. 規格：`docs/SPEC.md`
+
+**做什麼**：把 Issue 的驗收標準整理進產品規格。每一條需求有編號（例如 `F4b.8`），
+並標明怎麼驗證：**[自動]**（有測試）、**[人工]**（要在真的 Windows 上看）、**[程式審查]**。
+
+**為什麼**：Issue 會被關掉，規格是「現在這個產品應該怎麼運作」的唯一來源。
+改行為的 PR 一定要同時改規格（`CLAUDE.md` 也這樣要求）。
+
+## 3. 設計：架構決策紀錄（ADR，`docs/adr/`）
+
+**做什麼**：遇到「有好幾種做法、選了就很難改」的決定時，寫一份短 ADR：
+背景、考慮過的選項、決定、後果。範本在 `docs/adr/0000-template.md`。
+
+**為什麼**：半年後沒人記得「為什麼用 Tauri 不用 Electron」。ADR 讓決定可以被理解、被挑戰，
+新加入的人也不會重新爭論已經決定的事。ADR 不修改，要推翻就寫一份新的並標示「取代 000X」。
+
+什麼時候要寫：選框架、選資料存放方式、安全相關的取捨、會影響很多檔案的模式。
+什麼時候不用：命名、單一函式的寫法。
+
+## 4. 拆工作與分支
+
+**做什麼**：一個 PR 只做一件事（一個 Issue 或一組緊密相關的 Issue）。從最新的 `main` 開分支：
+
+```
+git fetch origin main
+git checkout -b feat/whisper-speed origin/main
+```
+
+分支命名：`feat/…`、`fix/…`、`docs/…`、`ci/…`。`main` 永遠可以發佈，不直接推到 `main`。
+
+**為什麼**：小 PR 容易審查、容易回滾；`main` 保持乾淨，任何時候都能出版本。
+
+## 5. 實作 + 測試
+
+**放哪裡**（見 `CLAUDE.md`）：
+
+- 邏輯放在 `src-tauri/crates/overlay-core`（Rust，不依賴 Tauri）或純 TS 模組，在任何電腦都能測。
+- `src-tauri/src` 和 `src/app.ts` 只做接線（呼叫 Windows API、DOM 事件）。
+
+**測試金字塔**：
+
+| 層級 | 數量 | 例子 |
+|---|---|---|
+| 單元測試 | 最多、最快 | `resizePair` 拖曳計算、VAD 切段、重取樣頻率、提示詞組裝 |
+| 整合測試 | 中等 | 模擬 Deepgram 伺服器斷線重連、用真的 Whisper 模型跑完整辨識流程 |
+| 端到端 / 冒煙測試 | 少、最慢 | CI 實際啟動安裝好的程式，截圖確認視窗不會被截到 |
+| 人工驗收 | 最少 | `docs/SPEC.md` §6 清單，在真的 Windows 上看 |
+
+**修 bug 的順序**：先寫一個會失敗的測試重現問題 → 修好 → 測試變綠。這樣同一個 bug 不會回來。
+例子：Whisper 太慢 → 先加「實際參數必須比預設參數快」的速度測試，再調參數。
+
+**本機檢查**（推之前跑）：
+
+```
+npm run typecheck && npm test && npm run build
+cd src-tauri && cargo fmt --all && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+```
+
+## 6. Pull Request 與程式碼審查
+
+**做什麼**：推分支、開 PR，填 PR 範本（`.github/pull_request_template.md`）：
+摘要、關聯的 Issue（`Closes #12` 合併時會自動關掉 Issue）、怎麼測的、規格 / 文件 / CHANGELOG 有沒有更新。
+
+**審查看什麼**：
+
+1. 正確性：邏輯對不對、邊界情況（空值、斷線、裝置拔掉）。
+2. 測試：新行為有沒有測試、測試真的會在出錯時失敗嗎。
+3. 安全：金鑰只經過 `secrets.rs`、模型輸出經過 DOMPurify。
+4. 可讀性：命名、註解寫「為什麼」而不是「做什麼」。
+
+**Commit 訊息**：第一行用祈使句簡述（≤ 72 字元），空一行後寫為什麼這樣改。
+
+## 7. 持續整合（CI，`.github/workflows/ci.yml`）
+
+每個 PR 和每次推到 `main` 都在 `windows-latest` 上自動跑 4 個平行工作：
+
+| 工作 | 內容 |
+|---|---|
+| frontend | `npm ci`、型別檢查、vitest、Vite 建置 |
+| rust-lint | `cargo fmt --check`、`cargo clippy -D warnings`（含 Whisper） |
+| rust-test | `cargo test --workspace`、Whisper 端到端與速度比較、模型雜湊驗證（需網路） |
+| package | `tauri build` 產出 NSIS 安裝檔、啟動冒煙測試、上傳 `installer` |
+
+**規則**：全部綠燈才能合併。紅燈要找到根本原因再修，不重跑碰運氣、不跳過測試。
+
+## 8. 合併
+
+PR 綠燈且審查通過後用 merge commit 合併到 `main`，保留完整歷史。合併後分支可以刪掉。
+
+## 9. 發佈（CD，`.github/workflows/release.yml`）
+
+**版本號**：語意化版本 `MAJOR.MINOR.PATCH`。
+
+- `PATCH`（0.2.0 → 0.2.1）：只修 bug。
+- `MINOR`（0.2.x → 0.3.0）：新增功能，向下相容。
+- `MAJOR`：不相容的變更（例如設定檔格式改了要重設）。1.0 之前 MINOR 也可能不相容。
+
+**發佈步驟**：
+
+1. 確認里程碑內的 Issue 都已完成。
+2. 開一個 PR：把 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 的版本改成新版本，
+   並把 `CHANGELOG.md` 的「未發佈」段落改成新版本號與日期。
+3. 合併後在 `main` 上打標籤並推上去：
+
+   ```
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+4. `release.yml` 自動：檢查標籤和三個檔案的版本一致、CHANGELOG 有該版內容、標籤在 `main` 上 →
+   跑測試 → 建置安裝檔 → 冒煙測試 → 建立 GitHub Release（附安裝檔、SHA-256、CHANGELOG 該段內容）。
+5. 使用者到 Releases 頁面下載新版安裝。程式內自動更新等 repo 公開後再加（見 ADR 0008）。
+
+**為什麼**：發佈是可重複的指令，不是手動步驟；每個版本都能追溯到一個 commit、一份 CHANGELOG。
+
+## 10. 驗收與回饋
+
+在真的 Windows 上照 `docs/SPEC.md` §6 驗收。發現問題就開錯誤回報 Issue，回到第 1 步。
+
+## 附錄：這個專案目前的取捨
+
+- **只有一位開發者**：審查由 AI 開發者自我檢查 + CI 把關；有其他人加入時，改成在分支保護規則要求一位審查者。
+- **沒有程式碼簽章憑證**：安裝檔會出現 Windows SmartScreen 警告（憑證需要付費）。
+  Release 附上 SHA-256，可以確認下載的檔案沒被竄改。
+- **私人 repo**：Release 檔案要登入 GitHub 才能下載，所以還沒有程式內自動更新（ADR 0008）。

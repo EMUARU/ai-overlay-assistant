@@ -77,6 +77,7 @@ function fakeBackend(overrides: Partial<Backend> = {}) {
     hideOverlay: vi.fn(async () => {}),
     toggleMaximize: vi.fn(async () => true),
     quitApp: vi.fn(async () => {}),
+    appVersion: vi.fn(async () => "0.2.0"),
     frontendReady: vi.fn(async () => {}),
     on: vi.fn(async (event: string, h: (p: never) => void) => {
       handlers.set(event, h as (p: unknown) => void);
@@ -215,6 +216,7 @@ describe("App", () => {
     await vi.waitFor(() => expect($("#settings-view").hidden).toBe(false));
     expect($("#main-view").hidden).toBe(true);
     expect(document.querySelectorAll("#hotkey-fields input")).toHaveLength(10);
+    await vi.waitFor(() => expect($("#app-version").textContent).toBe("版本 0.2.0"));
     await vi.waitFor(() => expect(($("#output-device") as HTMLSelectElement).options.length).toBe(3));
     expect($("#output-device").textContent).toContain("Windows 預設（喇叭 (Realtek)）");
     expect(($("#settings-preset") as HTMLSelectElement).value).toBe("interview");

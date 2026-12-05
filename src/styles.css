@@ -204,6 +204,7 @@ select option { background: #222; }
 .settings label.check { flex-direction: row; }
 .settings .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .settings .sticky { position: sticky; bottom: 0; padding: 6px 0; background: rgba(20, 20, 24, 0.95); }
+.settings .version { margin-left: auto; }
 .hotkeys { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; }
 button:disabled { opacity: 0.35; cursor: default; }
 button.icon.stealth-off { background: rgba(255, 140, 60, 0.45); }

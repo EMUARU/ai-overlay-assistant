@@ -18,6 +18,8 @@ index.html, src/              frontend (Vite + TS, no framework)
   markdown.ts                 marked + DOMPurify (model output is untrusted)
   api.ts                      Backend interface over Tauri invoke/listen (faked in tests)
 tests/                        vitest (jsdom for DOM tests)
+scripts/release.ts            version check + changelog notes (CI and release.yml)
+docs/                         SPEC.md, DEVELOPMENT.md (process), adr/ (design decisions)
 src-tauri/
   crates/overlay-core/        platform-independent logic, no Tauri dependency
     dsp.rs                    downmix + windowed-sinc resampling to 16 kHz
@@ -64,3 +66,11 @@ npx tauri build, then run the exe with OVERLAY_SMOKE_TEST=report.json
 On Linux only `overlay-core` builds natively (`cargo test -p overlay-core`);
 check the app crate with `cargo clippy --target x86_64-pc-windows-msvc --no-default-features`.
 Building with Whisper needs CMake, a C++ compiler and libclang.
+
+## Process
+
+Follow `docs/DEVELOPMENT.md`: issue with acceptance criteria -> SPEC -> ADR for
+hard-to-reverse decisions -> PR (template) -> green CI -> merge. Every PR adds
+its user-visible changes to `CHANGELOG.md` under 「未發佈」. Releases: bump the
+three versions + CHANGELOG in a PR, then push tag `vX.Y.Z` on main
+(`.github/workflows/release.yml`).

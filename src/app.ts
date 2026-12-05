@@ -752,6 +752,10 @@ export class App {
     this.el("#anthropic-status").textContent = SOURCE_LABEL[keys.anthropic];
     this.el("#deepgram-status").textContent = SOURCE_LABEL[keys.deepgram];
     this.el("#settings-error").hidden = true;
+    void this.backend.appVersion().then(
+      (v) => (this.el("#app-version").textContent = `版本 ${v}`),
+      () => {},
+    );
     this.el("#main-view").hidden = true;
     this.el("#settings-view").hidden = false;
   }

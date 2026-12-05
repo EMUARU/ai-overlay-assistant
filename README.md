@@ -1,7 +1,7 @@
 # AI Overlay Assistant
 
 個人 side project：會議 / 面試用的 AI 浮動視窗（Windows 10/11，Tauri 2 + Rust + TypeScript）。
-完整規格與驗收標準見 [docs/SPEC.md](docs/SPEC.md)。
+完整規格與驗收標準見 [docs/SPEC.md](docs/SPEC.md)；開發流程見 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)，設計決策見 [docs/adr/](docs/adr/)。
 
 ## 功能
 
@@ -34,8 +34,8 @@
 
 ## 安裝（不需要開發環境）
 
-1. 到 GitHub 的 **Actions** 分頁，打開最新一次成功的 `CI` 執行，下載 `installer` artifact。
-2. 解壓縮後執行 `AI Overlay Assistant_x.y.z_x64-setup.exe`。
+1. 到 GitHub 的 **Releases** 頁面下載最新版的 `AI Overlay Assistant_x.y.z_x64-setup.exe`（每個版本的變更見 [CHANGELOG.md](CHANGELOG.md)）。
+2. 執行安裝檔。Windows 若顯示 SmartScreen 警告（安裝檔沒有付費的程式碼簽章），按「其他資訊 → 仍要執行」。
 3. 從系統匣圖示或 `Ctrl+\` 打開視窗，按 ⚙ 輸入金鑰：
    - Anthropic：<https://platform.claude.com/keys/api-keys> → Create key（新金鑰是 `sk-ant-usr-` 開頭的個人金鑰，可直接使用）。
      建議「Scope」選一個 workspace；若選「整個組織」，還要在設定填入 Workspace ID（Console → Settings → Workspaces 的 ID 欄，`wrkspc_` 開頭）。
