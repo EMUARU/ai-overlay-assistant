@@ -101,18 +101,16 @@ pub fn start(
 
     // Validate the engine before opening any device.
     enum Engine {
-        Deepgram(DeepgramConfig),
+        Deepgram(Box<DeepgramConfig>),
         #[cfg(feature = "whisper")]
         Whisper(std::sync::Arc<overlay_core::whisper::WhisperEngine>),
     }
     let engine = match settings.stt_engine {
         SttEngine::Deepgram => {
             let key = secrets::get(SecretName::Deepgram).ok_or("尚未設定 Deepgram 金鑰（設定 → 金鑰）")?;
-            Engine::Deepgram(DeepgramConfig::new(
-                key,
-                &settings.deepgram_model,
-                &settings.stt_language,
-            ))
+            let mut cfg = DeepgramConfig::new(key, &settings.deepgram_model, &settings.stt_language);
+            cfg.proxy = overlay_core::net::parse_proxy(&settings.proxy)?;
+            Engine::Deepgram(Box::new(cfg))
         }
         SttEngine::Whisper => {
             #[cfg(feature = "whisper")]
@@ -167,7 +165,7 @@ pub fn start(
         let ev_app = app.clone();
         match &engine {
             Engine::Deepgram(cfg) => {
-                let cfg = cfg.clone();
+                let cfg = (**cfg).clone();
                 tauri::async_runtime::spawn(async move {
                     deepgram::run(
                         cfg,
