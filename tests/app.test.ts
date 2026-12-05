@@ -215,8 +215,7 @@ describe("App", () => {
     await flush();
     expect($("#banner").hidden).toBe(false);
     expect($("#banner").textContent).toContain("正在載入本機 Whisper 模型");
-    emit("listening", true);
-    emit("transcript", { speaker: "them", text: "你好", isFinal: true, start: 0, duration: 1 });
+    emit("listening", true); // sent once the model has loaded
     expect($("#banner").hidden).toBe(true);
     // Also when the model reports ready first.
     emit("listening", false);

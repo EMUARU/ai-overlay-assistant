@@ -191,6 +191,8 @@ export class App {
       }),
       b.on<SttStatusPayload>("stt-status", (p) => this.onSttStatus(p)),
       b.on<boolean>("listening", (on) => {
+        // The backend reports listening only after the model has loaded.
+        if (on && this.loadingBanner) this.hideBanner();
         this.listening = on;
         if (!on) {
           if (this.loadingBanner) this.hideBanner();
