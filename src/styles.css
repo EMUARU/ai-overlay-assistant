@@ -263,3 +263,13 @@ button.restore-chip:hover { background: rgba(106, 168, 255, 0.3); }
 .banner { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .banner .banner-text { flex: 1 1 200px; }
 .banner button { font-size: 12px; padding: 2px 8px; }
+
+/* What is running right now (#42). */
+.status-line {
+  display: block; width: 100%; text-align: left; margin: 0 0 4px; padding: 2px 6px;
+  background: transparent; border: 1px solid transparent; border-radius: 6px;
+  color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+}
+.status-line:hover { border-color: rgba(255, 255, 255, 0.15); color: var(--fg); }
+.status-line[data-state="loading"], .status-line[data-state="reconnecting"] { color: var(--them); }
+.status-line[data-state="error"] { color: var(--danger); }

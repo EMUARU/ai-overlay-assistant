@@ -4,6 +4,7 @@ import { PaneLayout } from "./layout";
 import { Assistant } from "./llm";
 import { renderMarkdown } from "./markdown";
 import { MODE_LABEL, PRESETS } from "./prompt";
+import { summarize } from "./status";
 import { SPEAKER_LABEL, TranscriptStore } from "./transcript";
 import {
   DEFAULT_SENSITIVITY,
@@ -190,7 +191,17 @@ export class App {
         if (this.listening) this.auto.onTranscript(p);
       }),
       b.on<SttStatusPayload>("stt-status", (p) => this.onSttStatus(p)),
+      // Sent before the backend loads the model, so the wait is visible.
+      b.on<null>("listening-starting", () => {
+        this.starting = true;
+        this.listenStartedAt = Date.now();
+        this.sttState = {};
+        if (this.settings.sttEngine === "whisper" && !this.loadingBanner) this.showLoadingBanner();
+        this.renderStatus();
+      }),
       b.on<boolean>("listening", (on) => {
+        if (on && !this.listening && !this.starting) this.listenStartedAt = Date.now();
+        this.starting = false;
         // The backend reports listening only after the model has loaded.
         if (on && this.loadingBanner) this.hideBanner();
         this.listening = on;
@@ -283,6 +294,7 @@ export class App {
     });
     this.el("#btn-listen").addEventListener("click", () => void this.toggleListening());
     this.el("#btn-settings").addEventListener("click", () => void this.openSettings());
+    this.el("#status-line").addEventListener("click", () => void this.openSettings());
     this.el("#btn-minimize").addEventListener("click", () => void this.backend.hideOverlay());
     this.el("#btn-maximize").addEventListener("click", () => void this.toggleMaximize());
     this.el("#btn-close").addEventListener("click", () => void this.backend.quitApp());
@@ -353,6 +365,7 @@ export class App {
     if (this.settings && !this.settings.stealth) parts.push("⚠ 未隱身");
     if (this.clickThrough) parts.push("滑鼠穿透中");
     this.el("#status").textContent = parts.join(" · ");
+    this.renderStatusLine();
     this.el("#btn-listen").classList.toggle("active", this.listening);
     this.el("#btn-auto").classList.toggle("on", !!this.settings?.autoAnswer);
     const stealth = this.el("#btn-stealth");
@@ -363,6 +376,35 @@ export class App {
       ? "隱身中：截圖、螢幕分享、錄影都看不到這個視窗。按一下關閉（Ctrl+Shift+H）"
       : "未隱身：現在截圖或分享螢幕看得到這個視窗。按一下開啟隱身（Ctrl+Shift+H）";
     this.doc.body.classList.toggle("click-through", this.clickThrough);
+  }
+
+  private listenStartedAt = 0;
+  /** Between "listening-starting" and "listening" (model loading). */
+  private starting = false;
+  private statusTicker: ReturnType<typeof setInterval> | null = null;
+
+  /** Engine, model, where it runs and the Claude model, in one line. */
+  private renderStatusLine(): void {
+    // The ticker can outlive the page (tests replace the DOM): stop it then.
+    const line = this.doc.querySelector<HTMLElement>("#status-line");
+    if (!line) {
+      if (this.statusTicker) clearInterval(this.statusTicker);
+      this.statusTicker = null;
+      return;
+    }
+    if (!this.settings) return;
+    const secs = Math.round((Date.now() - this.listenStartedAt) / 1000);
+    const sum = summarize(this.settings, this.listening || this.starting, this.sttState, secs);
+    line.textContent = sum.text;
+    line.title = sum.title;
+    line.dataset.state = sum.state;
+    // Count the seconds while a model loads or a connection is made.
+    const waiting = sum.state === "loading";
+    if (waiting && !this.statusTicker) this.statusTicker = setInterval(() => this.renderStatusLine(), 1000);
+    if (!waiting && this.statusTicker) {
+      clearInterval(this.statusTicker);
+      this.statusTicker = null;
+    }
   }
 
   private bannerTimer: ReturnType<typeof setTimeout> | null = null;
@@ -820,15 +862,17 @@ export class App {
     await this.backend.startListening();
   }
 
+  /** Stays until the model is ready (connected), speech arrives or listening stops. */
+  private showLoadingBanner(): void {
+    this.showBanner("正在載入本機 Whisper 模型，第一次可能要幾秒鐘…", "info", true);
+    this.loadingBanner = true;
+  }
+
   async toggleListening(): Promise<void> {
     try {
       if (this.listening) await this.backend.stopListening();
       else {
-        if (this.settings.sttEngine === "whisper") {
-          // Stays until the model is ready (connected) or speech arrives.
-          this.showBanner("正在載入本機 Whisper 模型，第一次可能要幾秒鐘…", "info", true);
-          this.loadingBanner = true;
-        }
+        if (this.settings.sttEngine === "whisper") this.showLoadingBanner();
         await this.backend.startListening();
       }
     } catch (e) {

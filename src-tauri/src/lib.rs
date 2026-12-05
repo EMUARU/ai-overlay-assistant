@@ -202,13 +202,22 @@ fn start_listening_inner(app: &AppHandle) -> Result<(), String> {
         return Ok(());
     }
     let settings = state.settings.lock().map_err(|_| "狀態鎖定失敗")?.clone();
-    *session = Some(listening::start(
+    // Loading a Whisper model can take seconds: tell the UI now, so the
+    // status line counts the wait (also for hotkey starts, #42).
+    let _ = app.emit("listening-starting", ());
+    match listening::start(
         app,
         &settings,
         &state.models_dir,
         &state.whisper_cache,
         &state.tunings,
-    )?);
+    ) {
+        Ok(s) => *session = Some(s),
+        Err(e) => {
+            let _ = app.emit("listening", false);
+            return Err(e);
+        }
+    }
     let _ = app.emit("listening", true);
     Ok(())
 }
