@@ -760,3 +760,18 @@ describe("SLOW_PREFIX", () => {
     expect(rust).toContain(`pub const SLOW_PREFIX: &str = "${SLOW_PREFIX}";`);
   });
 });
+
+describe("status line ticker", () => {
+  it("stops by itself once the page is gone", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      const { emit } = await setup();
+      emit("listening", true); // loading: the ticker runs
+      document.body.innerHTML = "";
+      expect(() => vi.advanceTimersByTime(3000)).not.toThrow();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

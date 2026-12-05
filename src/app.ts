@@ -385,8 +385,14 @@ export class App {
 
   /** Engine, model, where it runs and the Claude model, in one line. */
   private renderStatusLine(): void {
+    // The ticker can outlive the page (tests replace the DOM): stop it then.
+    const line = this.doc.querySelector<HTMLElement>("#status-line");
+    if (!line) {
+      if (this.statusTicker) clearInterval(this.statusTicker);
+      this.statusTicker = null;
+      return;
+    }
     if (!this.settings) return;
-    const line = this.el("#status-line");
     const secs = Math.round((Date.now() - this.listenStartedAt) / 1000);
     const sum = summarize(this.settings, this.listening || this.starting, this.sttState, secs);
     line.textContent = sum.text;
