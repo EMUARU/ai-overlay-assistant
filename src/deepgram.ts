@@ -10,7 +10,7 @@ export interface DeepgramModel {
 export const DEEPGRAM_MODELS: readonly DeepgramModel[] = [
   { id: "nova-3", label: "nova-3（建議，最準）", languages: ["zh-TW", "zh-CN", "en", "multi", "ja", "ko"] },
   { id: "nova-2", label: "nova-2（舊版，不支援多語混合）", languages: ["zh-TW", "zh-CN", "en", "ja", "ko"] },
-  { id: "nova-3-medical", label: "nova-3-medical（僅英文醫療用語）", languages: ["en"] },
+  { id: "nova-3-medical", label: "nova-3-medical（醫療用語，不支援中文）", languages: ["en", "multi"] },
 ];
 
 /** Value of the model select that reveals the free-text field. */

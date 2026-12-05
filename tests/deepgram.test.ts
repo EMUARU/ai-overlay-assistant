@@ -7,6 +7,7 @@ describe("deepgram model catalog", () => {
     expect(deepgramSupports("nova-3", "multi")).toBe(true);
     expect(deepgramSupports("nova-2", "multi")).toBe(false);
     expect(deepgramSupports("nova-3-medical", "zh-TW")).toBe(false);
+    expect(deepgramSupports("nova-3-medical", "multi")).toBe(true);
     expect(deepgramSupports("something-new", "zh-TW")).toBeUndefined();
   });
 

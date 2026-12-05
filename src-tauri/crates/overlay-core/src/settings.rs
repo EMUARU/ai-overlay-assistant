@@ -17,7 +17,7 @@ pub const STT_LANGUAGES: &[&str] = &["zh-TW", "zh-CN", "en", "multi", "ja", "ko"
 pub const DEEPGRAM_MODELS: &[(&str, &[&str])] = &[
     ("nova-3", &["zh-TW", "zh-CN", "en", "multi", "ja", "ko"]),
     ("nova-2", &["zh-TW", "zh-CN", "en", "ja", "ko"]),
-    ("nova-3-medical", &["en"]),
+    ("nova-3-medical", &["en", "multi"]),
 ];
 
 /// Whether a known Deepgram model supports the language setting; `None` for
@@ -356,7 +356,16 @@ pub fn load(path: &Path) -> Loaded {
             }
         }
     };
-    match serde_json::from_str::<Settings>(&text) {
+    let parsed = serde_json::from_str::<Settings>(&text).map(|mut s| {
+        // The model field used to be free text: a file from before the
+        // language check may hold a pair it now refuses. Switch that model
+        // to nova-3 (supports every language) instead of discarding the file.
+        if deepgram_supports(&s.deepgram_model, &s.stt_language) == Some(false) {
+            s.deepgram_model = "nova-3".into();
+        }
+        s
+    });
+    match parsed {
         Ok(s) if s.validate().is_ok() => Loaded {
             settings: s,
             backup: None,
@@ -538,6 +547,22 @@ mod tests {
         save(&path, &s).unwrap();
         assert_eq!(load(&path).settings, s);
         assert!(!path.with_extension("json.tmp").exists());
+    }
+
+    #[test]
+    fn old_file_with_an_incompatible_model_keeps_everything_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut old = serde_json::to_value(Settings::default()).unwrap();
+        old["deepgramModel"] = "nova-2".into();
+        old["sttLanguage"] = "multi".into();
+        old["userContext"] = "我的履歷".into();
+        std::fs::write(&path, old.to_string()).unwrap();
+        let l = load(&path);
+        assert!(l.backup.is_none(), "must not discard the file");
+        assert_eq!(l.settings.deepgram_model, "nova-3");
+        assert_eq!(l.settings.stt_language, "multi");
+        assert_eq!(l.settings.user_context, "我的履歷");
     }
 
     #[test]

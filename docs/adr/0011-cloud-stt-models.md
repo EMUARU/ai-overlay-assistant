@@ -19,7 +19,7 @@
 |---|---|---|---|
 | nova-3 | zh-TW、zh-CN（zh-TW 為單語模型） | ✓ | 目前最準，預設 |
 | nova-2 | zh-TW、zh-CN | ✗（只有西英混合） | 舊版，給 nova-3 表現不好的情況比較用 |
-| nova-3-medical | ✗ | ✗ | 只支援英文 |
+| nova-3-medical | ✗ | ✓（英、西、法、德等，不含中文） | 醫療用語 |
 | Flux | ✗ | ✗ | 走 v2 端點（`/v2/listen`）、只支援英文，本程式不採用 |
 
 價格（Deepgram 官網，隨用隨付，2026-12）：nova-3 單語 $0.0048／分（約 $0.29／小時，促銷價），
@@ -44,6 +44,7 @@
    保留輸入新模型名稱的彈性。模型與語言的相容表放在 `overlay-core::settings::DEEPGRAM_MODELS`
    （前端 `src/deepgram.ts` 為鏡像），儲存時驗證「已知模型 + 不支援的語言」並擋下，表單上即時顯示提示；
    自訂名稱不檢查。
+   舊設定檔若存了現在會被擋的組合，讀檔時自動把模型改回 nova-3，其他設定全部保留（不會被當成壞檔）。
 2. **B 暫不做**：Deepgram 已涵蓋 zh-TW 單語與中英混合，價格在可接受範圍，還有本機 Whisper 作為不用錢的選項。
    第二家的成本（新協定、新金鑰、新帳號）大於目前的好處。若使用者實測 Deepgram 中文準確度不夠，
    優先評估 Soniox（最便宜、中英混合），屆時另開 issue 與 ADR。
@@ -56,8 +57,9 @@
 
 ## 參考
 
-- Deepgram Models overview、Pricing（deepgram.com/pricing）
-- Soniox Pricing、Chinese speech-to-text 頁
-- AssemblyAI Pricing（assemblyai.com/pricing.md）
-- OpenAI gpt-realtime-whisper 模型頁
-- Azure Speech 定價頁
+- Deepgram Models overview：https://developers.deepgram.com/docs/models-overview
+- Deepgram Pricing：https://deepgram.com/pricing
+- Soniox Pricing：https://soniox.com/pricing ；中文頁：https://soniox.com/speech-to-text/chinese
+- AssemblyAI Pricing：https://www.assemblyai.com/pricing.md
+- OpenAI gpt-realtime-whisper：https://developers.openai.com/api/docs/models/gpt-realtime-whisper
+- Azure Speech 定價：https://azure.microsoft.com/en-us/pricing/details/speech/
