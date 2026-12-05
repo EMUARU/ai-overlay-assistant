@@ -60,6 +60,17 @@ jobs:
           workspaces: src-tauri
           prefix-key: v2-ggml-vulkan
 
+      - name: Short build path
+        # The Vulkan shader generator is a nested CMake build whose paths pass
+        # cl.exe's length limit under D:\a\<repo>\<repo>\src-tauri\target.
+        # Build through a short junction to the same folder (the cache still
+        # sees src-tauri/target).
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force src-tauri\target | Out-Null
+          New-Item -ItemType Junction -Path C:\t -Target (Resolve-Path src-tauri\target) | Out-Null
+          Add-Content $env:GITHUB_ENV "CARGO_TARGET_DIR=C:\t"
+
       - name: Install Vulkan SDK (GPU Whisper)
         uses: jakoch/install-vulkan-sdk-action@v1
         with:
