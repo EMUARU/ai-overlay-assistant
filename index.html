@@ -14,6 +14,7 @@
           <button id="btn-listen" class="icon" title="開始 / 停止聆聽（Ctrl+Shift+L）">🎙</button>
           <button id="btn-auto" class="icon" title="自動回答：對方問完問題時自動回答">⚡</button>
           <button id="btn-stealth" class="icon" title="隱身模式（Ctrl+Shift+H）">👁</button>
+          <button id="btn-layout" class="icon" title="版面：選擇要顯示的區塊">▤</button>
           <button id="btn-settings" class="icon" title="設定">⚙</button>
         </span>
         <span class="window-controls">
@@ -22,6 +23,14 @@
           <button id="btn-close" class="win close" title="結束程式">✕</button>
         </span>
       </header>
+      <div id="layout-menu" class="popover" hidden>
+        <div class="popover-title">顯示的區塊</div>
+        <label class="check"><input type="checkbox" data-pane="transcript" />逐字稿</label>
+        <label class="check"><input type="checkbox" data-pane="answer" />回答</label>
+        <label class="check"><input type="checkbox" data-pane="code" />程式碼（關閉時程式碼顯示在回答裡）</label>
+        <div class="muted">拖曳區塊之間的分隔線調整高度，雙擊標題收合 / 展開。</div>
+        <button type="button" id="btn-layout-reset" class="small">恢復預設版面</button>
+      </div>
       <div id="banner" class="banner" hidden></div>
 
       <section id="main-view" class="view">
@@ -33,31 +42,61 @@
             <span class="who me">我</span><span class="bar"><span class="fill"></span></span><span class="state"></span>
           </div>
         </div>
-        <div id="transcript" class="box transcript" aria-live="polite"></div>
-        <div id="splitter" class="splitter" title="拖曳調整逐字稿與回答的高度；雙擊收合 / 展開逐字稿"></div>
         <div id="actions" class="actions">
           <select id="preset" title="回答情境：決定 AI 的回答方式"></select>
-          <button data-mode="assist" class="primary" title="Ctrl+Shift+Enter">建議回答</button>
-          <button data-mode="screen">分析螢幕</button>
-          <button data-mode="summary">摘要</button>
-          <button data-mode="followup">追問</button>
-          <span class="history">
-            <button id="btn-prev" class="small" title="上一個回答" disabled>◀</button>
-            <span id="history-pos" class="muted"></span>
-            <button id="btn-next" class="small" title="下一個回答" disabled>▶</button>
-          </span>
-          <button id="btn-copy" title="複製目前的回答">複製</button>
-          <button id="btn-export" title="把逐字稿與所有回答複製成 Markdown">匯出</button>
-          <button id="btn-clear" title="清除逐字稿與對話">清除</button>
-          <span class="font-size">
-            <button id="btn-font-down" class="small" title="縮小回答字體">A−</button>
-            <button id="btn-font-up" class="small" title="放大回答字體">A+</button>
-          </span>
+          <button data-mode="assist" class="primary" title="根據逐字稿和目前畫面給建議（Ctrl+Shift+Enter）">建議回答</button>
+          <button data-mode="screen" title="看目前螢幕上的題目、程式碼或文件來回答">分析螢幕</button>
+          <button data-mode="summary" title="整理目前為止的重點與待辦">摘要</button>
+          <button data-mode="followup" title="建議你可以反問的問題">追問</button>
+          <span class="spacer"></span>
+          <button id="btn-export" class="icon" title="匯出：把逐字稿與所有回答複製成 Markdown">⤓</button>
+          <button id="btn-clear" class="icon" title="清除逐字稿與對話（Ctrl+Shift+R）">🗑</button>
         </div>
-        <div id="answer" class="box answer markdown"></div>
+        <div id="panes" class="panes">
+          <div class="pane" data-pane="transcript">
+            <div class="pane-head">
+              <button class="pane-collapse pane-btn" title="收合">▾</button>
+              <span class="pane-title">逐字稿</span>
+              <span class="pane-tools">
+                <button id="btn-tfont-down" class="pane-btn" title="縮小逐字稿字體">A−</button>
+                <button id="btn-tfont-up" class="pane-btn" title="放大逐字稿字體">A+</button>
+                <button class="pane-close pane-btn" title="關閉（從標題列 ▤ 叫回）">✕</button>
+              </span>
+            </div>
+            <div id="transcript" class="pane-body transcript" aria-live="polite"></div>
+          </div>
+          <div class="pane" data-pane="answer">
+            <div class="pane-head">
+              <button class="pane-collapse pane-btn" title="收合">▾</button>
+              <span class="pane-title">回答</span>
+              <span class="pane-tools">
+                <span class="history">
+                  <button id="btn-prev" class="pane-btn" title="上一個回答" disabled>◀</button>
+                  <span id="history-pos" class="muted"></span>
+                  <button id="btn-next" class="pane-btn" title="下一個回答" disabled>▶</button>
+                </span>
+                <button id="btn-copy" class="pane-btn" title="複製目前的回答">複製</button>
+                <button id="btn-font-down" class="pane-btn" title="縮小回答與程式碼字體">A−</button>
+                <button id="btn-font-up" class="pane-btn" title="放大回答與程式碼字體">A+</button>
+                <button class="pane-close pane-btn" title="關閉（從標題列 ▤ 叫回）">✕</button>
+              </span>
+            </div>
+            <div id="answer" class="pane-body answer markdown"></div>
+          </div>
+          <div class="pane" data-pane="code">
+            <div class="pane-head">
+              <button class="pane-collapse pane-btn" title="收合">▾</button>
+              <span class="pane-title">程式碼 <span class="pane-count"></span></span>
+              <span class="pane-tools">
+                <button class="pane-close pane-btn" title="關閉：程式碼改為顯示在回答裡（從標題列 ▤ 叫回）">✕</button>
+              </span>
+            </div>
+            <div id="code" class="pane-body code markdown"></div>
+          </div>
+        </div>
         <form id="ask">
           <input id="prompt" placeholder="輸入問題，Enter 送出" autocomplete="off" />
-          <label class="check" title="提問時附上目前螢幕截圖"><input type="checkbox" id="attach-screen" />截圖</label>
+          <label class="chip" title="勾選後，你打的問題會連同目前螢幕畫面一起送給 AI（例如畫面上有題目時問「這題怎麼解？」）。建議回答、分析螢幕本來就會附上畫面。"><input type="checkbox" id="attach-screen" />📷 附上畫面</label>
           <button type="button" id="btn-stop" hidden>停止</button>
         </form>
       </section>
