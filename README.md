@@ -5,6 +5,7 @@
 Windows 10/11 桌面程式 · Tauri 2（Rust）+ TypeScript · Claude Opus 5.5 · Deepgram / 本機 Whisper（Vulkan GPU）
 
 [![CI](https://github.com/EMUARU/ai-overlay-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/EMUARU/ai-overlay-assistant/actions/workflows/ci.yml)
+[![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE)
 
 > 🎬 **Demo**：錄製中（放在 `docs/media/demo.gif`）。內容：分享螢幕時對方畫面看不到浮動視窗 → 面試官問完問題、停頓後自動出現答案。
 
@@ -108,3 +109,17 @@ npm run tauri build    # 產生安裝檔
 ```
 
 開發說明見 [CLAUDE.md](CLAUDE.md)。
+
+## 授權
+
+本專案採用 **[PolyForm Noncommercial License 1.0.0](LICENSE)**。
+
+- ✅ **可以**：**非商業目的**的個人使用（研究、自學、私人娛樂、嗜好等，且沒有預期的商業用途）；慈善組織、教育機構、公立研究機構、公共安全或衛生組織、環保組織、政府機關使用（不論資金來源）。
+- ✅ 可以修改、分享，但要附上授權條款（或其網址）與 `Required Notice` 那一行。
+- ❌ **不可以**：任何商業用途，例如拿來賣、做成付費服務、接案或在公司裡用於工作、或整合進商業產品。
+- 💼 **想商用**：請到 GitHub 開 Issue 聯絡作者洽談商用授權。
+
+> 注意：這是 **source-available（原始碼公開）**，**不是** OSI 認可的開源授權。原始碼可以看、可以學，但使用條件以 [LICENSE](LICENSE) 為準。
+> 第三方元件（例如 Vulkan loader、whisper.cpp、npm / Cargo 套件）各自依其原本的授權條款。
+
+參與貢獻見 [CONTRIBUTING.md](CONTRIBUTING.md)、安全性問題見 [SECURITY.md](SECURITY.md)、行為準則見 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。

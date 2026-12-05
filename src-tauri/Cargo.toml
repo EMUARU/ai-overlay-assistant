@@ -5,6 +5,7 @@ resolver = "2"
 [package]
 name = "ai-overlay-assistant"
 version = "0.2.0"
+license = "PolyForm-Noncommercial-1.0.0"
 edition = "2021"
 
 [lib]
