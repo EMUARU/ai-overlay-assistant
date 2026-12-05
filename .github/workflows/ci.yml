@@ -51,6 +51,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          # Bump when native build flags change (cached C++ objects are reused otherwise).
+          prefix-key: v1-ggml-portable
 
       - name: Rust format
         working-directory: src-tauri
@@ -74,6 +76,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          # Bump when native build flags change (cached C++ objects are reused otherwise).
+          prefix-key: v1-ggml-portable
 
       - name: Cache Whisper test assets
         uses: actions/cache@v4
@@ -126,6 +130,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          # Bump when native build flags change (cached C++ objects are reused otherwise).
+          prefix-key: v1-ggml-portable
 
       - name: Install frontend
         run: npm ci

@@ -1,0 +1,6 @@
+[env]
+# whisper.cpp (ggml) defaults to GGML_NATIVE=ON, which compiles for the exact
+# CPU of the build machine (e.g. AVX-512 on a CI runner) and crashes with an
+# illegal instruction on other PCs. Build a portable binary instead: AVX, AVX2,
+# FMA and F16C stay enabled, AVX-512 does not.
+GGML_NATIVE = "OFF"
