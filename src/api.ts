@@ -1,0 +1,51 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import type {
+  ModelStatus,
+  Screenshot,
+  SecretStatus,
+  Settings,
+  UiState,
+  WhisperModel,
+} from "./types";
+
+/** Everything the UI needs from the Rust side. Tests pass a fake. */
+export interface Backend {
+  getSettings(): Promise<Settings>;
+  saveSettings(settings: Settings): Promise<void>;
+  secretStatus(): Promise<SecretStatus>;
+  setSecret(name: "anthropic" | "deepgram", value: string): Promise<SecretStatus>;
+  getAnthropicKey(): Promise<string | null>;
+  captureScreen(): Promise<Screenshot>;
+  startListening(): Promise<void>;
+  stopListening(): Promise<void>;
+  uiState(): Promise<UiState>;
+  setClickThrough(enabled: boolean): Promise<void>;
+  whisperModels(): Promise<ModelStatus[]>;
+  downloadModel(model: WhisperModel): Promise<void>;
+  cancelDownload(): Promise<void>;
+  hideOverlay(): Promise<void>;
+  quitApp(): Promise<void>;
+  frontendReady(): Promise<void>;
+  on<T>(event: string, handler: (payload: T) => void): Promise<() => void>;
+}
+
+export const tauriBackend: Backend = {
+  getSettings: () => invoke("get_settings"),
+  saveSettings: (settings) => invoke("save_settings", { settings }),
+  secretStatus: () => invoke("secret_status"),
+  setSecret: (name, value) => invoke("set_secret", { name, value }),
+  getAnthropicKey: () => invoke("get_anthropic_key"),
+  captureScreen: () => invoke("capture_screen"),
+  startListening: () => invoke("start_listening"),
+  stopListening: () => invoke("stop_listening"),
+  uiState: () => invoke("ui_state"),
+  setClickThrough: (enabled) => invoke("set_click_through", { enabled }),
+  whisperModels: () => invoke("whisper_models"),
+  downloadModel: (model) => invoke("download_model", { model }),
+  cancelDownload: () => invoke("cancel_download"),
+  hideOverlay: () => invoke("hide_overlay"),
+  quitApp: () => invoke("quit_app"),
+  frontendReady: () => invoke("frontend_ready"),
+  on: (event, handler) => listen(event, (e) => handler(e.payload as never)),
+};

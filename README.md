@@ -1,3 +1,49 @@
 # AI Overlay Assistant
 
-個人 side project：會議 / 面試用的 AI 助理浮動視窗（Windows，Tauri 2）。
+個人 side project：會議 / 面試用的 AI 浮動視窗（Windows 10/11，Tauri 2 + Rust + TypeScript）。
+完整規格與驗收標準見 [docs/SPEC.md](docs/SPEC.md)。
+
+## 功能
+
+- **分享螢幕時對方看不到**的半透明浮動視窗（`WDA_EXCLUDEFROMCAPTURE`），永遠置頂、不佔工作列
+- **即時逐字稿**：擷取電腦播放的聲音（對方）與可選的麥克風（我）
+  - Deepgram 雲端串流（延遲最低）或本機 Whisper（免費、離線），設定中切換
+- **自動回答**：對方問完問題、停頓約 1 秒，自動看當下畫面 + 逐字稿回答；第一行就是可以直接說的答案
+- 手動模式：建議回答、分析螢幕、會議摘要、追問建議、自由提問
+- Claude Opus 5.5 串流回答（可換 Sonnet / Haiku），可填入履歷、職缺等背景資料
+- 滑鼠穿透、快捷鍵移動視窗、透明度與字體大小、複製回答、匯出整場記錄
+- API 金鑰存在 Windows 認證管理員
+
+## 快捷鍵（可在設定修改）
+
+| 動作 | 預設 |
+|---|---|
+| 顯示 / 隱藏 | `Ctrl+\` |
+| 建議回答（逐字稿 + 截圖） | `Ctrl+Shift+Enter` |
+| 開始 / 停止聆聽 | `Ctrl+Shift+L` |
+| 滑鼠穿透 | `Ctrl+Shift+X` |
+| 清除本次對話 | `Ctrl+Shift+R` |
+| 移動視窗 | `Ctrl+Alt+方向鍵` |
+
+## 安裝（不需要開發環境）
+
+1. 到 GitHub 的 **Actions** 分頁，打開最新一次成功的 `CI` 執行，下載 `installer` artifact。
+2. 解壓縮後執行 `AI Overlay Assistant_x.y.z_x64-setup.exe`。
+3. 從系統匣圖示或 `Ctrl+\` 打開視窗，按 ⚙ 輸入金鑰：
+   - Anthropic：<https://console.anthropic.com/> → API Keys
+   - Deepgram（使用雲端語音辨識時）：<https://console.deepgram.com/>
+   - 也可以改用環境變數 `ANTHROPIC_API_KEY`、`DEEPGRAM_API_KEY`。
+4. 若要用本機 Whisper：設定 → 語音辨識 → 引擎選「本機 Whisper」→ 下載模型。
+
+## 自行建置
+
+需要 [Rust](https://rustup.rs/)、Node.js LTS、Visual Studio Build Tools（C++ 桌面開發）、
+CMake 與 LLVM（本機 Whisper 用；不需要時加 `-- --no-default-features`）。
+
+```powershell
+npm install
+npm run tauri dev      # 開發
+npm run tauri build    # 產生安裝檔
+```
+
+開發說明見 [CLAUDE.md](CLAUDE.md)。

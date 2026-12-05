@@ -1,0 +1,46 @@
+[workspace]
+members = [".", "crates/overlay-core"]
+resolver = "2"
+
+[package]
+name = "ai-overlay-assistant"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "ai_overlay_assistant_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+default = ["whisper"]
+# Local Whisper STT. Building it needs CMake + MSVC; disable with
+# `--no-default-features` for a faster build without it.
+whisper = ["overlay-core/whisper"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+overlay-core = { path = "crates/overlay-core" }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-global-shortcut = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+
+[target.'cfg(windows)'.dependencies]
+cpal = "0.18"
+xcap = "0.9"
+keyring = { version = "3", features = ["windows-native"] }
+windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[profile.release]
+lto = "thin"
+
+# whisper.cpp is built by CMake in Debug at opt-level 0, which makes local
+# transcription (and the Whisper end-to-end test) extremely slow in dev/test builds.
+[profile.dev.package.whisper-rs-sys]
+opt-level = 3
+
+[profile.dev.package.whisper-rs]
+opt-level = 3

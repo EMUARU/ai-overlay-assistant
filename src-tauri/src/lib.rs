@@ -1,0 +1,568 @@
+mod audio;
+mod hotkeys;
+mod listening;
+mod screen;
+mod secrets;
+mod smoke;
+
+use overlay_core::models;
+use overlay_core::settings::{self, HotkeyAction, Settings, WhisperModel};
+use overlay_core::vision::EncodedImage;
+use secrets::{SecretName, SecretSource};
+use serde::Serialize;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewWindow};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+const WINDOW: &str = "overlay";
+const MOVE_STEP: i32 = 60;
+
+pub struct AppState {
+    settings: Mutex<Settings>,
+    settings_path: PathBuf,
+    models_dir: PathBuf,
+    /// Shortcut id -> action, for the global shortcut handler.
+    shortcuts: Mutex<HashMap<u32, HotkeyAction>>,
+    session: Mutex<Option<listening::Session>>,
+    whisper_cache: listening::WhisperCache,
+    click_through: AtomicBool,
+    download_cancel: Arc<AtomicBool>,
+    downloading: AtomicBool,
+    pub(crate) frontend_ready: AtomicBool,
+    /// Set when the settings file was corrupt and moved aside at startup.
+    settings_backup: Mutex<Option<PathBuf>>,
+}
+
+fn overlay(app: &AppHandle) -> Result<WebviewWindow, String> {
+    app.get_webview_window(WINDOW)
+        .ok_or_else(|| "找不到浮動視窗".to_string())
+}
+
+// ---- window behaviour --------------------------------------------------------
+
+/// Mark the overlay as a tool window so it is not listed in Alt+Tab or
+/// Win+Tab (skipTaskbar alone only removes the taskbar button).
+///
+/// Setting the style once is not enough: the windowing library rewrites the
+/// extended style from its own flags whenever the window is shown or its
+/// click-through state changes. A window subclass therefore enforces the
+/// style on every `WM_STYLECHANGING`, whoever makes the change.
+#[cfg(windows)]
+fn hide_from_task_switcher(win: &WebviewWindow) {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, STYLESTRUCT, WM_STYLECHANGING, WS_EX_APPWINDOW,
+        WS_EX_TOOLWINDOW,
+    };
+
+    unsafe extern "system" fn keep_tool_window(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _id: usize,
+        _data: usize,
+    ) -> LRESULT {
+        if msg == WM_STYLECHANGING && wparam as i32 == GWL_EXSTYLE && lparam != 0 {
+            // SAFETY: for WM_STYLECHANGING, lparam points to a STYLESTRUCT
+            // that the system lets us modify before the change applies.
+            let ss = unsafe { &mut *(lparam as *mut STYLESTRUCT) };
+            ss.styleNew = (ss.styleNew | WS_EX_TOOLWINDOW) & !WS_EX_APPWINDOW;
+        }
+        // SAFETY: forwarding the message unchanged to the next handler.
+        unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+    }
+
+    if let Ok(hwnd) = win.hwnd() {
+        let hwnd = hwnd.0 as HWND;
+        // SAFETY: hwnd is our own live window and this runs on the thread
+        // that created it (Tauri's setup hook runs on the main thread).
+        unsafe {
+            SetWindowSubclass(hwnd, Some(keep_tool_window), 1, 0);
+            let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let style = (style | WS_EX_TOOLWINDOW as isize) & !(WS_EX_APPWINDOW as isize);
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn hide_from_task_switcher(_win: &WebviewWindow) {}
+
+#[cfg(windows)]
+pub(crate) fn is_tool_window(win: &WebviewWindow) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, GWL_EXSTYLE, WS_EX_TOOLWINDOW};
+    win.hwnd()
+        // SAFETY: hwnd is our own live window.
+        .map(|h| unsafe { GetWindowLongPtrW(h.0 as _, GWL_EXSTYLE) } & WS_EX_TOOLWINDOW as isize != 0)
+        .unwrap_or(false)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn is_tool_window(_win: &WebviewWindow) -> bool {
+    false
+}
+
+fn show_overlay(app: &AppHandle, focus: bool) {
+    if let Ok(win) = overlay(app) {
+        let _ = win.show();
+        // Re-assert capture exclusion every time the window is shown.
+        let _ = win.set_content_protected(true);
+        if focus {
+            let _ = win.set_focus();
+        }
+    }
+}
+
+fn toggle_overlay(app: &AppHandle) {
+    if let Ok(win) = overlay(app) {
+        if win.is_visible().unwrap_or(false) {
+            let _ = win.hide();
+        } else {
+            show_overlay(app, true);
+        }
+    }
+}
+
+fn move_overlay(app: &AppHandle, dx: i32, dy: i32) {
+    if let Ok(win) = overlay(app) {
+        if let Ok(pos) = win.outer_position() {
+            let _ = win.set_position(PhysicalPosition::new(pos.x + dx, pos.y + dy));
+        }
+    }
+}
+
+fn apply_click_through(app: &AppHandle, enabled: bool) -> Result<(), String> {
+    let win = overlay(app)?;
+    win.set_ignore_cursor_events(enabled).map_err(|e| e.to_string())?;
+    app.state::<AppState>()
+        .click_through
+        .store(enabled, Ordering::SeqCst);
+    let _ = app.emit("click-through", enabled);
+    Ok(())
+}
+
+// ---- listening -----------------------------------------------------------------
+
+fn start_listening_inner(app: &AppHandle) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let mut session = state.session.lock().map_err(|_| "狀態鎖定失敗")?;
+    if session.is_some() {
+        return Ok(());
+    }
+    let settings = state.settings.lock().map_err(|_| "狀態鎖定失敗")?.clone();
+    *session = Some(listening::start(
+        app,
+        &settings,
+        &state.models_dir,
+        &state.whisper_cache,
+    )?);
+    let _ = app.emit("listening", true);
+    Ok(())
+}
+
+fn stop_listening_inner(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let old = state.session.lock().ok().and_then(|mut s| s.take());
+    if old.is_some() {
+        // Dropping joins the capture threads; engines finish asynchronously.
+        drop(old);
+        let _ = app.emit("listening", false);
+    }
+}
+
+fn toggle_listening(app: &AppHandle) {
+    let active = app
+        .state::<AppState>()
+        .session
+        .lock()
+        .map(|s| s.is_some())
+        .unwrap_or(false);
+    if active {
+        stop_listening_inner(app);
+    } else if let Err(e) = start_listening_inner(app) {
+        show_overlay(app, false);
+        let _ = app.emit("app-error", e);
+    }
+}
+
+// ---- hotkeys -------------------------------------------------------------------
+
+fn on_hotkey(app: &AppHandle, action: HotkeyAction) {
+    match action {
+        HotkeyAction::ToggleOverlay => toggle_overlay(app),
+        HotkeyAction::Assist => {
+            show_overlay(app, false);
+            let _ = app.emit("hotkey", action);
+        }
+        HotkeyAction::ClearSession => {
+            let _ = app.emit("hotkey", action);
+        }
+        HotkeyAction::ToggleListening => toggle_listening(app),
+        HotkeyAction::ToggleClickThrough => {
+            let now = app.state::<AppState>().click_through.load(Ordering::SeqCst);
+            let _ = apply_click_through(app, !now);
+        }
+        HotkeyAction::MoveUp => move_overlay(app, 0, -MOVE_STEP),
+        HotkeyAction::MoveDown => move_overlay(app, 0, MOVE_STEP),
+        HotkeyAction::MoveLeft => move_overlay(app, -MOVE_STEP, 0),
+        HotkeyAction::MoveRight => move_overlay(app, MOVE_STEP, 0),
+    }
+}
+
+/// Replace all registered hotkeys. On failure the previous set is restored.
+fn register_hotkeys(
+    app: &AppHandle,
+    new: &settings::Hotkeys,
+    old: Option<&settings::Hotkeys>,
+) -> Result<(), String> {
+    let parsed = hotkeys::parse_all(new).map_err(|e| e.join("；"))?;
+    let gs = app.global_shortcut();
+    let state = app.state::<AppState>();
+    let _ = gs.unregister_all();
+    let mut map = HashMap::new();
+    for (action, shortcut) in &parsed {
+        if let Err(e) = gs.register(*shortcut) {
+            let _ = gs.unregister_all();
+            let msg = format!("快捷鍵 {action:?} 註冊失敗（可能被其他程式占用）：{e}");
+            if let Some(old) = old {
+                let _ = register_hotkeys(app, old, None);
+            }
+            return Err(msg);
+        }
+        map.insert(shortcut.id(), *action);
+    }
+    *state.shortcuts.lock().map_err(|_| "狀態鎖定失敗")? = map;
+    Ok(())
+}
+
+// ---- commands ------------------------------------------------------------------
+
+#[tauri::command]
+fn get_settings(state: State<AppState>) -> Result<Settings, String> {
+    Ok(state.settings.lock().map_err(|_| "狀態鎖定失敗")?.clone())
+}
+
+#[tauri::command]
+fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> Result<(), String> {
+    settings.validate().map_err(|e| e.join("；"))?;
+    hotkeys::parse_all(&settings.hotkeys).map_err(|e| e.join("；"))?;
+    let old = state.settings.lock().map_err(|_| "狀態鎖定失敗")?.clone();
+    if old.hotkeys != settings.hotkeys {
+        register_hotkeys(&app, &settings.hotkeys, Some(&old.hotkeys))?;
+    }
+    if let Err(e) = settings::save(&state.settings_path, &settings) {
+        if old.hotkeys != settings.hotkeys {
+            let _ = register_hotkeys(&app, &old.hotkeys, None);
+        }
+        return Err(e.to_string());
+    }
+    *state.settings.lock().map_err(|_| "狀態鎖定失敗")? = settings.clone();
+    let _ = app.emit("settings-changed", settings);
+    Ok(())
+}
+
+#[derive(Serialize)]
+struct SecretStatus {
+    anthropic: SecretSource,
+    deepgram: SecretSource,
+}
+
+#[tauri::command]
+fn secret_status() -> SecretStatus {
+    SecretStatus {
+        anthropic: secrets::source(SecretName::Anthropic),
+        deepgram: secrets::source(SecretName::Deepgram),
+    }
+}
+
+#[tauri::command]
+fn set_secret(name: SecretName, value: String) -> Result<SecretStatus, String> {
+    secrets::set(name, &value)?;
+    Ok(secret_status())
+}
+
+/// The frontend calls Claude directly with the official SDK, so it needs the key.
+#[tauri::command]
+fn get_anthropic_key() -> Option<String> {
+    secrets::get(SecretName::Anthropic)
+}
+
+#[tauri::command]
+async fn capture_screen(app: AppHandle) -> Result<EncodedImage, String> {
+    let win = overlay(&app)?;
+    let pos = win.outer_position().map_err(|e| e.to_string())?;
+    let size = win.outer_size().map_err(|e| e.to_string())?;
+    let (cx, cy) = (pos.x + size.width as i32 / 2, pos.y + size.height as i32 / 2);
+    tauri::async_runtime::spawn_blocking(move || screen::capture_at(cx, cy))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn start_listening(app: AppHandle) -> Result<(), String> {
+    start_listening_inner(&app)
+}
+
+#[tauri::command]
+fn stop_listening(app: AppHandle) {
+    stop_listening_inner(&app)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UiState {
+    listening: bool,
+    click_through: bool,
+    settings_backup: Option<String>,
+}
+
+#[tauri::command]
+fn ui_state(state: State<AppState>) -> UiState {
+    UiState {
+        listening: state.session.lock().map(|s| s.is_some()).unwrap_or(false),
+        click_through: state.click_through.load(Ordering::SeqCst),
+        settings_backup: state
+            .settings_backup
+            .lock()
+            .ok()
+            .and_then(|b| b.as_ref().map(|p| p.display().to_string())),
+    }
+}
+
+#[tauri::command]
+fn set_click_through(app: AppHandle, enabled: bool) -> Result<(), String> {
+    apply_click_through(&app, enabled)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ModelStatus {
+    #[serde(flatten)]
+    info: models::ModelInfo,
+    installed: bool,
+}
+
+#[tauri::command]
+fn whisper_models(state: State<AppState>) -> Vec<ModelStatus> {
+    models::MODELS
+        .iter()
+        .map(|m| ModelStatus {
+            info: *m,
+            installed: models::is_installed(&state.models_dir, m.id),
+        })
+        .collect()
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DownloadProgress {
+    model: WhisperModel,
+    done: u64,
+    total: Option<u64>,
+}
+
+#[tauri::command]
+async fn download_model(app: AppHandle, model: WhisperModel) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    if state.downloading.swap(true, Ordering::SeqCst) {
+        return Err("已有模型正在下載".into());
+    }
+    state.download_cancel.store(false, Ordering::SeqCst);
+    let info = models::info(model);
+    let dest = models::path_in(&state.models_dir, model);
+    let cancel = state.download_cancel.clone();
+    let mut last_emit = 0u64;
+    let proxy = state
+        .settings
+        .lock()
+        .ok()
+        .and_then(|s| overlay_core::net::parse_proxy(&s.proxy).ok().flatten());
+    let result = models::download(
+        &models::url(model),
+        &dest,
+        info.sha256,
+        proxy.as_ref(),
+        &cancel,
+        |done, total| {
+            // Throttle to about every 1 MB.
+            if done == 0 || done - last_emit >= 1 << 20 || Some(done) == total {
+                last_emit = done;
+                let _ = app.emit("model-download", DownloadProgress { model, done, total });
+            }
+        },
+    )
+    .await;
+    state.downloading.store(false, Ordering::SeqCst);
+    result.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn cancel_download(state: State<AppState>) {
+    state.download_cancel.store(true, Ordering::SeqCst);
+}
+
+#[tauri::command]
+fn hide_overlay(app: AppHandle) {
+    if let Ok(w) = overlay(&app) {
+        let _ = w.hide();
+    }
+}
+
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    stop_listening_inner(&app);
+    app.exit(0);
+}
+
+#[tauri::command]
+fn frontend_ready(state: State<AppState>) {
+    state.frontend_ready.store(true, Ordering::SeqCst);
+}
+
+// ---- setup ---------------------------------------------------------------------
+
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let toggle = MenuItem::with_id(app, "toggle", "顯示 / 隱藏", true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "settings", "設定", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "結束", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&toggle, &settings, &quit])?;
+    let mut tray = TrayIconBuilder::with_id("main")
+        .tooltip("AI Overlay Assistant")
+        .menu(&menu)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "toggle" => toggle_overlay(app),
+            "settings" => {
+                show_overlay(app, true);
+                let _ = app.emit("open-settings", ());
+            }
+            "quit" => {
+                stop_listening_inner(app);
+                app.exit(0);
+            }
+            _ => {}
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    if event.state() != ShortcutState::Pressed {
+                        return;
+                    }
+                    let action = app
+                        .state::<AppState>()
+                        .shortcuts
+                        .lock()
+                        .ok()
+                        .and_then(|m| m.get(&shortcut.id()).copied());
+                    if let Some(action) = action {
+                        on_hotkey(app, action);
+                    }
+                })
+                .build(),
+        )
+        .setup(|app| {
+            let config_dir = app.path().app_config_dir()?;
+            let data_dir = app.path().app_data_dir()?;
+            let settings_path = config_dir.join("settings.json");
+            let loaded = settings::load(&settings_path);
+            let hotkeys = loaded.settings.hotkeys.clone();
+            app.manage(AppState {
+                settings: Mutex::new(loaded.settings),
+                settings_path,
+                models_dir: data_dir.join("models"),
+                shortcuts: Mutex::new(HashMap::new()),
+                session: Mutex::new(None),
+                whisper_cache: Default::default(),
+                click_through: AtomicBool::new(false),
+                download_cancel: Arc::new(AtomicBool::new(false)),
+                downloading: AtomicBool::new(false),
+                frontend_ready: AtomicBool::new(false),
+                settings_backup: Mutex::new(loaded.backup),
+            });
+
+            // The window is created here rather than from tauri.conf.json so the
+            // user's proxy setting can be applied to the webview (Claude requests).
+            let proxy = overlay_core::net::parse_proxy(
+                &app.state::<AppState>()
+                    .settings
+                    .lock()
+                    .map(|s| s.proxy.clone())
+                    .unwrap_or_default(),
+            )
+            .ok()
+            .flatten();
+            let window_config = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|w| w.label == WINDOW)
+                .cloned()
+                .ok_or_else(|| std::io::Error::other("overlay window config missing"))?;
+            let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?;
+            if let Some(p) = &proxy {
+                if let Ok(url) = tauri::Url::parse(&format!("http://{}:{}", p.host, p.port)) {
+                    builder = builder.proxy_url(url);
+                }
+            }
+            builder.build()?;
+
+            let handle = app.handle().clone();
+            if let Err(e) = register_hotkeys(&handle, &hotkeys, None) {
+                // Fall back to defaults so the app stays controllable.
+                let fallback = settings::Hotkeys::default();
+                if register_hotkeys(&handle, &fallback, None).is_ok() {
+                    eprintln!("hotkeys from settings failed ({e}); using defaults");
+                }
+            }
+
+            // Also set in tauri.conf.json; on Windows this is
+            // SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE).
+            let win = overlay(&handle).map_err(std::io::Error::other)?;
+            win.set_content_protected(true)?;
+            hide_from_task_switcher(&win);
+
+            build_tray(app)?;
+
+            if let Ok(report_path) = std::env::var("OVERLAY_SMOKE_TEST") {
+                smoke::spawn(handle, PathBuf::from(report_path));
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_settings,
+            save_settings,
+            secret_status,
+            set_secret,
+            get_anthropic_key,
+            capture_screen,
+            start_listening,
+            stop_listening,
+            ui_state,
+            set_click_through,
+            whisper_models,
+            download_model,
+            cancel_download,
+            hide_overlay,
+            quit_app,
+            frontend_ready
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

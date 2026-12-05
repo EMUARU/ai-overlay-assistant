@@ -1,0 +1,154 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { buildSystemPrompt, buildUserContent, historyText, type TurnInput } from "./prompt";
+import type { Settings } from "./types";
+
+/** Keep this many past question/answer pairs for follow-ups. */
+export const MAX_HISTORY_TURNS = 8;
+
+/** Models that support the server-side refusal fallback. */
+const FALLBACK_MODELS = new Set(["claude-opus-5-5", "claude-sonnet-5-5"]);
+const FALLBACK_BETA = "server-side-fallback-2026-07-01";
+
+export interface AnswerSink {
+  onText(delta: string): void;
+}
+
+export interface AnswerResult {
+  text: string;
+  /** Present when the answer is incomplete or replaced. */
+  notice?: string;
+}
+
+export class AssistantError extends Error {}
+
+export interface AssistantOptions {
+  getApiKey: () => Promise<string | null>;
+  /** Injected in tests. */
+  fetch?: typeof fetch;
+}
+
+/** Map SDK errors to messages a user can act on. */
+export function describeError(err: unknown): string {
+  if (err instanceof AssistantError) return err.message;
+  if (err instanceof Anthropic.AuthenticationError) return "Anthropic 金鑰無效，請到設定重新輸入。";
+  if (err instanceof Anthropic.PermissionDeniedError) return "這把 Anthropic 金鑰沒有使用此模型的權限。";
+  if (err instanceof Anthropic.RateLimitError) return "請求太頻繁或額度不足，請稍後再試，或到 Anthropic Console 檢查額度。";
+  if (err instanceof Anthropic.BadRequestError) return `請求被拒絕：${err.message}`;
+  if (err instanceof Anthropic.InternalServerError) return "Claude 服務暫時繁忙，請再試一次。";
+  if (err instanceof Anthropic.APIConnectionError) return "無法連線到 Claude，請檢查網路。";
+  if (err instanceof Anthropic.APIError) return `Claude API 錯誤（${err.status ?? "?"}）：${err.message}`;
+  return `發生錯誤：${err instanceof Error ? err.message : String(err)}`;
+}
+
+/**
+ * One conversation with Claude for the current meeting. Streams answers,
+ * keeps short history for follow-ups, and cancels the previous answer when a
+ * new one starts.
+ */
+export class Assistant {
+  private history: Anthropic.Beta.BetaMessageParam[] = [];
+  private controller: AbortController | null = null;
+  private client: Anthropic | null = null;
+  private clientKey: string | null = null;
+
+  constructor(private readonly opts: AssistantOptions) {}
+
+  get busy(): boolean {
+    return this.controller !== null;
+  }
+
+  get turns(): number {
+    return this.history.length / 2;
+  }
+
+  abort(): void {
+    this.controller?.abort();
+    this.controller = null;
+  }
+
+  clear(): void {
+    this.abort();
+    this.history = [];
+  }
+
+  private async getClient(): Promise<Anthropic> {
+    const key = await this.opts.getApiKey();
+    if (!key) throw new AssistantError("尚未設定 Anthropic 金鑰，請到設定輸入。");
+    if (!this.client || this.clientKey !== key) {
+      this.client = new Anthropic({
+        apiKey: key,
+        // The key belongs to the user and stays on their own machine; the
+        // webview is the app's own UI, not a public website.
+        dangerouslyAllowBrowser: true,
+        fetch: this.opts.fetch,
+        maxRetries: 2,
+      });
+      this.clientKey = key;
+    }
+    return this.client;
+  }
+
+  /**
+   * Ask Claude. Resolves with the final text, or `null` if this answer was
+   * cancelled (by `abort()` or by a newer `ask()`).
+   */
+  async ask(turn: TurnInput, settings: Settings, sink: AnswerSink): Promise<AnswerResult | null> {
+    this.abort();
+    const controller = new AbortController();
+    this.controller = controller;
+    let text = "";
+    try {
+      const client = await this.getClient();
+      const messages: Anthropic.Beta.BetaMessageParam[] = [
+        ...this.history,
+        { role: "user", content: buildUserContent(turn) },
+      ];
+      const fallback = FALLBACK_MODELS.has(settings.llmModel);
+      const stream = client.beta.messages.stream(
+        {
+          model: settings.llmModel,
+          max_tokens: 16000,
+          system: [
+            {
+              type: "text",
+              text: buildSystemPrompt(settings),
+              cache_control: { type: "ephemeral" },
+            },
+          ],
+          messages,
+          output_config: { effort: settings.llmEffort },
+          ...(fallback ? { betas: [FALLBACK_BETA], fallbacks: "default" as const } : {}),
+        },
+        { signal: controller.signal },
+      );
+      stream.on("text", (delta) => {
+        if (this.controller !== controller) return;
+        text += delta;
+        sink.onText(delta);
+      });
+      const message = await stream.finalMessage();
+      if (this.controller !== controller) return null;
+
+      let notice: string | undefined;
+      if (message.stop_reason === "refusal") {
+        notice = "Claude 拒絕回答這個請求。";
+      } else if (message.stop_reason === "max_tokens") {
+        notice = "回答太長，已被截斷。";
+      }
+      if (message.stop_reason !== "refusal" && text) {
+        this.history.push(
+          { role: "user", content: historyText(turn) },
+          { role: "assistant", content: text },
+        );
+        const max = MAX_HISTORY_TURNS * 2;
+        if (this.history.length > max) this.history = this.history.slice(-max);
+      }
+      return { text, notice };
+    } catch (err) {
+      if (controller.signal.aborted || err instanceof Anthropic.APIUserAbortError) return null;
+      throw new AssistantError(describeError(err));
+    } finally {
+      if (this.controller === controller) this.controller = null;
+    }
+  }
+}
