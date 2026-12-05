@@ -29,6 +29,14 @@ export interface Settings {
   outputDevice: string;
   /** Microphone device; empty = Windows default. */
   inputDevice: string;
+  /** Microphone gain (×, 0.5–8), applied before speech detection and STT. */
+  micGain: number;
+  /** Microphone speech-detection sensitivity, 1 (loud only) – 10 (whispers). */
+  micSensitivity: number;
+  /** System-audio gain (×, 0.5–4). */
+  systemGain: number;
+  /** System-audio speech-detection sensitivity, 1–10. */
+  systemSensitivity: number;
   llmModel: string;
   llmEffort: "low" | "medium" | "high";
   /** Console workspace ID for organization-scoped keys; empty = none. */
@@ -55,6 +63,8 @@ export interface AudioLevelPayload {
   speaker: Speaker;
   /** RMS level, 0..1. */
   level: number;
+  /** Speech-detection threshold in use (local Whisper; rises with background noise); 0 = none. */
+  threshold: number;
 }
 
 export interface DeviceList {

@@ -36,11 +36,22 @@
       <section id="main-view" class="view">
         <div id="meters" class="meters" hidden>
           <div class="meter" data-speaker="them" title="系統聲音（對方）的音量；有聲音時會跳動">
-            <span class="who them">對方</span><span class="bar"><span class="fill"></span></span><span class="state"></span>
+            <span class="who them">對方</span><span class="bar"><span class="fill"></span><span class="threshold" title="語音偵測門檻：音量超過這條線才算說話（本機 Whisper）"></span></span><button type="button" class="tune pane-btn" data-speaker="them" title="調整系統聲音（對方）的音量與靈敏度" aria-label="調整系統聲音（對方）的音量與靈敏度">🎚</button><span class="state"></span>
           </div>
           <div class="meter" data-speaker="me" title="麥克風（我）的音量">
-            <span class="who me">我</span><span class="bar"><span class="fill"></span></span><span class="state"></span>
+            <span class="who me">我</span><span class="bar"><span class="fill"></span><span class="threshold" title="語音偵測門檻：音量超過這條線才算說話（本機 Whisper）"></span></span><button type="button" class="tune pane-btn" data-speaker="me" title="調整麥克風（我）的音量與靈敏度" aria-label="調整麥克風（我）的音量與靈敏度">🎚</button><span class="state"></span>
           </div>
+        </div>
+        <div id="tune-popover" class="popover tune-popover" hidden role="dialog" aria-label="音量與靈敏度">
+          <div class="tune-title"></div>
+          <label>音量（增益）<output class="tune-gain-value"></output>
+            <input type="range" class="tune-gain" min="0.5" max="8" step="0.1" />
+          </label>
+          <label>語音偵測靈敏度 <output class="tune-sens-value"></output>
+            <input type="range" class="tune-sens" min="1" max="10" step="1" />
+          </label>
+          <div class="muted tune-hint">說話時音量條要越過白線；收不到音就調高音量，雜音被當成說話就調低靈敏度。立即生效。</div>
+          <div class="row"><button type="button" class="small tune-reset">恢復預設</button></div>
         </div>
         <div id="actions" class="actions">
           <select id="preset" title="回答情境：決定 AI 的回答方式"></select>
@@ -172,6 +183,18 @@
             <label class="check"><input type="checkbox" name="captureMic" />同時聆聽我的麥克風（逐字稿標示「我」）</label>
             <label>麥克風
               <select name="inputDevice" id="input-device"></select>
+            </label>
+            <label>麥克風音量（增益，0.5–8 倍）<output id="mic-gain-value"></output>
+              <input type="range" name="micGain" min="0.5" max="8" step="0.1" />
+            </label>
+            <label title="只影響本機 Whisper：決定多小聲還算在說話。">麥克風語音偵測靈敏度（1 只聽大聲 – 10 連小聲都聽）<output id="mic-sens-value"></output>
+              <input type="range" name="micSensitivity" min="1" max="10" step="1" />
+            </label>
+            <label>系統聲音音量（增益，0.5–4 倍）<output id="system-gain-value"></output>
+              <input type="range" name="systemGain" min="0.5" max="4" step="0.1" />
+            </label>
+            <label title="只影響本機 Whisper。">系統聲音語音偵測靈敏度（1–10）<output id="system-sens-value"></output>
+              <input type="range" name="systemSensitivity" min="1" max="10" step="1" />
             </label>
             <div class="row">
               <button type="button" id="btn-refresh-devices" class="small">重新整理裝置</button>

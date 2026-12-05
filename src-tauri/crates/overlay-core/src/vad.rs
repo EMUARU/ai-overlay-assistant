@@ -75,6 +75,14 @@ impl Segmenter {
         }
     }
 
+    /// Change the silence floor while running (sensitivity setting). The
+    /// adaptive noise floor keeps its current estimate.
+    pub fn set_min_rms(&mut self, min_rms: f32) {
+        if min_rms.is_finite() && min_rms > 0.0 {
+            self.cfg.min_rms = min_rms;
+        }
+    }
+
     fn ms_to_frames(&self, ms: u32) -> u32 {
         ms.div_ceil(self.cfg.frame_ms)
     }
@@ -109,9 +117,15 @@ impl Segmenter {
         None
     }
 
+    /// The RMS a frame must exceed to count as speech right now: the fixed
+    /// floor or the adaptive noise floor times the ratio, whichever is higher.
+    pub fn threshold(&self) -> f32 {
+        self.cfg.min_rms.max(self.noise_floor * self.cfg.noise_ratio)
+    }
+
     fn is_speech(&mut self, frame: &[f32]) -> bool {
         let rms = (frame.iter().map(|v| v * v).sum::<f32>() / frame.len() as f32).sqrt();
-        let speech = rms > self.cfg.min_rms.max(self.noise_floor * self.cfg.noise_ratio);
+        let speech = rms > self.threshold();
         // Minimum tracking: drop to any quieter frame at once, otherwise creep
         // up slowly. Pauses between words keep the floor near the background
         // while someone talks; steady noise (a fan) pulls it up within seconds.
@@ -211,6 +225,30 @@ mod tests {
                 amp * ((x >> 16) as f32 / 32_768.0 - 1.0)
             })
             .collect()
+    }
+
+    #[test]
+    fn sensitivity_decides_whether_quiet_speech_counts() {
+        // Quiet speech (RMS ~0.004 in tone bursts): below the default floor.
+        let quiet: Vec<f32> = speech(1_200).iter().map(|x| x * 0.02).collect();
+        let mut s = Segmenter::new(VadConfig::default());
+        let mut segs = s.push(&quiet);
+        segs.extend(s.push(&silence(1_000)));
+        assert!(segs.is_empty(), "default sensitivity ignores it");
+        let mut s = Segmenter::new(VadConfig::default());
+        s.set_min_rms(crate::tuning::sensitivity_to_min_rms(10));
+        let mut segs = s.push(&quiet);
+        segs.extend(s.push(&silence(1_000)));
+        assert_eq!(segs.len(), 1, "highest sensitivity hears it");
+    }
+
+    #[test]
+    fn threshold_rises_with_steady_background_noise() {
+        let mut s = Segmenter::new(VadConfig::default());
+        let quiet = s.threshold();
+        assert_eq!(quiet, VadConfig::default().min_rms);
+        s.push(&noise(5_000, 0.05)); // a fan: well above the fixed floor
+        assert!(s.threshold() > 2.0 * quiet, "{} vs {quiet}", s.threshold());
     }
 
     #[test]

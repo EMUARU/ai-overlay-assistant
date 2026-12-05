@@ -5,10 +5,33 @@ use crate::secrets::{self, SecretName};
 use overlay_core::deepgram::{self, Backoff, DeepgramConfig};
 use overlay_core::settings::{Settings, SttEngine};
 use overlay_core::stt::{Speaker, SttEvent};
+use overlay_core::tuning::Tuning;
 use serde::Serialize;
 use std::path::Path;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::mpsc;
+
+/// Live gain and sensitivity for both speakers, shared with running sessions
+/// so a settings change applies without restarting.
+#[derive(Debug, Default)]
+pub struct Tunings {
+    pub them: std::sync::Arc<Tuning>,
+    pub me: std::sync::Arc<Tuning>,
+}
+
+impl Tunings {
+    pub fn get(&self, speaker: Speaker) -> std::sync::Arc<Tuning> {
+        match speaker {
+            Speaker::Them => self.them.clone(),
+            Speaker::Me => self.me.clone(),
+        }
+    }
+
+    pub fn apply(&self, settings: &Settings) {
+        self.them.apply(settings, Speaker::Them);
+        self.me.apply(settings, Speaker::Me);
+    }
+}
 
 /// Audio chunks buffered between capture and STT (~10 s at 10 ms chunks).
 const CHANNEL_CAPACITY: usize = 1024;
@@ -29,6 +52,8 @@ pub struct TranscriptPayload {
 pub struct AudioLevelPayload {
     pub speaker: Speaker,
     pub level: f32,
+    /// Speech-detection threshold in use (local Whisper); 0 = none.
+    pub threshold: f32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -102,6 +127,7 @@ pub fn start(
     settings: &Settings,
     models_dir: &Path,
     whisper_cache: &WhisperCache,
+    tunings: &Tunings,
 ) -> Result<Session, String> {
     let mut speakers = vec![Speaker::Them];
     if settings.capture_mic {
@@ -175,13 +201,27 @@ pub fn start(
         } else {
             &settings.input_device
         };
+        let tuning = tunings.get(speaker);
+        let level_tuning = tuning.clone();
+        // A new session (maybe Deepgram) starts with no threshold until the
+        // Whisper segmenter publishes one.
+        tuning.threshold.set(0.0);
         let capture = audio::start(
             speaker,
             device,
             tx,
+            tuning.clone(),
             move |e| emit_event(&err_app, speaker, SttEvent::Error(e)),
             move |level| {
-                let _ = level_app.emit("audio-level", AudioLevelPayload { speaker, level });
+                let threshold = level_tuning.threshold.get();
+                let _ = level_app.emit(
+                    "audio-level",
+                    AudioLevelPayload {
+                        speaker,
+                        level,
+                        threshold,
+                    },
+                );
             },
         )
         .map_err(|e| {
@@ -215,28 +255,36 @@ pub fn start(
             Engine::Whisper(engine) => {
                 let engine = engine.clone();
                 let gate = gate.clone();
+                let tuning = tuning.clone();
                 std::thread::Builder::new()
                     .name(format!("whisper-{speaker:?}"))
                     .spawn(move || {
                         let backend = engine.backend().to_string();
                         // The other side's words drive auto-answer: they go first.
                         let high_priority = speaker == Speaker::Them;
-                        overlay_core::whisper::run_blocking(&engine, rx, &gate, high_priority, move |e| {
-                            match e {
-                                // Tell the UI where Whisper runs (GPU name or CPU).
-                                SttEvent::Connected => {
-                                    let _ = ev_app.emit(
-                                        "stt-status",
-                                        SttStatusPayload {
-                                            speaker,
-                                            state: "connected",
-                                            message: backend.clone(),
-                                        },
-                                    );
+                        overlay_core::whisper::run_blocking(
+                            &engine,
+                            rx,
+                            &gate,
+                            high_priority,
+                            &tuning,
+                            move |e| {
+                                match e {
+                                    // Tell the UI where Whisper runs (GPU name or CPU).
+                                    SttEvent::Connected => {
+                                        let _ = ev_app.emit(
+                                            "stt-status",
+                                            SttStatusPayload {
+                                                speaker,
+                                                state: "connected",
+                                                message: backend.clone(),
+                                            },
+                                        );
+                                    }
+                                    e => emit_event(&ev_app, speaker, e),
                                 }
-                                e => emit_event(&ev_app, speaker, e),
-                            }
-                        })
+                            },
+                        )
                     })
                     .map_err(|e| e.to_string())?;
             }
