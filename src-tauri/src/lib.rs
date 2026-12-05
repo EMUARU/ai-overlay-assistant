@@ -47,15 +47,44 @@ fn overlay(app: &AppHandle) -> Result<WebviewWindow, String> {
 
 /// Mark the overlay as a tool window so it is not listed in Alt+Tab or
 /// Win+Tab (skipTaskbar alone only removes the taskbar button).
+///
+/// Setting the style once is not enough: the windowing library rewrites the
+/// extended style from its own flags whenever the window is shown or its
+/// click-through state changes. A window subclass therefore enforces the
+/// style on every `WM_STYLECHANGING`, whoever makes the change.
 #[cfg(windows)]
 fn hide_from_task_switcher(win: &WebviewWindow) {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+        GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, STYLESTRUCT, WM_STYLECHANGING, WS_EX_APPWINDOW,
+        WS_EX_TOOLWINDOW,
     };
+
+    unsafe extern "system" fn keep_tool_window(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _id: usize,
+        _data: usize,
+    ) -> LRESULT {
+        if msg == WM_STYLECHANGING && wparam as i32 == GWL_EXSTYLE && lparam != 0 {
+            // SAFETY: for WM_STYLECHANGING, lparam points to a STYLESTRUCT
+            // that the system lets us modify before the change applies.
+            let ss = unsafe { &mut *(lparam as *mut STYLESTRUCT) };
+            ss.styleNew = (ss.styleNew | WS_EX_TOOLWINDOW) & !WS_EX_APPWINDOW;
+        }
+        // SAFETY: forwarding the message unchanged to the next handler.
+        unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+    }
+
     if let Ok(hwnd) = win.hwnd() {
-        let hwnd = hwnd.0 as _;
-        // SAFETY: hwnd is our own live window.
+        let hwnd = hwnd.0 as HWND;
+        // SAFETY: hwnd is our own live window and this runs on the thread
+        // that created it (Tauri's setup hook runs on the main thread).
         unsafe {
+            SetWindowSubclass(hwnd, Some(keep_tool_window), 1, 0);
             let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             let style = (style | WS_EX_TOOLWINDOW as isize) & !(WS_EX_APPWINDOW as isize);
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style);

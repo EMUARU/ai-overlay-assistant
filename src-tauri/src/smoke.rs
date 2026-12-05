@@ -123,6 +123,11 @@ pub fn spawn(app: AppHandle, report: PathBuf) {
         };
 
         let exclusion = verify_capture_exclusion(&app);
+        // Exercise the other style change the app makes (click-through), so the
+        // Alt+Tab check below also covers styles rewritten after startup.
+        let _ = crate::apply_click_through(&app, true);
+        let _ = crate::apply_click_through(&app, false);
+        std::thread::sleep(Duration::from_millis(200));
 
         let settings = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
         let registered = crate::hotkeys::parse_all(&settings.hotkeys)
