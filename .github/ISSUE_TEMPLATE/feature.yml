@@ -1,0 +1,31 @@
+name: 功能需求
+description: 新功能或改進
+labels: ["type: feature"]
+body:
+  - type: textarea
+    id: story
+    attributes:
+      label: 使用者故事
+      description: 身為 ___，我想要 ___，這樣 ___。
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 驗收標準
+      description: 做到什麼程度才算完成。每一條都要可以檢查。
+      value: |
+        - [ ]
+        - [ ]
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: 範圍外
+      description: 這次明確不做的事。
+  - type: dropdown
+    id: priority
+    attributes:
+      label: 優先順序
+      options: [高, 中, 低]

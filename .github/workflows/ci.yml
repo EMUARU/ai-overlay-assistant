@@ -26,6 +26,9 @@ jobs:
       - name: Install
         run: npm ci
 
+      - name: Versions agree
+        run: node scripts/release.ts check
+
       - name: Typecheck
         run: npm run typecheck
 

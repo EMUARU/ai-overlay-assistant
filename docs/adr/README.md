@@ -1,0 +1,17 @@
+# 架構決策紀錄（ADR）
+
+每份紀錄說明一個「選了就很難改」的決定：背景、選項、決定、後果。
+已採用的 ADR 不修改；要推翻就寫一份新的，並把舊的狀態改成「已被 000Y 取代」。
+
+| 編號 | 決定 | 狀態 |
+|---|---|---|
+| [0001](0001-tauri-over-electron.md) | 用 Tauri 2（Rust）而不是 Electron | 已採用 |
+| [0002](0002-capture-exclusion.md) | 用 Windows 官方的防截圖 API，不做規避監控軟體 | 已採用 |
+| [0003](0003-two-stt-engines.md) | 同時支援 Deepgram 串流與本機 Whisper | 已採用 |
+| [0004](0004-secrets-in-credential-manager.md) | API 金鑰存在 Windows 認證管理員 | 已採用 |
+| [0005](0005-claude-from-webview.md) | 從 webview 用官方 TS SDK 呼叫 Claude | 已採用 |
+| [0006](0006-portable-whisper-build.md) | whisper.cpp 以可攜的 AVX2 指令集建置 | 已採用 |
+| [0007](0007-whisper-live-params.md) | Whisper 以即時速度為優先的解碼參數 | 已採用 |
+| [0008](0008-release-and-updates.md) | 推標籤自動發佈 GitHub Release；自動更新等 repo 公開後 | 已採用 |
+
+新的 ADR 從 [0000-template.md](0000-template.md) 複製。
