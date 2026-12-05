@@ -19,7 +19,7 @@
 
 | 角色 | 文件 | 回答的問題 |
 |---|---|---|
-| 產品經理 | [PRD v0.3.0](product/PRD-v0.3.0.md) | 解決誰的什麼問題、做哪些不做哪些、優先序理由、怎麼算成功 |
+| 產品經理 | [PRD v0.3.0](product/PRD-v0.3.0.md)、[產品定位提案](product/POSITIONING.md) | 解決誰的什麼問題、做哪些不做哪些、優先序理由、怎麼算成功 |
 | UX 設計師 | [UX 設計](design/UX.md) | 畫面長怎樣、各狀態顯示什麼、怎麼操作、無障礙要求 |
 | 架構師 | [系統架構](architecture/ARCHITECTURE.md)、[威脅模型與隱私審查](architecture/THREAT-MODEL.md)、[ADR](adr/README.md) | 各部分怎麼接、資料流向哪裡、新功能放哪個模組、有什麼安全風險 |
 | QA 負責人 | [測試策略](qa/TEST-STRATEGY.md)、[測試計畫 v0.3.0](qa/TEST-PLAN-v0.3.0.md) | 哪些風險要測、怎麼測、使用者實機驗收清單與簽核 |
