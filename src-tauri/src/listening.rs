@@ -23,6 +23,14 @@ pub struct TranscriptPayload {
     pub duration: f64,
 }
 
+/// RMS level (0..1) of captured audio, every 100 ms per speaker.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioLevelPayload {
+    pub speaker: Speaker,
+    pub level: f32,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SttStatusPayload {
@@ -149,9 +157,21 @@ pub fn start(
     for speaker in speakers {
         let (tx, rx) = mpsc::channel::<Vec<f32>>(CHANNEL_CAPACITY);
         let err_app = app.clone();
-        let capture = audio::start(speaker, tx, move |e| {
-            emit_event(&err_app, speaker, SttEvent::Error(e))
-        })
+        let level_app = app.clone();
+        let device = if speaker == Speaker::Them {
+            &settings.output_device
+        } else {
+            &settings.input_device
+        };
+        let capture = audio::start(
+            speaker,
+            device,
+            tx,
+            move |e| emit_event(&err_app, speaker, SttEvent::Error(e)),
+            move |level| {
+                let _ = level_app.emit("audio-level", AudioLevelPayload { speaker, level });
+            },
+        )
         .map_err(|e| {
             format!(
                 "{}：{e}",
@@ -162,6 +182,9 @@ pub fn start(
                 }
             )
         })?;
+        if let Some(w) = &capture.warning {
+            emit_event(app, speaker, SttEvent::Error(w.clone()));
+        }
         let ev_app = app.clone();
         match &engine {
             Engine::Deepgram(cfg) => {

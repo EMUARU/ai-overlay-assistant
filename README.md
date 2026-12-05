@@ -5,12 +5,15 @@
 
 ## 功能
 
-- **分享螢幕時對方看不到**的半透明浮動視窗（`WDA_EXCLUDEFROMCAPTURE`），永遠置頂、不佔工作列
+- **分享螢幕時對方看不到**的半透明浮動視窗（`WDA_EXCLUDEFROMCAPTURE`），永遠置頂、不佔工作列；隱身模式可一鍵開關（要自己截圖示範時）
 - **即時逐字稿**：擷取電腦播放的聲音（對方）與可選的麥克風（我）
   - Deepgram 雲端串流（延遲最低）或本機 Whisper（免費、離線），設定中切換
+  - 可選擇播放裝置與麥克風，即時音量條確認有收到聲音
 - **自動回答**：對方問完問題、停頓約 1 秒，自動看當下畫面 + 逐字稿回答；第一行就是可以直接說的答案
 - 手動模式：建議回答、分析螢幕、會議摘要、追問建議、自由提問
 - Claude Opus 5.5 串流回答（可換 Sonnet / Haiku），可填入履歷、職缺等背景資料
+- 回答情境一鍵切換：面試、技術面試 / 寫程式、業務會議、一般會議、自訂指示
+- 回答紀錄 ◀ ▶ 往回翻、測試金鑰、按鍵錄製快捷鍵
 - 滑鼠穿透、快捷鍵移動視窗、透明度與字體大小、複製回答、匯出整場記錄
 - API 金鑰存在 Windows 認證管理員
 
@@ -24,13 +27,15 @@
 | 滑鼠穿透 | `Ctrl+Shift+X` |
 | 清除本次對話 | `Ctrl+Shift+R` |
 | 移動視窗 | `Ctrl+Alt+方向鍵` |
+| 隱身模式開 / 關 | `Ctrl+Shift+H` |
 
 ## 安裝（不需要開發環境）
 
 1. 到 GitHub 的 **Actions** 分頁，打開最新一次成功的 `CI` 執行，下載 `installer` artifact。
 2. 解壓縮後執行 `AI Overlay Assistant_x.y.z_x64-setup.exe`。
 3. 從系統匣圖示或 `Ctrl+\` 打開視窗，按 ⚙ 輸入金鑰：
-   - Anthropic：<https://console.anthropic.com/> → API Keys
+   - Anthropic：<https://platform.claude.com/keys/api-keys> → Create key（新金鑰是 `sk-ant-usr-` 開頭的個人金鑰，可直接使用）。
+     建議「Scope」選一個 workspace；若選「整個組織」，還要在設定填入 Workspace ID（Console → Settings → Workspaces 的 ID 欄，`wrkspc_` 開頭）。
    - Deepgram（使用雲端語音辨識時）：<https://console.deepgram.com/>
    - 也可以改用環境變數 `ANTHROPIC_API_KEY`、`DEEPGRAM_API_KEY`。
 4. 若要用本機 Whisper：設定 → 語音辨識 → 引擎選「本機 Whisper」→ 下載模型。

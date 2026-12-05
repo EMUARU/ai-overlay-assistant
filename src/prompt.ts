@@ -1,5 +1,48 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import type { Mode, Screenshot, Settings } from "./types";
+import type { Mode, PromptPreset, Screenshot, Settings } from "./types";
+
+export interface PresetInfo {
+  label: string;
+  description: string;
+  /** Added to the system prompt; empty for "custom". */
+  instructions: string;
+}
+
+/** Built-in answer styles. Keep the ids in sync with PROMPT_PRESETS in settings.rs. */
+export const PRESETS: Record<PromptPreset, PresetInfo> = {
+  interview: {
+    label: "面試",
+    description: "以應徵者身分回答面試問題：先給可以直接說的答案，再用 STAR 或具體例子支撐。",
+    instructions:
+      "情境：工作面試，使用者是應徵者。行為面試題用 STAR（情境、任務、行動、結果）組織，並盡量引用背景資料中的真實經歷與數字；" +
+      "技術問題先講結論再補關鍵原理；被問到不會的，建議誠實又正面的說法。",
+  },
+  coding: {
+    label: "技術面試 / 寫程式",
+    description: "程式題、演算法、系統設計：直接給解法、程式碼與時間空間複雜度。",
+    instructions:
+      "情境：技術面試或程式題。先用一句話說明解法思路，再給完整可執行的程式碼（使用題目或畫面上的語言，沒有指定時用 Python），" +
+      "最後列出時間與空間複雜度、邊界情況。系統設計題依序給：需求釐清、核心元件、資料流、擴展與取捨。",
+  },
+  sales: {
+    label: "業務 / 客戶會議",
+    description: "回應客戶疑慮、處理異議、推進下一步。",
+    instructions:
+      "情境：業務或客戶會議，使用者代表自己的公司。回答要回應客戶真正的顧慮、強調價值與證據（案例、數字），" +
+      "處理異議時先同理再回應，並建議一個具體的下一步（試用、會議、報價）。",
+  },
+  meeting: {
+    label: "一般會議",
+    description: "跟上討論、提出觀點、記下決定與待辦。",
+    instructions:
+      "情境：一般工作會議。幫使用者跟上討論重點，提出有建設性的看法或問題；遇到決定或待辦時明確指出負責人與時間。",
+  },
+  custom: {
+    label: "自訂",
+    description: "只使用你在「自訂指示」寫的內容。",
+    instructions: "",
+  },
+};
 
 export const MODE_LABEL: Record<Mode, string> = {
   assist: "建議回答",
@@ -19,7 +62,9 @@ const MODE_TASK: Record<Exclude<Mode, "ask">, string> = {
 };
 
 /** Stable system prompt: same bytes for a whole session, so it can be cached. */
-export function buildSystemPrompt(s: Pick<Settings, "answerLanguage" | "userContext">): string {
+export function buildSystemPrompt(
+  s: Pick<Settings, "answerLanguage" | "userContext" | "promptPreset" | "customPrompt">,
+): string {
   const parts = [
     "你是使用者在會議或面試中的即時 AI 助理。你的回答只有使用者本人看得到，對方看不到。",
     "",
@@ -31,6 +76,18 @@ export function buildSystemPrompt(s: Pick<Settings, "answerLanguage" | "userCont
     "- 如果附上螢幕截圖，那是使用者目前的畫面（例如題目、簡報、程式碼、文件）。",
     "- 不確定的事實要說明不確定，不要捏造數字、人名或經歷。",
   ];
+  const preset = PRESETS[s.promptPreset] ?? PRESETS.interview;
+  if (preset.instructions) parts.push("", preset.instructions);
+  const custom = s.customPrompt.trim();
+  if (custom) {
+    parts.push(
+      "",
+      "使用者的自訂指示（與上面的格式要求衝突時，以使用者的指示為準）：",
+      "<user_instructions>",
+      custom,
+      "</user_instructions>",
+    );
+  }
   const ctx = s.userContext.trim();
   if (ctx) {
     parts.push(

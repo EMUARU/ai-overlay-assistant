@@ -18,6 +18,8 @@ use tokio::sync::mpsc;
 pub struct CaptureHandle {
     stop: Option<std_mpsc::Sender<()>>,
     thread: Option<std::thread::JoinHandle<()>>,
+    /// Set when the chosen device was missing and the default was used.
+    pub warning: Option<String>,
 }
 
 impl Drop for CaptureHandle {
@@ -29,46 +31,142 @@ impl Drop for CaptureHandle {
     }
 }
 
-/// Start capturing for `speaker`. Returns once the stream is running (or failed
-/// to start). `on_error` receives errors reported later by the device.
+/// Audio devices the user can pick in settings.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceList {
+    /// Playback devices; their audio is captured with WASAPI loopback.
+    pub outputs: Vec<String>,
+    pub inputs: Vec<String>,
+    pub default_output: Option<String>,
+    pub default_input: Option<String>,
+}
+
+#[cfg(windows)]
+fn device_name(d: &cpal::Device) -> Option<String> {
+    use cpal::traits::DeviceTrait;
+    d.description().ok().map(|desc| desc.name().to_string())
+}
+
+#[cfg(windows)]
+pub fn list_devices() -> DeviceList {
+    use cpal::traits::HostTrait;
+    let host = cpal::default_host();
+    let names = |it: Option<Vec<cpal::Device>>| -> Vec<String> {
+        it.unwrap_or_default().iter().filter_map(device_name).collect()
+    };
+    DeviceList {
+        outputs: names(host.output_devices().ok().map(|d| d.collect())),
+        inputs: names(host.input_devices().ok().map(|d| d.collect())),
+        default_output: host.default_output_device().as_ref().and_then(device_name),
+        default_input: host.default_input_device().as_ref().and_then(device_name),
+    }
+}
+
+#[cfg(not(windows))]
+pub fn list_devices() -> DeviceList {
+    DeviceList::default()
+}
+
+/// Accumulates 16 kHz samples and reports their RMS level every 100 ms.
+struct LevelMeter {
+    sum_sq: f64,
+    count: usize,
+}
+
+impl LevelMeter {
+    const WINDOW: usize = 1_600;
+
+    fn push(&mut self, samples: &[f32], report: &impl Fn(f32)) {
+        for &x in samples {
+            self.sum_sq += f64::from(x) * f64::from(x);
+            self.count += 1;
+            if self.count == Self::WINDOW {
+                report((self.sum_sq / Self::WINDOW as f64).sqrt() as f32);
+                self.sum_sq = 0.0;
+                self.count = 0;
+            }
+        }
+    }
+}
+
+/// Start capturing for `speaker` from the named device (empty = Windows default).
+/// Returns once the stream is running (or failed to start). `on_error`
+/// receives problems reported later by the device; `on_level` gets the RMS
+/// level (0..1) of the captured audio every 100 ms.
 #[cfg(windows)]
 pub fn start(
     speaker: Speaker,
+    device_name_wanted: &str,
     tx: mpsc::Sender<Vec<f32>>,
     on_error: impl Fn(String) + Send + 'static,
+    on_level: impl Fn(f32) + Send + 'static,
 ) -> Result<CaptureHandle, String> {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-    use cpal::SampleFormat;
+    use cpal::{ErrorKind, SampleFormat};
     use overlay_core::dsp::MonoResampler;
 
-    let (ready_tx, ready_rx) = std_mpsc::channel::<Result<(), String>>();
+    let (ready_tx, ready_rx) = std_mpsc::channel::<Result<Option<String>, String>>();
     let (stop_tx, stop_rx) = std_mpsc::channel::<()>();
+    let wanted = device_name_wanted.trim().to_string();
 
     let thread = std::thread::Builder::new()
         .name(format!("capture-{speaker:?}"))
         .spawn(move || {
-            let build = || -> Result<cpal::Stream, String> {
+            // Returns the stream and, if the chosen device was missing, a warning.
+            let build = || -> Result<(cpal::Stream, Option<String>), String> {
                 let host = cpal::default_host();
-                let (device, supported) = match speaker {
-                    Speaker::Them => {
-                        let d = host.default_output_device().ok_or("找不到預設的播放裝置")?;
-                        let c = d
-                            .default_output_config()
-                            .map_err(|e| format!("無法讀取播放裝置格式：{e}"))?;
-                        (d, c)
+                let loopback = speaker == Speaker::Them;
+                let mut warning = None;
+                let named = if wanted.is_empty() {
+                    None
+                } else {
+                    let list = if loopback {
+                        host.output_devices().map(|d| d.collect::<Vec<_>>())
+                    } else {
+                        host.input_devices().map(|d| d.collect::<Vec<_>>())
+                    };
+                    let found = list
+                        .unwrap_or_default()
+                        .into_iter()
+                        .find(|d| device_name(d).as_deref() == Some(wanted.as_str()));
+                    if found.is_none() {
+                        warning = Some(format!("找不到裝置「{wanted}」，改用 Windows 預設裝置"));
                     }
-                    Speaker::Me => {
-                        let d = host.default_input_device().ok_or("找不到麥克風")?;
-                        let c = d
-                            .default_input_config()
-                            .map_err(|e| format!("無法讀取麥克風格式：{e}"))?;
-                        (d, c)
-                    }
+                    found
+                };
+                let device = match named {
+                    Some(d) => d,
+                    None if loopback => host.default_output_device().ok_or("找不到預設的播放裝置")?,
+                    None => host.default_input_device().ok_or("找不到麥克風")?,
+                };
+                let supported = if loopback {
+                    device
+                        .default_output_config()
+                        .map_err(|e| format!("無法讀取播放裝置格式：{e}"))?
+                } else {
+                    device
+                        .default_input_config()
+                        .map_err(|e| format!("無法讀取麥克風格式：{e}"))?
                 };
                 let format = supported.sample_format();
                 let config: cpal::StreamConfig = supported.into();
                 let mut resampler = MonoResampler::new(config.sample_rate, config.channels);
-                let err_cb = move |e: cpal::Error| on_error(format!("音訊裝置錯誤：{e}"));
+                let mut meter = LevelMeter {
+                    sum_sq: 0.0,
+                    count: 0,
+                };
+                let err_cb = move |e: cpal::Error| match e.kind() {
+                    // A glitch (WASAPI reports a data discontinuity, common when
+                    // playback starts after silence) or an automatic re-route:
+                    // capture continues, so there is nothing to tell the user.
+                    ErrorKind::Xrun | ErrorKind::DeviceChanged | ErrorKind::RealtimeDenied => {}
+                    ErrorKind::DeviceNotAvailable => {
+                        on_error("音訊裝置已中斷（被拔除或停用），請重新開始聆聽".into())
+                    }
+                    ErrorKind::StreamInvalidated => on_error("音訊裝置設定改變了，請重新開始聆聽".into()),
+                    _ => on_error(format!("音訊裝置錯誤：{e}")),
+                };
 
                 macro_rules! stream_for {
                     ($t:ty) => {{
@@ -82,6 +180,7 @@ pub fn start(
                                     .collect();
                                 let out = resampler.process(&floats);
                                 if !out.is_empty() {
+                                    meter.push(&out, &on_level);
                                     let _ = tx.try_send(out);
                                 }
                             },
@@ -100,11 +199,11 @@ pub fn start(
                 }
                 .map_err(|e| format!("無法開啟音訊串流：{e}"))?;
                 stream.play().map_err(|e| format!("無法開始錄音：{e}"))?;
-                Ok(stream)
+                Ok((stream, warning))
             };
             match build() {
-                Ok(stream) => {
-                    let _ = ready_tx.send(Ok(()));
+                Ok((stream, warning)) => {
+                    let _ = ready_tx.send(Ok(warning));
                     // Park until the handle is dropped (sender closes).
                     let _ = stop_rx.recv();
                     drop(stream);
@@ -119,9 +218,10 @@ pub fn start(
         .map_err(|e| e.to_string())?;
 
     match ready_rx.recv() {
-        Ok(Ok(())) => Ok(CaptureHandle {
+        Ok(Ok(warning)) => Ok(CaptureHandle {
             stop: Some(stop_tx),
             thread: Some(thread),
+            warning,
         }),
         Ok(Err(e)) => {
             let _ = thread.join();
@@ -134,8 +234,32 @@ pub fn start(
 #[cfg(not(windows))]
 pub fn start(
     _speaker: Speaker,
+    _device: &str,
     _tx: mpsc::Sender<Vec<f32>>,
     _on_error: impl Fn(String) + Send + 'static,
+    _on_level: impl Fn(f32) + Send + 'static,
 ) -> Result<CaptureHandle, String> {
     Err("audio capture is only implemented on Windows".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LevelMeter;
+    use std::cell::RefCell;
+
+    #[test]
+    fn level_meter_reports_rms_every_100ms() {
+        let got = RefCell::new(Vec::new());
+        let mut m = LevelMeter {
+            sum_sq: 0.0,
+            count: 0,
+        };
+        let report = |v: f32| got.borrow_mut().push(v);
+        m.push(&vec![0.5; 1_000], &report);
+        assert!(got.borrow().is_empty());
+        m.push(&vec![0.5; 2_500], &report); // 3500 samples -> 2 windows
+        let got = got.into_inner();
+        assert_eq!(got.len(), 2);
+        assert!(got.iter().all(|v| (v - 0.5).abs() < 1e-6));
+    }
 }

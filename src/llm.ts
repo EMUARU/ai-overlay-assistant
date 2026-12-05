@@ -21,6 +21,11 @@ export interface AnswerResult {
 
 export class AssistantError extends Error {}
 
+/** Organization-scoped keys must name a workspace on every request. */
+function workspaceOptions(settings: Settings): { headers?: Record<string, string> } {
+  return settings.anthropicWorkspaceId ? { headers: { "anthropic-workspace-id": settings.anthropicWorkspaceId } } : {};
+}
+
 export interface AssistantOptions {
   getApiKey: () => Promise<string | null>;
   /** Injected in tests. */
@@ -33,7 +38,15 @@ export function describeError(err: unknown): string {
   if (err instanceof Anthropic.AuthenticationError) return "Anthropic 金鑰無效，請到設定重新輸入。";
   if (err instanceof Anthropic.PermissionDeniedError) return "這把 Anthropic 金鑰沒有使用此模型的權限。";
   if (err instanceof Anthropic.RateLimitError) return "請求太頻繁或額度不足，請稍後再試，或到 Anthropic Console 檢查額度。";
-  if (err instanceof Anthropic.BadRequestError) return `請求被拒絕：${err.message}`;
+  if (err instanceof Anthropic.BadRequestError) {
+    if (err.message.includes("anthropic-workspace-id")) {
+      return "這把金鑰的範圍是整個組織，請到設定填入 Anthropic Workspace ID（Console → Settings → Workspaces 的 ID 欄），或改建立只限一個 workspace 的金鑰。";
+    }
+    return `請求被拒絕：${err.message}`;
+  }
+  if (err instanceof Anthropic.NotFoundError && err.message.includes("Workspace")) {
+    return "找不到這個 Workspace，或這把金鑰不能用在它上面，請檢查設定裡的 Workspace ID。";
+  }
   if (err instanceof Anthropic.InternalServerError) return "Claude 服務暫時繁忙，請再試一次。";
   if (err instanceof Anthropic.APIConnectionError) return "無法連線到 Claude，請檢查網路。";
   if (err instanceof Anthropic.APIError) return `Claude API 錯誤（${err.status ?? "?"}）：${err.message}`;
@@ -71,21 +84,40 @@ export class Assistant {
     this.history = [];
   }
 
+  private newClient(key: string): Anthropic {
+    return new Anthropic({
+      apiKey: key,
+      // The key belongs to the user and stays on their own machine; the
+      // webview is the app's own UI, not a public website.
+      dangerouslyAllowBrowser: true,
+      fetch: this.opts.fetch,
+      maxRetries: 2,
+    });
+  }
+
   private async getClient(): Promise<Anthropic> {
     const key = await this.opts.getApiKey();
     if (!key) throw new AssistantError("尚未設定 Anthropic 金鑰，請到設定輸入。");
     if (!this.client || this.clientKey !== key) {
-      this.client = new Anthropic({
-        apiKey: key,
-        // The key belongs to the user and stays on their own machine; the
-        // webview is the app's own UI, not a public website.
-        dangerouslyAllowBrowser: true,
-        fetch: this.opts.fetch,
-        maxRetries: 2,
-      });
+      this.client = this.newClient(key);
       this.clientKey = key;
     }
     return this.client;
+  }
+
+  /**
+   * Check the key (and workspace) without spending tokens: look up the
+   * selected model. Resolves with the model's display name. `keyOverride`
+   * tests a key typed in settings before it is saved.
+   */
+  async testKey(settings: Settings, keyOverride?: string): Promise<string> {
+    try {
+      const client = keyOverride ? this.newClient(keyOverride) : await this.getClient();
+      const info = await client.models.retrieve(settings.llmModel, null, workspaceOptions(settings));
+      return info.display_name;
+    } catch (err) {
+      throw new AssistantError(describeError(err));
+    }
   }
 
   /**
@@ -119,7 +151,7 @@ export class Assistant {
           output_config: { effort: settings.llmEffort },
           ...(fallback ? { betas: [FALLBACK_BETA], fallbacks: "default" as const } : {}),
         },
-        { signal: controller.signal },
+        { signal: controller.signal, ...workspaceOptions(settings) },
       );
       stream.on("text", (delta) => {
         if (this.controller !== controller) return;

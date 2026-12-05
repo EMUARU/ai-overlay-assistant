@@ -19,6 +19,12 @@ const settings: Settings = {
   opacity: 0.85,
   fontSize: 13,
   proxy: "",
+  anthropicWorkspaceId: "",
+  outputDevice: "",
+  inputDevice: "",
+  promptPreset: "interview",
+  customPrompt: "",
+  stealth: true,
   hotkeys: {} as Settings["hotkeys"],
 };
 
@@ -48,6 +54,7 @@ describe("Assistant", () => {
     expect(req.headers["authorization"] ?? req.headers["x-api-key"]).toContain("sk-ant-test");
     expect(req.headers["anthropic-dangerous-direct-browser-access"]).toBe("true");
     expect(req.headers["anthropic-beta"]).toContain("server-side-fallback-2026-07-01");
+    expect(req.headers["anthropic-workspace-id"]).toBeUndefined();
     expect(req.body.model).toBe("claude-opus-5-5");
     expect(req.body.stream).toBe(true);
     expect(req.body.max_tokens).toBe(16000);
@@ -104,6 +111,35 @@ describe("Assistant", () => {
     const cut = make(() => sseResponse(streamBody(["很長"], "max_tokens")));
     const r2 = await cut.assistant.ask({ mode: "ask", question: "q", transcript: "" }, settings, { onText: () => {} });
     expect(r2).toEqual({ text: "很長", notice: "回答太長，已被截斷。" });
+  });
+
+  it("accepts personal keys (sk-ant-usr-) and sends the workspace header when set", async () => {
+    const { assistant, requests } = make(() => sseResponse(streamBody(["ok"])), "sk-ant-usr-abc123");
+    const result = await assistant.ask(
+      { mode: "ask", question: "q", transcript: "" },
+      { ...settings, anthropicWorkspaceId: "wrkspc_01AbCdEfGh" },
+      { onText: () => {} },
+    );
+    expect(result?.text).toBe("ok");
+    const h = requests[0].headers;
+    expect(h["authorization"] ?? h["x-api-key"]).toContain("sk-ant-usr-abc123");
+    expect(h["anthropic-workspace-id"]).toBe("wrkspc_01AbCdEfGh");
+  });
+
+  it("explains the missing workspace for an organization-scoped key", async () => {
+    const { assistant } = make(() => {
+      const r = errorResponse(
+        400,
+        "invalid_request_error",
+        "This API key is not scoped to a workspace, so this request must include the anthropic-workspace-id header",
+      );
+      r.headers.set("x-should-retry", "false");
+      return r;
+    });
+    const err = await assistant
+      .ask({ mode: "ask", question: "q", transcript: "" }, settings, { onText: () => {} })
+      .catch((e) => e);
+    expect(err.message).toMatch(/Workspace ID/);
   });
 
   it("explains a missing key without calling the API", async () => {

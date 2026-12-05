@@ -2,13 +2,16 @@ import type { Backend } from "./api";
 import { AutoAnswerer } from "./autoAnswer";
 import { Assistant } from "./llm";
 import { renderMarkdown } from "./markdown";
-import { MODE_LABEL } from "./prompt";
+import { MODE_LABEL, PRESETS } from "./prompt";
 import { SPEAKER_LABEL, TranscriptStore } from "./transcript";
 import type {
+  AudioLevelPayload,
+  DeviceList,
   DownloadProgress,
   HotkeyAction,
   Mode,
   ModelStatus,
+  PromptPreset,
   Screenshot,
   SecretSource,
   Settings,
@@ -26,6 +29,49 @@ export const HOTKEY_LABELS: Record<HotkeyAction, string> = {
   moveDown: "往下移",
   moveLeft: "往左移",
   moveRight: "往右移",
+  toggleStealth: "隱身模式開 / 關",
+};
+
+/** Same as `Hotkeys::default()` in settings.rs. */
+export const DEFAULT_HOTKEYS: Record<HotkeyAction, string> = {
+  toggleOverlay: "Ctrl+Backslash",
+  assist: "Ctrl+Shift+Enter",
+  toggleListening: "Ctrl+Shift+L",
+  toggleClickThrough: "Ctrl+Shift+X",
+  clearSession: "Ctrl+Shift+R",
+  moveUp: "Ctrl+Alt+ArrowUp",
+  moveDown: "Ctrl+Alt+ArrowDown",
+  moveLeft: "Ctrl+Alt+ArrowLeft",
+  moveRight: "Ctrl+Alt+ArrowRight",
+  toggleStealth: "Ctrl+Shift+H",
+};
+
+const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta", "OS"]);
+
+/**
+ * Turn a key press into an accelerator string ("Ctrl+Shift+H"), or null when
+ * it should not be recorded (no Ctrl/Alt/Win held, or only a modifier).
+ * Function keys alone are allowed.
+ */
+export function acceleratorFromEvent(e: Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey">): string | null {
+  if (MODIFIER_KEYS.has(e.key)) return null;
+  let key: string;
+  if (/^Key[A-Z]$/.test(e.code)) key = e.code.slice(3);
+  else if (/^Digit[0-9]$/.test(e.code)) key = e.code.slice(5);
+  else if (e.code) key = e.code;
+  else return null;
+  const isFn = /^F([1-9]|1[0-9]|2[0-4])$/.test(key);
+  if (!e.ctrlKey && !e.altKey && !e.metaKey && !isFn) return null;
+  const mods = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Super"].filter(Boolean);
+  return [...mods, key].join("+");
+}
+
+const STT_STATE_LABEL: Record<SttStatusPayload["state"], string> = {
+  connected: "已連線",
+  reconnecting: "重新連線中",
+  error: "有問題",
+  fatal: "已停止",
+  stopped: "已停止",
 };
 
 const SOURCE_LABEL: Record<SecretSource, string> = {
@@ -74,6 +120,9 @@ export class App {
   /** True from the start of a run (including its screenshot) until it finishes. */
   private running = false;
   private readonly log: LogEntry[] = [];
+  /** Index into `log` when browsing past answers; null = showing the latest. */
+  private viewIndex: number | null = null;
+  private devices: DeviceList | null = null;
   private readonly copyText: (text: string) => Promise<void>;
 
   constructor(
@@ -100,6 +149,9 @@ export class App {
     this.clickThrough = ui.clickThrough;
     this.applyAppearance(this.settings);
     this.applyAuto(this.settings);
+    this.fillPresetOptions(this.el<HTMLSelectElement>("#preset"));
+    this.fillPresetOptions(this.el<HTMLSelectElement>("#settings-preset"));
+    this.el<HTMLSelectElement>("#preset").value = this.settings.promptPreset;
     this.renderTranscript();
     this.renderAnswerPlaceholder();
     this.renderStatus();
@@ -119,7 +171,10 @@ export class App {
           this.auto.reset();
         }
         this.renderStatus();
+        this.renderMeters();
+        this.renderTranscript(); // the placeholder text depends on it
       }),
+      b.on<AudioLevelPayload>("audio-level", (p) => this.onAudioLevel(p)),
       b.on<boolean>("click-through", (on) => {
         this.clickThrough = on;
         this.renderStatus();
@@ -135,6 +190,7 @@ export class App {
         this.settings = s;
         this.applyAppearance(s);
         this.applyAuto(s);
+        this.el<HTMLSelectElement>("#preset").value = s.promptPreset;
         this.renderStatus();
       }),
     ]);
@@ -159,6 +215,11 @@ export class App {
     this.el("#btn-copy").addEventListener("click", () => void this.copy(this.answerText, "已複製回答"));
     this.el("#btn-export").addEventListener("click", () => void this.copy(this.exportMarkdown(), "已複製逐字稿與回答"));
     this.el("#btn-auto").addEventListener("click", () => void this.toggleAuto());
+    this.el("#btn-stealth").addEventListener("click", () => void this.toggleStealth());
+    const preset = this.el<HTMLSelectElement>("#preset");
+    preset.addEventListener("change", () => void this.changeSetting({ promptPreset: preset.value as PromptPreset }));
+    this.el("#btn-prev").addEventListener("click", () => this.showHistory(-1));
+    this.el("#btn-next").addEventListener("click", () => this.showHistory(1));
     this.el("#btn-stop").addEventListener("click", () => this.stopRun());
     this.el<HTMLFormElement>("#ask").addEventListener("submit", (e) => {
       e.preventDefault();
@@ -184,6 +245,13 @@ export class App {
     this.el("#clear-deepgram").addEventListener("click", () => void this.clearKey("deepgram"));
     this.el("#btn-download").addEventListener("click", () => void this.downloadSelectedModel());
     this.el("#btn-cancel-download").addEventListener("click", () => void this.backend.cancelDownload());
+    this.el("#btn-refresh-devices").addEventListener("click", () => void this.loadDevices(true));
+    this.el("#btn-test-key").addEventListener("click", () => void this.testKey());
+    this.el("#btn-reset-hotkeys").addEventListener("click", () => {
+      for (const [action, combo] of Object.entries(DEFAULT_HOTKEYS)) this.field(`hotkey.${action}`).value = combo;
+    });
+    const settingsPreset = this.el<HTMLSelectElement>("#settings-preset");
+    settingsPreset.addEventListener("change", () => this.renderPresetDescription());
     const opacity = form.elements.namedItem("opacity") as HTMLInputElement;
     opacity.addEventListener("input", () => {
       this.applyOpacity(Number(opacity.value));
@@ -193,7 +261,10 @@ export class App {
   // ---- status -------------------------------------------------------------
 
   private onSttStatus(p: SttStatusPayload): void {
-    this.sttState[p.speaker] = p;
+    // An audio-device warning must not hide the engine's connection state.
+    const prev = this.sttState[p.speaker];
+    if (!(p.state === "error" && prev && prev.state !== "connected")) this.sttState[p.speaker] = p;
+    this.renderMeters();
     const who = SPEAKER_LABEL[p.speaker];
     if (p.state === "fatal") {
       this.showBanner(`${who}語音辨識停止：${p.message}`, "error");
@@ -215,10 +286,18 @@ export class App {
       parts.push("○ 未聆聽");
     }
     if (this.settings?.autoAnswer) parts.push("自動回答");
+    if (this.settings && !this.settings.stealth) parts.push("⚠ 未隱身");
     if (this.clickThrough) parts.push("滑鼠穿透中");
     this.el("#status").textContent = parts.join(" · ");
     this.el("#btn-listen").classList.toggle("active", this.listening);
     this.el("#btn-auto").classList.toggle("on", !!this.settings?.autoAnswer);
+    const stealth = this.el("#btn-stealth");
+    const stealthOn = this.settings?.stealth ?? true;
+    stealth.classList.toggle("stealth-off", !stealthOn);
+    stealth.textContent = stealthOn ? "👁" : "📷";
+    stealth.title = stealthOn
+      ? "隱身中：截圖、螢幕分享、錄影都看不到這個視窗。按一下關閉（Ctrl+Shift+H）"
+      : "未隱身：現在截圖或分享螢幕看得到這個視窗。按一下開啟隱身（Ctrl+Shift+H）";
     this.doc.body.classList.toggle("click-through", this.clickThrough);
   }
 
@@ -245,15 +324,97 @@ export class App {
   }
 
   private async toggleAuto(): Promise<void> {
-    const next = { ...this.settings, autoAnswer: !this.settings.autoAnswer };
+    await this.changeSetting({ autoAnswer: !this.settings.autoAnswer });
+  }
+
+  private async toggleStealth(): Promise<void> {
+    const on = !this.settings.stealth;
+    if (await this.changeSetting({ stealth: on })) {
+      this.showBanner(on ? "已開啟隱身：截圖與螢幕分享看不到這個視窗。" : "已關閉隱身：現在可以截圖或錄影這個視窗，用完記得再打開。", "info");
+    }
+  }
+
+  /** Save one or more settings right away (main-window toggles). */
+  private async changeSetting(patch: Partial<Settings>): Promise<boolean> {
+    const next = { ...this.settings, ...patch };
     try {
       await this.backend.saveSettings(next);
       this.settings = next;
       this.applyAuto(next);
+      this.el<HTMLSelectElement>("#preset").value = next.promptPreset;
       this.renderStatus();
+      return true;
     } catch (e) {
       this.showBanner(String(e), "error");
+      this.el<HTMLSelectElement>("#preset").value = this.settings.promptPreset;
+      return false;
     }
+  }
+
+  // ---- audio meters ---------------------------------------------------------
+
+  private renderMeters(): void {
+    this.el("#meters").hidden = !this.listening;
+    for (const speaker of ["them", "me"] as const) {
+      const row = this.el(`.meter[data-speaker="${speaker}"]`);
+      row.hidden = speaker === "me" && !this.settings?.captureMic;
+      const st = this.sttState[speaker];
+      const label = row.querySelector<HTMLElement>(".state")!;
+      label.textContent = st ? STT_STATE_LABEL[st.state] : "連線中…";
+      label.title = st?.message ?? "";
+      label.classList.toggle("bad", !!st && st.state !== "connected");
+      if (!this.listening) row.querySelector<HTMLElement>(".fill")!.style.width = "0%";
+    }
+  }
+
+  private onAudioLevel(p: AudioLevelPayload): void {
+    if (!this.listening) return;
+    // Map RMS to a perceptual 0-100 % scale: -60 dBFS = empty, 0 dBFS = full.
+    const db = 20 * Math.log10(Math.max(p.level, 1e-6));
+    const pct = Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
+    const fill = this.doc.querySelector<HTMLElement>(`.meter[data-speaker="${p.speaker}"] .fill`);
+    if (fill) fill.style.width = `${pct.toFixed(0)}%`;
+  }
+
+  // ---- presets & history ----------------------------------------------------
+
+  private fillPresetOptions(select: HTMLSelectElement): void {
+    select.replaceChildren(
+      ...(Object.entries(PRESETS) as [PromptPreset, (typeof PRESETS)[PromptPreset]][]).map(([id, p]) => {
+        const o = this.doc.createElement("option");
+        o.value = id;
+        o.textContent = p.label;
+        o.title = p.description;
+        return o;
+      }),
+    );
+  }
+
+  private renderPresetDescription(): void {
+    const id = this.el<HTMLSelectElement>("#settings-preset").value as PromptPreset;
+    this.el("#preset-description").textContent = PRESETS[id]?.description ?? "";
+  }
+
+  /** Step through earlier answers (-1 = older, +1 = newer). */
+  showHistory(step: number): void {
+    if (!this.log.length) return;
+    const last = this.log.length - 1;
+    const current = this.viewIndex ?? last;
+    const next = Math.max(0, Math.min(last, current + step));
+    this.viewIndex = next === last ? null : next;
+    this.answerText = this.log[next].answer;
+    this.renderAnswer();
+    this.renderHistoryNav();
+  }
+
+  private renderHistoryNav(): void {
+    const n = this.log.length;
+    const i = this.viewIndex ?? n - 1;
+    this.el<HTMLButtonElement>("#btn-prev").disabled = n < 2 || i <= 0;
+    this.el<HTMLButtonElement>("#btn-next").disabled = this.viewIndex === null;
+    this.el("#history-pos").textContent = n > 1 ? `${i + 1}/${n}` : "";
+    const entry = this.log[i];
+    this.el("#history-pos").title = entry ? `${entry.time.toLocaleTimeString()} ${entry.label}` : "";
   }
 
   private onAutoTrigger(question: string): void {
@@ -333,6 +494,9 @@ export class App {
     this.assistant.clear();
     this.store.clear();
     this.answerText = "";
+    this.log.length = 0;
+    this.viewIndex = null;
+    this.renderHistoryNav();
     this.setBusy(false);
     this.renderTranscript();
     this.renderAnswerPlaceholder();
@@ -389,6 +553,7 @@ export class App {
     const current = () => gen === this.runGen;
     this.currentAuto = auto;
     this.running = true;
+    this.viewIndex = null;
     this.closeSettings();
     this.hideBanner();
     this.answerText = "";
@@ -412,6 +577,7 @@ export class App {
       if (result.notice) this.answerText += `\n\n> ⚠ ${result.notice}`;
       if (!this.answerText.trim()) this.answerText = "（沒有回答內容）";
       else this.log.push({ time: new Date(), label: question ? `${label}｜${question}` : label, answer: this.answerText });
+      this.renderHistoryNav();
       this.renderAnswer();
       this.setBusy(false);
     } catch (e) {
@@ -436,6 +602,7 @@ export class App {
   async openSettings(): Promise<void> {
     const [keys, models] = await Promise.all([this.backend.secretStatus(), this.backend.whisperModels()]);
     this.fillForm(this.settings, models);
+    void this.loadDevices(false);
     this.el("#anthropic-status").textContent = SOURCE_LABEL[keys.anthropic];
     this.el("#deepgram-status").textContent = SOURCE_LABEL[keys.deepgram];
     this.el("#settings-error").hidden = true;
@@ -475,12 +642,18 @@ export class App {
       "answerLanguage",
       "userContext",
       "proxy",
+      "anthropicWorkspaceId",
+      "promptPreset",
+      "customPrompt",
     ] as const) {
       this.field(name).value = String(s[name]);
     }
     this.field("transcriptContextChars").value = String(s.transcriptContextChars);
     this.field("opacity").value = String(s.opacity);
     this.field("captureMic").checked = s.captureMic;
+    this.field("stealth").checked = s.stealth;
+    this.fillDevices(true);
+    this.renderPresetDescription();
     this.field("autoAnswer").checked = s.autoAnswer;
     this.field("autoAnswerDelayMs").value = String(s.autoAnswerDelayMs);
     this.field("fontSize").value = String(s.fontSize);
@@ -493,7 +666,13 @@ export class App {
       l.textContent = label;
       const input = this.doc.createElement("input");
       input.name = `hotkey.${action}`;
-      input.value = s.hotkeys[action];
+      input.value = s.hotkeys[action] ?? DEFAULT_HOTKEYS[action];
+      input.addEventListener("keydown", (e) => {
+        const combo = acceleratorFromEvent(e);
+        if (!combo) return; // plain typing still edits the text
+        e.preventDefault();
+        input.value = combo;
+      });
       l.append(input);
       hk.append(l);
     }
@@ -513,6 +692,11 @@ export class App {
       deepgramModel: this.field("deepgramModel").value.trim(),
       whisperModel: this.field("whisperModel").value as Settings["whisperModel"],
       captureMic: this.field("captureMic").checked,
+      outputDevice: this.field("outputDevice").value,
+      inputDevice: this.field("inputDevice").value,
+      promptPreset: this.field("promptPreset").value as PromptPreset,
+      customPrompt: this.field("customPrompt").value,
+      stealth: this.field("stealth").checked,
       llmModel: this.field("llmModel").value,
       llmEffort: this.field("llmEffort").value as Settings["llmEffort"],
       answerLanguage: this.field("answerLanguage").value.trim(),
@@ -523,6 +707,7 @@ export class App {
       autoAnswerDelayMs: Number(this.field("autoAnswerDelayMs").value),
       fontSize: Number(this.field("fontSize").value),
       proxy: this.field("proxy").value.trim(),
+      anthropicWorkspaceId: this.field("anthropicWorkspaceId").value.trim(),
       hotkeys,
     };
   }
@@ -549,6 +734,51 @@ export class App {
       errBox.textContent = String(e);
       errBox.hidden = false;
       return false;
+    }
+  }
+
+  /** Fill the device pickers; the saved choice stays selectable even when unplugged. */
+  async loadDevices(force: boolean): Promise<void> {
+    try {
+      if (force || !this.devices) this.devices = await this.backend.audioDevices();
+    } catch (e) {
+      this.showBanner(`無法列出音訊裝置：${e}`, "error");
+      return;
+    }
+    this.fillDevices(false);
+  }
+
+  /** `fromSettings`: select the saved devices (form just opened) instead of the current picks. */
+  private fillDevices(fromSettings: boolean): void {
+    const d = this.devices ?? { outputs: [], inputs: [], defaultOutput: null, defaultInput: null };
+    const fill = (sel: string, names: string[], def: string | null, saved: string) => {
+      const select = this.el<HTMLSelectElement>(sel);
+      const keep = fromSettings || !select.options.length ? saved : select.value;
+      const opts: [string, string][] = [["", `Windows 預設${def ? `（${def}）` : ""}`], ...names.map((n): [string, string] => [n, n])];
+      if (keep && !names.includes(keep)) opts.push([keep, `${keep}（目前未連接）`]);
+      select.replaceChildren(
+        ...opts.map(([value, label]) => {
+          const o = this.doc.createElement("option");
+          o.value = value;
+          o.textContent = label;
+          return o;
+        }),
+      );
+      select.value = keep;
+    };
+    fill("#output-device", d.outputs, d.defaultOutput, this.settings.outputDevice);
+    fill("#input-device", d.inputs, d.defaultInput, this.settings.inputDevice);
+  }
+
+  private async testKey(): Promise<void> {
+    const status = this.el("#test-key-status");
+    const typed = this.el<HTMLInputElement>("#key-anthropic").value.trim();
+    status.textContent = "測試中…";
+    try {
+      const name = await this.assistant.testKey(this.readForm(), typed || undefined);
+      status.textContent = `✓ 金鑰可用（${name}）${typed ? "，記得按儲存" : ""}`;
+    } catch (e) {
+      status.textContent = `✗ ${e instanceof Error ? e.message : String(e)}`;
     }
   }
 

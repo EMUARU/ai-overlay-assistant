@@ -13,7 +13,8 @@ export type HotkeyAction =
   | "moveUp"
   | "moveDown"
   | "moveLeft"
-  | "moveRight";
+  | "moveRight"
+  | "toggleStealth";
 
 export type Hotkeys = Record<HotkeyAction, string>;
 
@@ -23,17 +24,42 @@ export interface Settings {
   deepgramModel: string;
   whisperModel: WhisperModel;
   captureMic: boolean;
+  /** Playback device captured as "them" (loopback); empty = Windows default. */
+  outputDevice: string;
+  /** Microphone device; empty = Windows default. */
+  inputDevice: string;
   llmModel: string;
   llmEffort: "low" | "medium" | "high";
+  /** Console workspace ID for organization-scoped keys; empty = none. */
+  anthropicWorkspaceId: string;
   transcriptContextChars: number;
+  promptPreset: PromptPreset;
+  customPrompt: string;
   userContext: string;
   answerLanguage: string;
   autoAnswer: boolean;
   autoAnswerDelayMs: number;
   opacity: number;
   fontSize: number;
+  /** Hidden from screen capture / sharing / recording. */
+  stealth: boolean;
   proxy: string;
   hotkeys: Hotkeys;
+}
+
+export type PromptPreset = "interview" | "coding" | "sales" | "meeting" | "custom";
+
+export interface AudioLevelPayload {
+  speaker: Speaker;
+  /** RMS level, 0..1. */
+  level: number;
+}
+
+export interface DeviceList {
+  outputs: string[];
+  inputs: string[];
+  defaultOutput: string | null;
+  defaultInput: string | null;
 }
 
 export interface TranscriptPayload {

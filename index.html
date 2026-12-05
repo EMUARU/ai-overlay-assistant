@@ -12,7 +12,8 @@
         <span id="status" class="status" data-tauri-drag-region></span>
         <span class="tools">
           <button id="btn-auto" class="icon" title="自動回答：對方問完問題時自動回答">⚡</button>
-          <button id="btn-listen" class="icon" title="開始 / 停止聆聽">🎙</button>
+          <button id="btn-stealth" class="icon" title="隱身模式：開啟時截圖、螢幕分享、錄影都看不到這個視窗（Ctrl+Shift+H）">👁</button>
+          <button id="btn-listen" class="icon" title="開始 / 停止聆聽（Ctrl+Shift+L）">🎙</button>
           <button id="btn-settings" class="icon" title="設定">⚙</button>
           <button id="btn-hide" class="icon" title="隱藏（Ctrl+\）">✕</button>
         </span>
@@ -20,12 +21,26 @@
       <div id="banner" class="banner" hidden></div>
 
       <section id="main-view" class="view">
+        <div id="meters" class="meters" hidden>
+          <div class="meter" data-speaker="them" title="系統聲音（對方）的音量；有聲音時會跳動">
+            <span class="who them">對方</span><span class="bar"><span class="fill"></span></span><span class="state"></span>
+          </div>
+          <div class="meter" data-speaker="me" title="麥克風（我）的音量">
+            <span class="who me">我</span><span class="bar"><span class="fill"></span></span><span class="state"></span>
+          </div>
+        </div>
         <div id="transcript" class="box transcript" aria-live="polite"></div>
         <div id="actions" class="actions">
-          <button data-mode="assist" class="primary">建議回答</button>
+          <select id="preset" title="回答情境：決定 AI 的回答方式"></select>
+          <button data-mode="assist" class="primary" title="Ctrl+Shift+Enter">建議回答</button>
           <button data-mode="screen">分析螢幕</button>
           <button data-mode="summary">摘要</button>
           <button data-mode="followup">追問</button>
+          <span class="history">
+            <button id="btn-prev" class="small" title="上一個回答" disabled>◀</button>
+            <span id="history-pos" class="muted"></span>
+            <button id="btn-next" class="small" title="下一個回答" disabled>▶</button>
+          </span>
           <button id="btn-copy" title="複製目前的回答">複製</button>
           <button id="btn-export" title="把逐字稿與所有回答複製成 Markdown">匯出</button>
           <button id="btn-clear" title="清除逐字稿與對話">清除</button>
@@ -40,89 +55,131 @@
 
       <section id="settings-view" class="view settings" hidden>
         <form id="settings-form">
-          <h3>金鑰（存在 Windows 認證管理員）</h3>
-          <label>Anthropic API 金鑰 <span id="anthropic-status" class="muted"></span>
-            <input type="password" id="key-anthropic" placeholder="sk-ant-...（留空 = 不變更）" autocomplete="off" />
-          </label>
-          <label>Deepgram API 金鑰 <span id="deepgram-status" class="muted"></span>
-            <input type="password" id="key-deepgram" placeholder="留空 = 不變更" autocomplete="off" />
-          </label>
-          <div class="row">
-            <button type="button" id="clear-anthropic" class="small">刪除 Anthropic 金鑰</button>
-            <button type="button" id="clear-deepgram" class="small">刪除 Deepgram 金鑰</button>
-          </div>
+          <details open>
+            <summary>金鑰（存在 Windows 認證管理員）</summary>
+            <label>Anthropic API 金鑰 <span id="anthropic-status" class="muted"></span>
+              <input type="password" id="key-anthropic" placeholder="sk-ant-...（留空 = 不變更）" autocomplete="off" />
+            </label>
+            <label>Anthropic Workspace ID（選填：金鑰範圍是「整個組織」時才需要）
+              <input name="anthropicWorkspaceId" placeholder="wrkspc_..." autocomplete="off" />
+            </label>
+            <div class="row">
+              <button type="button" id="btn-test-key" class="small">測試 Anthropic 金鑰</button>
+              <span id="test-key-status" class="muted"></span>
+            </div>
+            <label>Deepgram API 金鑰 <span id="deepgram-status" class="muted"></span>
+              <input type="password" id="key-deepgram" placeholder="留空 = 不變更" autocomplete="off" />
+            </label>
+            <div class="row">
+              <button type="button" id="clear-anthropic" class="small">刪除 Anthropic 金鑰</button>
+              <button type="button" id="clear-deepgram" class="small">刪除 Deepgram 金鑰</button>
+            </div>
+            <p class="muted">Anthropic 金鑰：platform.claude.com/keys/api-keys；Deepgram 金鑰：console.deepgram.com。</p>
+          </details>
 
-          <h3>語音辨識</h3>
-          <label>引擎
-            <select name="sttEngine">
-              <option value="deepgram">Deepgram 雲端串流（延遲最低）</option>
-              <option value="whisper">本機 Whisper（免費、離線）</option>
-            </select>
-          </label>
-          <label>語言
-            <select name="sttLanguage">
-              <option value="zh-TW">中文（繁體）</option>
-              <option value="zh-CN">中文（简体）</option>
-              <option value="en">English</option>
-              <option value="multi">多語混合（Deepgram 支援的語言）</option>
-              <option value="ja">日本語</option>
-              <option value="ko">한국어</option>
-            </select>
-          </label>
-          <label>Deepgram 模型 <input name="deepgramModel" /></label>
-          <label>Whisper 模型
-            <select name="whisperModel" id="whisper-model"></select>
-          </label>
-          <div class="row">
-            <button type="button" id="btn-download" class="small">下載所選模型</button>
-            <button type="button" id="btn-cancel-download" class="small" hidden>取消下載</button>
-            <span id="download-status" class="muted"></span>
-          </div>
-          <label class="check"><input type="checkbox" name="captureMic" />同時聆聽我的麥克風（逐字稿標示「我」）</label>
+          <details open>
+            <summary>AI 回答方式</summary>
+            <label>回答情境
+              <select name="promptPreset" id="settings-preset"></select>
+            </label>
+            <p id="preset-description" class="muted"></p>
+            <label>自訂指示（會加在情境之後；選「自訂」時只用這段）
+              <textarea name="customPrompt" rows="4" placeholder="例如：回答要附一個我做過的專案當例子；數字用阿拉伯數字；先講結論。"></textarea>
+            </label>
+            <label>背景資料（履歷、職缺說明、會議議程）
+              <textarea name="userContext" rows="5"></textarea>
+            </label>
+            <label>模型
+              <select name="llmModel">
+                <option value="claude-opus-5-5">Claude Opus 5.5（最聰明）</option>
+                <option value="claude-sonnet-5-5">Claude Sonnet 5.5（較快、較便宜）</option>
+                <option value="claude-haiku-5-5">Claude Haiku 5.5（最快、最便宜）</option>
+              </select>
+            </label>
+            <label>思考深度
+              <select name="llmEffort">
+                <option value="low">低（回答最快）</option>
+                <option value="medium">中</option>
+                <option value="high">高（較慢、較周全）</option>
+              </select>
+            </label>
+            <label>回答語言 <input name="answerLanguage" /></label>
+            <label>逐字稿上下文長度（字） <input type="number" name="transcriptContextChars" min="500" max="50000" step="500" /></label>
+          </details>
 
-          <h3>自動回答</h3>
-          <label class="check"><input type="checkbox" name="autoAnswer" />對方問完問題時自動截圖並回答</label>
-          <label>問題結束後等待多久才回答（毫秒，越短越快、越長越不會打斷對方）
-            <input type="number" name="autoAnswerDelayMs" min="300" max="5000" step="100" />
-          </label>
+          <details open>
+            <summary>自動回答</summary>
+            <label class="check"><input type="checkbox" name="autoAnswer" />對方問完問題時自動截圖並回答</label>
+            <label>問題結束後等待多久才回答（毫秒，越短越快、越長越不會打斷對方）
+              <input type="number" name="autoAnswerDelayMs" min="300" max="5000" step="100" />
+            </label>
+          </details>
 
-          <h3>AI</h3>
-          <label>模型
-            <select name="llmModel">
-              <option value="claude-opus-5-5">Claude Opus 5.5（最聰明）</option>
-              <option value="claude-sonnet-5-5">Claude Sonnet 5.5（較快、較便宜）</option>
-              <option value="claude-haiku-5-5">Claude Haiku 5.5（最快、最便宜）</option>
-            </select>
-          </label>
-          <label>思考深度
-            <select name="llmEffort">
-              <option value="low">低（回答最快）</option>
-              <option value="medium">中</option>
-              <option value="high">高（較慢、較周全）</option>
-            </select>
-          </label>
-          <label>回答語言 <input name="answerLanguage" /></label>
-          <label>逐字稿上下文長度（字） <input type="number" name="transcriptContextChars" min="500" max="50000" step="500" /></label>
-          <label>背景資料（履歷、職缺說明、會議議程、希望的回答風格）
-            <textarea name="userContext" rows="6"></textarea>
-          </label>
+          <details open>
+            <summary>聲音與語音辨識</summary>
+            <label>對方的聲音來源（播放裝置；會錄下這個裝置播出的聲音）
+              <select name="outputDevice" id="output-device"></select>
+            </label>
+            <label class="check"><input type="checkbox" name="captureMic" />同時聆聽我的麥克風（逐字稿標示「我」）</label>
+            <label>麥克風
+              <select name="inputDevice" id="input-device"></select>
+            </label>
+            <div class="row">
+              <button type="button" id="btn-refresh-devices" class="small">重新整理裝置</button>
+              <span class="muted">開始聆聽後，主畫面上方的音量條會跳動，表示有收到聲音。</span>
+            </div>
+            <label>引擎
+              <select name="sttEngine">
+                <option value="deepgram">Deepgram 雲端串流（延遲最低）</option>
+                <option value="whisper">本機 Whisper（免費、離線）</option>
+              </select>
+            </label>
+            <label>語言
+              <select name="sttLanguage">
+                <option value="zh-TW">中文（繁體）</option>
+                <option value="zh-CN">中文（简体）</option>
+                <option value="en">English</option>
+                <option value="multi">多語混合（Deepgram 支援的語言）</option>
+                <option value="ja">日本語</option>
+                <option value="ko">한국어</option>
+              </select>
+            </label>
+            <label>Deepgram 模型 <input name="deepgramModel" /></label>
+            <label>Whisper 模型
+              <select name="whisperModel" id="whisper-model"></select>
+            </label>
+            <div class="row">
+              <button type="button" id="btn-download" class="small">下載所選模型</button>
+              <button type="button" id="btn-cancel-download" class="small" hidden>取消下載</button>
+              <span id="download-status" class="muted"></span>
+            </div>
+          </details>
 
-          <h3>外觀</h3>
-          <label>透明度 <span id="opacity-value"></span>
-            <input type="range" name="opacity" min="0.3" max="1" step="0.05" />
-          </label>
-          <label>字體大小（px） <input type="number" name="fontSize" min="11" max="22" step="1" /></label>
+          <details open>
+            <summary>隱身與外觀</summary>
+            <label class="check"><input type="checkbox" name="stealth" />隱身模式：截圖、螢幕分享、錄影都看不到這個視窗</label>
+            <p class="muted">要自己截圖或錄影示範時可以暫時關掉（主畫面 👁 按鈕、Ctrl+Shift+H 或系統匣選單也能切換）。</p>
+            <label>透明度 <span id="opacity-value"></span>
+              <input type="range" name="opacity" min="0.3" max="1" step="0.05" />
+            </label>
+            <label>字體大小（px） <input type="number" name="fontSize" min="11" max="22" step="1" /></label>
+          </details>
 
-          <h3>網路與隱私</h3>
-          <label>Proxy（選填，例如 http://127.0.0.1:7890；留空 = 使用系統設定）
-            <input name="proxy" placeholder="http://主機:連接埠" />
-          </label>
-          <p class="muted">所有連線都使用 TLS 加密；Proxy 只轉送加密後的資料。變更 Proxy 後請重新啟動程式，AI 請求才會套用。
-            程式不收集任何使用紀錄或遙測。選「本機 Whisper」時聲音完全不離開這台電腦；截圖只在要求回答時送往 Claude。</p>
+          <details>
+            <summary>快捷鍵</summary>
+            <p class="muted">點一下欄位，直接按下想要的組合鍵（例如 Ctrl+Shift+H）就會自動填入；也可以手動輸入。</p>
+            <div id="hotkey-fields" class="hotkeys"></div>
+            <div class="row"><button type="button" id="btn-reset-hotkeys" class="small">恢復預設快捷鍵</button></div>
+          </details>
 
-          <h3>快捷鍵</h3>
-          <div id="hotkey-fields" class="hotkeys"></div>
-          <p class="muted">格式例如 Ctrl+Shift+Enter、Ctrl+Alt+ArrowUp、Ctrl+Backslash。</p>
+          <details>
+            <summary>網路與隱私</summary>
+            <label>Proxy（選填，例如 http://127.0.0.1:7890；留空 = 使用系統設定）
+              <input name="proxy" placeholder="http://主機:連接埠" />
+            </label>
+            <p class="muted">所有連線都使用 TLS 加密；Proxy 只轉送加密後的資料。變更 Proxy 後請重新啟動程式，AI 請求才會套用。
+              程式不收集任何使用紀錄或遙測。選「本機 Whisper」時聲音完全不離開這台電腦；截圖只在要求回答時送往 Claude。</p>
+          </details>
 
           <div id="settings-error" class="error" hidden></div>
           <div class="row sticky">
