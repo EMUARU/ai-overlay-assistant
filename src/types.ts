@@ -41,6 +41,7 @@ export interface Settings {
   autoAnswerDelayMs: number;
   opacity: number;
   fontSize: number;
+  transcriptFontSize: number;
   /** Hidden from screen capture / sharing / recording. */
   stealth: boolean;
   proxy: string;

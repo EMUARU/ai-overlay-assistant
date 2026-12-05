@@ -18,7 +18,8 @@ describe("buildSystemPrompt", () => {
   it("adds the preset's instructions", () => {
     expect(buildSystemPrompt(base)).toContain("STAR");
     const coding = buildSystemPrompt({ ...base, promptPreset: "coding" });
-    expect(coding).toContain("時間與空間複雜度");
+    expect(coding).toContain("**參考程式碼**");
+    expect(coding).toContain("**測試**");
     expect(coding).not.toContain("STAR");
   });
 
@@ -29,6 +30,7 @@ describe("buildSystemPrompt", () => {
     }
     expect(s).toContain("<user_instructions>\n回答一律用條列，最多五點\n</user_instructions>");
     expect(s).toContain("以使用者的指示為準");
+    expect(s).toContain("第一行用**粗體**"); // general format still applies
   });
 
   it("custom instructions are added after a preset", () => {
@@ -52,7 +54,7 @@ describe("buildUserContent", () => {
     expect(blocks[1].type).toBe("text");
     const text = (blocks[1] as { text: string }).text;
     expect(text).toContain("<transcript>\n對方：自我介紹一下\n</transcript>");
-    expect(text).toContain("現在可以直接說出口的回答");
+    expect(text).toContain("依照回答格式");
   });
 
   it("free questions use the question as the task", () => {

@@ -11,11 +11,15 @@
         <span class="title" data-tauri-drag-region>AI Overlay</span>
         <span id="status" class="status" data-tauri-drag-region></span>
         <span class="tools">
-          <button id="btn-auto" class="icon" title="自動回答：對方問完問題時自動回答">⚡</button>
-          <button id="btn-stealth" class="icon" title="隱身模式：開啟時截圖、螢幕分享、錄影都看不到這個視窗（Ctrl+Shift+H）">👁</button>
           <button id="btn-listen" class="icon" title="開始 / 停止聆聽（Ctrl+Shift+L）">🎙</button>
+          <button id="btn-auto" class="icon" title="自動回答：對方問完問題時自動回答">⚡</button>
+          <button id="btn-stealth" class="icon" title="隱身模式（Ctrl+Shift+H）">👁</button>
           <button id="btn-settings" class="icon" title="設定">⚙</button>
-          <button id="btn-hide" class="icon" title="隱藏（Ctrl+\）">✕</button>
+        </span>
+        <span class="window-controls">
+          <button id="btn-minimize" class="win" title="最小化到系統匣（Ctrl+\ 或點系統匣圖示叫回）">—</button>
+          <button id="btn-maximize" class="win" title="最大化">□</button>
+          <button id="btn-close" class="win close" title="結束程式">✕</button>
         </span>
       </header>
       <div id="banner" class="banner" hidden></div>
@@ -30,6 +34,7 @@
           </div>
         </div>
         <div id="transcript" class="box transcript" aria-live="polite"></div>
+        <div id="splitter" class="splitter" title="拖曳調整逐字稿與回答的高度；雙擊收合 / 展開逐字稿"></div>
         <div id="actions" class="actions">
           <select id="preset" title="回答情境：決定 AI 的回答方式"></select>
           <button data-mode="assist" class="primary" title="Ctrl+Shift+Enter">建議回答</button>
@@ -44,6 +49,10 @@
           <button id="btn-copy" title="複製目前的回答">複製</button>
           <button id="btn-export" title="把逐字稿與所有回答複製成 Markdown">匯出</button>
           <button id="btn-clear" title="清除逐字稿與對話">清除</button>
+          <span class="font-size">
+            <button id="btn-font-down" class="small" title="縮小回答字體">A−</button>
+            <button id="btn-font-up" class="small" title="放大回答字體">A+</button>
+          </span>
         </div>
         <div id="answer" class="box answer markdown"></div>
         <form id="ask">
@@ -109,7 +118,7 @@
 
           <details open>
             <summary>自動回答</summary>
-            <label class="check"><input type="checkbox" name="autoAnswer" />對方問完問題時自動截圖並回答</label>
+            <label class="check"><input type="checkbox" name="autoAnswer" />對方問完問題時自動截圖並回答（立即生效，和標題列 ⚡ 同一個開關）</label>
             <label>問題結束後等待多久才回答（毫秒，越短越快、越長越不會打斷對方）
               <input type="number" name="autoAnswerDelayMs" min="300" max="5000" step="100" />
             </label>
@@ -157,12 +166,13 @@
 
           <details open>
             <summary>隱身與外觀</summary>
-            <label class="check"><input type="checkbox" name="stealth" />隱身模式：截圖、螢幕分享、錄影都看不到這個視窗</label>
-            <p class="muted">要自己截圖或錄影示範時可以暫時關掉（主畫面 👁 按鈕、Ctrl+Shift+H 或系統匣選單也能切換）。</p>
+            <label class="check"><input type="checkbox" name="stealth" />隱身模式：截圖、螢幕分享、錄影都看不到這個視窗（立即生效）</label>
+            <p class="muted">和標題列 👁 按鈕、Ctrl+Shift+H、系統匣選單是同一個開關。要自己截圖或錄影示範時暫時關掉，用完再打開。</p>
             <label>透明度 <span id="opacity-value"></span>
               <input type="range" name="opacity" min="0.3" max="1" step="0.05" />
             </label>
-            <label>字體大小（px） <input type="number" name="fontSize" min="11" max="22" step="1" /></label>
+            <label>回答字體大小（px，主畫面 A− / A+ 也能調） <input type="number" name="fontSize" min="11" max="22" step="1" /></label>
+            <label>逐字稿字體大小（px） <input type="number" name="transcriptFontSize" min="10" max="22" step="1" /></label>
           </details>
 
           <details>

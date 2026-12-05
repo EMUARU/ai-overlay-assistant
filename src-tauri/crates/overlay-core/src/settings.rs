@@ -127,6 +127,8 @@ pub struct Settings {
     pub auto_answer_delay_ms: u32,
     pub opacity: f32,
     pub font_size: u32,
+    /// Font size of the transcript pane (px).
+    pub transcript_font_size: u32,
     /// Hide the overlay from screen capture, sharing and recording.
     pub stealth: bool,
     /// Optional HTTP proxy for every connection (`http://host:port`); empty = system default.
@@ -165,6 +167,7 @@ impl Default for Settings {
             auto_answer_delay_ms: 1_200,
             opacity: 0.85,
             font_size: 13,
+            transcript_font_size: 12,
             stealth: true,
             proxy: String::new(),
             hotkeys: Hotkeys::default(),
@@ -220,6 +223,9 @@ impl Settings {
         }
         if !(11..=22).contains(&self.font_size) {
             errors.push("字體大小必須介於 11 與 22 之間".into());
+        }
+        if !(10..=22).contains(&self.transcript_font_size) {
+            errors.push("逐字稿字體大小必須介於 10 與 22 之間".into());
         }
         if !valid_workspace_id(&self.anthropic_workspace_id) {
             errors.push("Workspace ID 格式應為 wrkspc_ 開頭（可留空）".into());
@@ -369,7 +375,8 @@ mod tests {
         s.proxy = "socks5://x:1".into();
         s.anthropic_workspace_id = "my workspace".into();
         s.prompt_preset = "poetry".into();
-        assert_eq!(s.validate().unwrap_err().len(), 10);
+        s.transcript_font_size = 40;
+        assert_eq!(s.validate().unwrap_err().len(), 11);
     }
 
     #[test]
@@ -393,6 +400,7 @@ mod tests {
         assert_eq!(json["fontSize"], 13);
         assert_eq!(json["anthropicWorkspaceId"], "");
         assert_eq!(json["stealth"], true);
+        assert_eq!(json["transcriptFontSize"], 12);
         assert_eq!(json["promptPreset"], "interview");
         assert_eq!(json["outputDevice"], "");
         assert_eq!(json["hotkeys"]["toggleStealth"], "Ctrl+Shift+H");

@@ -70,6 +70,12 @@ impl WhisperEngine {
         }
         params.set_n_threads(self.threads);
         params.set_no_context(true);
+        // whisper.cpp drops a segment as non-speech only when the no-speech
+        // probability is high *and* the decode is unconfident (OpenAI's rule).
+        // The no-speech probability alone is unreliable (an initial prompt or
+        // the turbo model inflate it), so it must not be used on its own.
+        params.set_no_speech_thold(0.6);
+        params.set_logprob_thold(-1.0);
         params.set_suppress_blank(true);
         params.set_print_special(false);
         params.set_print_progress(false);
@@ -82,18 +88,47 @@ impl WhisperEngine {
             .map_err(|e| format!("Whisper 辨識失敗：{e}"))?;
         let mut text = String::new();
         for segment in state.as_iter() {
-            // Skip segments Whisper itself thinks are not speech; this is where
-            // hallucinations on silence or music come from.
-            if segment.no_speech_probability() > 0.6 {
-                continue;
-            }
             if let Ok(s) = segment.to_str_lossy() {
-                text.push_str(s.trim());
+                let s = s.trim();
+                if !is_hallucination(s) {
+                    text.push_str(s);
+                }
             }
         }
         Ok(crate::deepgram::tidy_cjk_spacing(&text))
     }
 }
+
+/// Phrases Whisper is known to invent on music, noise or silence (learned from
+/// video subtitles). A segment that is only one of these is dropped.
+pub fn is_hallucination(s: &str) -> bool {
+    const PHRASES: &[&str] = &[
+        "字幕由Amara.org社群提供",
+        "字幕由Amara.org社区提供",
+        "請不吝點贊訂閱轉發打賞支持明鏡與點點欄目",
+        "请不吝点赞订阅转发打赏支持明镜与点点栏目",
+        "謝謝觀看",
+        "谢谢观看",
+        "感謝收看",
+        "感谢收看",
+        "訂閱",
+        "Thank you for watching",
+        "Thanks for watching",
+        "以下是繁體中文的逐字稿",
+        "以下是简体中文的逐字稿",
+    ];
+    fn norm(s: &str) -> String {
+        s.chars()
+            .filter(|c| !c.is_whitespace() && !matches!(c, '。' | '，' | '！' | '!' | '.' | ',' | '、' | '…'))
+            .collect::<String>()
+            .to_lowercase()
+    }
+    let n = norm(s);
+    !n.is_empty() && PHRASES.iter().any(|p| norm(p) == n)
+}
+
+/// Shown on the transcript while an utterance is being transcribed.
+pub const TRANSCRIBING: &str = "（辨識中…）";
 
 /// Blocking loop: read audio until the channel closes, emit one final
 /// transcript per detected utterance. Run it on a dedicated thread.
@@ -124,18 +159,45 @@ pub fn run_blocking(
                 let _ = seg_tx.send((seg, consumed));
             }
         });
+        let mut slow_segments = 0u32;
+        let mut warned_slow = false;
         for (seg, end) in seg_rx {
             let duration = seg.len() as f64 / 16_000.0;
             let start = end.saturating_sub(seg.len()) as f64 / 16_000.0;
-            match engine.transcribe(&seg) {
-                Ok(text) if !text.is_empty() => on_event(SttEvent::Transcript(Transcript {
-                    text,
-                    is_final: true,
-                    start,
-                    duration,
-                })),
-                Ok(_) => {}
-                Err(e) => on_event(SttEvent::Error(e)),
+            // Visible feedback: speech was heard and is being transcribed.
+            on_event(SttEvent::Transcript(Transcript {
+                text: TRANSCRIBING.into(),
+                is_final: false,
+                start,
+                duration,
+            }));
+            let began = std::time::Instant::now();
+            let result = engine.transcribe(&seg);
+            // A final (even an empty one) replaces the "transcribing" line.
+            let text = match result {
+                Ok(text) => text,
+                Err(e) => {
+                    on_event(SttEvent::Error(e));
+                    String::new()
+                }
+            };
+            on_event(SttEvent::Transcript(Transcript {
+                text,
+                is_final: true,
+                start,
+                duration,
+            }));
+            // Falling behind real time: the transcript would lag more and more.
+            if began.elapsed().as_secs_f64() > duration.max(1.0) * 1.5 {
+                slow_segments += 1;
+            } else {
+                slow_segments = 0;
+            }
+            if slow_segments >= 2 && !warned_slow {
+                warned_slow = true;
+                on_event(SttEvent::Error(
+                    "這台電腦跑目前的 Whisper 模型太慢，逐字稿會越來越延遲。建議改用較小的模型（small / base）或 Deepgram".into(),
+                ));
             }
         }
     });
@@ -145,6 +207,16 @@ pub fn run_blocking(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn known_hallucinations_are_dropped() {
+        assert!(is_hallucination("字幕由Amara.org社群提供"));
+        assert!(is_hallucination(" 謝謝觀看。"));
+        assert!(is_hallucination("Thanks for watching!"));
+        assert!(!is_hallucination("謝謝觀看我們的產品介紹，接下來是價格"));
+        assert!(!is_hallucination("你為什麼想換工作"));
+        assert!(!is_hallucination(""));
+    }
 
     #[test]
     fn language_mapping() {

@@ -44,13 +44,20 @@ fn transcribes_sample_through_vad_pipeline() {
     });
 
     let mut text = String::new();
-    run_blocking(&engine, rx, |e| {
-        if let SttEvent::Transcript(t) = e {
-            assert!(t.is_final);
+    let mut interim_before_final = 0;
+    run_blocking(&engine, rx, |e| match e {
+        SttEvent::Transcript(t) if t.is_final => {
             text.push_str(&t.text);
             text.push(' ');
         }
+        SttEvent::Transcript(t) => {
+            assert_eq!(t.text, overlay_core::whisper::TRANSCRIBING);
+            interim_before_final += 1;
+        }
+        SttEvent::Error(e) => panic!("unexpected error: {e}"),
+        _ => {}
     });
+    assert!(interim_before_final >= 1, "no transcribing indicator was shown");
     feeder.join().unwrap();
     let lower = text.to_lowercase();
     assert!(lower.contains("ask not what your country"), "transcript: {text}");

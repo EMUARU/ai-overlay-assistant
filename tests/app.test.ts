@@ -27,6 +27,7 @@ const defaults: Settings = {
   autoAnswerDelayMs: 1200,
   opacity: 0.85,
   fontSize: 13,
+  transcriptFontSize: 12,
   proxy: "",
   anthropicWorkspaceId: "",
   outputDevice: "",
@@ -74,6 +75,7 @@ function fakeBackend(overrides: Partial<Backend> = {}) {
     downloadModel: vi.fn(async () => {}),
     cancelDownload: vi.fn(async () => {}),
     hideOverlay: vi.fn(async () => {}),
+    toggleMaximize: vi.fn(async () => true),
     quitApp: vi.fn(async () => {}),
     frontendReady: vi.fn(async () => {}),
     on: vi.fn(async (event: string, h: (p: never) => void) => {
@@ -215,7 +217,7 @@ describe("App", () => {
     await vi.waitFor(() => expect(($("#output-device") as HTMLSelectElement).options.length).toBe(3));
     expect($("#output-device").textContent).toContain("Windows 預設（喇叭 (Realtek)）");
     expect(($("#settings-preset") as HTMLSelectElement).value).toBe("interview");
-    expect($("#preset-description").textContent).toContain("面試");
+    expect($("#preset-description").textContent).toContain("STAR");
     expect($("#anthropic-status").textContent).toContain("未設定");
     expect($("#whisper-model").textContent).toContain("✓ 已下載");
 
@@ -369,6 +371,38 @@ describe("App", () => {
     expect($("#status").textContent).not.toContain("未隱身");
   });
 
+  it("stealth stays in sync between the header, the open settings form and hotkeys", async () => {
+    const { backend, emit } = await setup();
+    $("#btn-settings").click();
+    await vi.waitFor(() => expect($("#settings-view").hidden).toBe(false));
+    const box = document.querySelector<HTMLInputElement>('input[name="stealth"]')!;
+    expect(box.checked).toBe(true);
+    // Toggled by the hotkey / tray while the form is open.
+    emit("settings-changed", { ...defaults, stealth: false });
+    expect(box.checked).toBe(false);
+    expect($("#btn-stealth").textContent).toBe("📷");
+    // The checkbox applies at once, without pressing save.
+    box.checked = true;
+    box.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalledTimes(1));
+    expect((backend.saveSettings as ReturnType<typeof vi.fn>).mock.calls[0][0].stealth).toBe(true);
+    expect($("#btn-stealth").textContent).toBe("👁");
+    // Saving the form afterwards keeps the current state instead of a stale one.
+    ($("#settings-form") as HTMLFormElement).dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalledTimes(2));
+    expect((backend.saveSettings as ReturnType<typeof vi.fn>).mock.calls[1][0].stealth).toBe(true);
+  });
+
+  it("window controls: minimize hides, maximize toggles, close quits", async () => {
+    const { backend } = await setup();
+    $("#btn-minimize").click();
+    expect(backend.hideOverlay).toHaveBeenCalledOnce();
+    $("#btn-maximize").click();
+    await vi.waitFor(() => expect($("#btn-maximize").title).toBe("還原視窗大小"));
+    $("#btn-close").click();
+    expect(backend.quitApp).toHaveBeenCalledOnce();
+  });
+
   it("switching the preset in the main window saves it and changes the prompt", async () => {
     const { backend, requests, emit } = await setup();
     const preset = $("#preset") as HTMLSelectElement;
@@ -378,7 +412,7 @@ describe("App", () => {
     await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalled());
     emit("hotkey", "assist");
     await vi.waitFor(() => expect(requests).toHaveLength(1));
-    expect(requests[0].body.system[0].text).toContain("時間與空間複雜度");
+    expect(requests[0].body.system[0].text).toContain("**參考程式碼**");
   });
 
   it("shows audio meters and connection state while listening", async () => {
@@ -426,6 +460,24 @@ describe("App", () => {
     const saved = (backend.saveSettings as ReturnType<typeof vi.fn>).mock.calls[0][0] as Settings;
     expect(saved.autoAnswer).toBe(false);
     expect($("#status").textContent).not.toContain("自動回答");
+  });
+
+  it("each code block gets a copy button", async () => {
+    document.body.innerHTML = "";
+    const { emit, copied } = await setup({}, ["**思路**：位元運算\n\n```c\nint f(void) { return 1; }\n```\n"]);
+    emit("hotkey", "assist");
+    await vi.waitFor(() => expect(document.querySelector("#answer pre .copy-code")).not.toBeNull());
+    (document.querySelector("#answer pre .copy-code") as HTMLElement).click();
+    await vi.waitFor(() => expect(copied).toHaveLength(1));
+    expect(copied[0].trim()).toBe("int f(void) { return 1; }");
+  });
+
+  it("A− / A+ change the answer font size and save it", async () => {
+    const { backend } = await setup();
+    $("#btn-font-up").click();
+    await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalled());
+    expect((backend.saveSettings as ReturnType<typeof vi.fn>).mock.calls[0][0].fontSize).toBe(14);
+    await vi.waitFor(() => expect(document.documentElement.style.getPropertyValue("--font-size")).toBe("14px"));
   });
 
   it("copies the answer and exports the session", async () => {

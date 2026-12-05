@@ -190,7 +190,7 @@ export class App {
         this.settings = s;
         this.applyAppearance(s);
         this.applyAuto(s);
-        this.el<HTMLSelectElement>("#preset").value = s.promptPreset;
+        this.syncLiveControls();
         this.renderStatus();
       }),
     ]);
@@ -200,7 +200,7 @@ export class App {
     }
     const keys = await b.secretStatus();
     if (keys.anthropic === "missing") {
-      this.showBanner("尚未設定 Anthropic 金鑰：按右上角 ⚙ 設定。", "info");
+      this.showBanner("尚未設定 Anthropic 金鑰：按右上角 ⚙ 設定。", "info", true);
     }
     await b.frontendReady();
   }
@@ -219,6 +219,17 @@ export class App {
     const preset = this.el<HTMLSelectElement>("#preset");
     preset.addEventListener("change", () => void this.changeSetting({ promptPreset: preset.value as PromptPreset }));
     this.el("#btn-prev").addEventListener("click", () => this.showHistory(-1));
+    this.el("#btn-font-down").addEventListener("click", () => void this.bumpFont(-1));
+    this.el("#btn-font-up").addEventListener("click", () => void this.bumpFont(1));
+    this.el("#answer").addEventListener("click", (e) => {
+      const btn = (e.target as HTMLElement).closest(".copy-code");
+      const code = btn?.parentElement?.querySelector("code") ?? btn?.parentElement;
+      if (btn && code) {
+        const text = (code.textContent ?? "").replace(/複製程式碼$/, "");
+        void this.copy(text, "已複製程式碼");
+      }
+    });
+    this.bindSplitter();
     this.el("#btn-next").addEventListener("click", () => this.showHistory(1));
     this.el("#btn-stop").addEventListener("click", () => this.stopRun());
     this.el<HTMLFormElement>("#ask").addEventListener("submit", (e) => {
@@ -231,7 +242,9 @@ export class App {
     });
     this.el("#btn-listen").addEventListener("click", () => void this.toggleListening());
     this.el("#btn-settings").addEventListener("click", () => void this.openSettings());
-    this.el("#btn-hide").addEventListener("click", () => void this.backend.hideOverlay());
+    this.el("#btn-minimize").addEventListener("click", () => void this.backend.hideOverlay());
+    this.el("#btn-maximize").addEventListener("click", () => void this.toggleMaximize());
+    this.el("#btn-close").addEventListener("click", () => void this.backend.quitApp());
     this.el("#banner").addEventListener("click", () => this.hideBanner());
 
     const form = this.el<HTMLFormElement>("#settings-form");
@@ -252,6 +265,12 @@ export class App {
     });
     const settingsPreset = this.el<HTMLSelectElement>("#settings-preset");
     settingsPreset.addEventListener("change", () => this.renderPresetDescription());
+    // Toggles that are also in the header apply at once, so every control
+    // always shows the same state (one source of truth: this.settings).
+    for (const name of ["stealth", "autoAnswer"] as const) {
+      const box = form.elements.namedItem(name) as HTMLInputElement;
+      box.addEventListener("change", () => void this.changeSetting({ [name]: box.checked }));
+    }
     const opacity = form.elements.namedItem("opacity") as HTMLInputElement;
     opacity.addEventListener("input", () => {
       this.applyOpacity(Number(opacity.value));
@@ -301,11 +320,17 @@ export class App {
     this.doc.body.classList.toggle("click-through", this.clickThrough);
   }
 
-  showBanner(message: string, kind: "error" | "info"): void {
+  private bannerTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Errors stay until clicked or replaced; info messages fade after a few seconds. */
+  showBanner(message: string, kind: "error" | "info", sticky = false): void {
     const b = this.el("#banner");
     b.textContent = message;
     b.className = `banner ${kind}`;
+    b.title = "點一下關閉";
     b.hidden = false;
+    if (this.bannerTimer) clearTimeout(this.bannerTimer);
+    this.bannerTimer = kind === "info" && !sticky ? setTimeout(() => this.hideBanner(), 6000) : null;
   }
 
   hideBanner(): void {
@@ -315,6 +340,7 @@ export class App {
   private applyAppearance(s: Settings): void {
     this.applyOpacity(s.opacity);
     this.doc.documentElement.style.setProperty("--font-size", `${s.fontSize}px`);
+    this.doc.documentElement.style.setProperty("--transcript-font-size", `${s.transcriptFontSize}px`);
   }
 
   private applyAuto(s: Settings): void {
@@ -334,6 +360,73 @@ export class App {
     }
   }
 
+  /**
+   * Settings that can change outside the settings form (header buttons,
+   * hotkeys, tray): mirror them into every control that shows them, so an
+   * open form never shows, or saves back, a stale value.
+   */
+  private syncLiveControls(): void {
+    const s = this.settings;
+    this.el<HTMLSelectElement>("#preset").value = s.promptPreset;
+    this.field("stealth").checked = s.stealth;
+    this.field("autoAnswer").checked = s.autoAnswer;
+    this.field("promptPreset").value = s.promptPreset;
+    this.field("fontSize").value = String(s.fontSize);
+    this.renderPresetDescription();
+  }
+
+  private async toggleMaximize(): Promise<void> {
+    try {
+      const maximized = await this.backend.toggleMaximize();
+      const btn = this.el("#btn-maximize");
+      btn.textContent = maximized ? "❐" : "□";
+      btn.title = maximized ? "還原視窗大小" : "最大化";
+    } catch (e) {
+      this.showBanner(String(e), "error");
+    }
+  }
+
+  private async bumpFont(step: number): Promise<void> {
+    const size = Math.max(11, Math.min(22, this.settings.fontSize + step));
+    if (size === this.settings.fontSize) return;
+    await this.changeSetting({ fontSize: size });
+  }
+
+  /** Drag to resize the transcript pane; double-click to collapse / expand it. Remembered locally. */
+  private bindSplitter(): void {
+    const splitter = this.el("#splitter");
+    const box = this.el("#transcript");
+    const KEY = "transcriptHeight";
+    const apply = (h: number | null) => {
+      box.style.flex = h === null ? "" : `0 0 ${Math.round(h)}px`;
+    };
+    const saved = Number(globalThis.localStorage?.getItem(KEY));
+    if (saved > 0) apply(saved);
+    splitter.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      const startY = e.clientY;
+      const startH = box.getBoundingClientRect().height;
+      splitter.classList.add("dragging");
+      splitter.setPointerCapture?.(e.pointerId);
+      const move = (ev: PointerEvent) => apply(Math.max(28, startH + ev.clientY - startY));
+      const up = () => {
+        splitter.classList.remove("dragging");
+        splitter.removeEventListener("pointermove", move);
+        splitter.removeEventListener("pointerup", up);
+        globalThis.localStorage?.setItem(KEY, String(box.getBoundingClientRect().height));
+      };
+      splitter.addEventListener("pointermove", move);
+      splitter.addEventListener("pointerup", up);
+    });
+    splitter.addEventListener("dblclick", () => {
+      const collapsed = box.style.flex === "0 0 28px";
+      const h = collapsed ? null : 28;
+      apply(h);
+      if (h === null) globalThis.localStorage?.removeItem(KEY);
+      else globalThis.localStorage?.setItem(KEY, String(h));
+    });
+  }
+
   /** Save one or more settings right away (main-window toggles). */
   private async changeSetting(patch: Partial<Settings>): Promise<boolean> {
     const next = { ...this.settings, ...patch };
@@ -341,12 +434,13 @@ export class App {
       await this.backend.saveSettings(next);
       this.settings = next;
       this.applyAuto(next);
-      this.el<HTMLSelectElement>("#preset").value = next.promptPreset;
+      this.applyAppearance(next);
+      this.syncLiveControls();
       this.renderStatus();
       return true;
     } catch (e) {
       this.showBanner(String(e), "error");
-      this.el<HTMLSelectElement>("#preset").value = this.settings.promptPreset;
+      this.syncLiveControls();
       return false;
     }
   }
@@ -360,7 +454,14 @@ export class App {
       row.hidden = speaker === "me" && !this.settings?.captureMic;
       const st = this.sttState[speaker];
       const label = row.querySelector<HTMLElement>(".state")!;
-      label.textContent = st ? STT_STATE_LABEL[st.state] : "連線中…";
+      const local = this.settings?.sttEngine === "whisper";
+      label.textContent = st
+        ? st.state === "connected" && local
+          ? "本機辨識中"
+          : STT_STATE_LABEL[st.state]
+        : local
+          ? "載入中…"
+          : "連線中…";
       label.title = st?.message ?? "";
       label.classList.toggle("bad", !!st && st.state !== "connected");
       if (!this.listening) row.querySelector<HTMLElement>(".fill")!.style.width = "0%";
@@ -465,13 +566,18 @@ export class App {
       box.append(p);
       return;
     }
+    let prev: string | null = null;
     for (const line of this.store.all()) {
       const row = this.doc.createElement("div");
-      row.className = `line ${line.speaker}${line.isFinal ? "" : " interim"}`;
+      // Consecutive lines from the same speaker read as one block.
+      const same = prev === line.speaker ? " same-speaker" : "";
+      prev = line.speaker;
+      row.className = `line ${line.speaker}${line.isFinal ? "" : " interim"}${same}`;
       const who = this.doc.createElement("span");
       who.className = "who";
       who.textContent = SPEAKER_LABEL[line.speaker];
       const text = this.doc.createElement("span");
+      text.className = "text";
       text.textContent = line.text;
       row.append(who, text);
       box.append(row);
@@ -505,7 +611,10 @@ export class App {
   async toggleListening(): Promise<void> {
     try {
       if (this.listening) await this.backend.stopListening();
-      else await this.backend.startListening();
+      else {
+        if (this.settings.sttEngine === "whisper") this.showBanner("正在載入本機 Whisper 模型，第一次可能要幾秒鐘…", "info");
+        await this.backend.startListening();
+      }
     } catch (e) {
       this.showBanner(String(e), "error");
     }
@@ -524,8 +633,16 @@ export class App {
     this.schedule(() => {
       this.renderPending = false;
       const box = this.el("#answer");
+      const follow = box.scrollHeight - box.scrollTop - box.clientHeight < 40 || this.assistant.busy;
       box.innerHTML = renderMarkdown(this.answerText);
-      box.scrollTop = box.scrollHeight;
+      for (const pre of box.querySelectorAll("pre")) {
+        const btn = this.doc.createElement("button");
+        btn.type = "button";
+        btn.className = "copy-code";
+        btn.textContent = "複製程式碼";
+        pre.append(btn);
+      }
+      if (follow) box.scrollTop = box.scrollHeight;
     });
   }
 
@@ -657,6 +774,7 @@ export class App {
     this.field("autoAnswer").checked = s.autoAnswer;
     this.field("autoAnswerDelayMs").value = String(s.autoAnswerDelayMs);
     this.field("fontSize").value = String(s.fontSize);
+    this.field("transcriptFontSize").value = String(s.transcriptFontSize);
     this.applyOpacity(s.opacity);
 
     const hk = this.el("#hotkey-fields");
@@ -706,6 +824,7 @@ export class App {
       autoAnswer: this.field("autoAnswer").checked,
       autoAnswerDelayMs: Number(this.field("autoAnswerDelayMs").value),
       fontSize: Number(this.field("fontSize").value),
+      transcriptFontSize: Number(this.field("transcriptFontSize").value),
       proxy: this.field("proxy").value.trim(),
       anthropicWorkspaceId: this.field("anthropicWorkspaceId").value.trim(),
       hotkeys,

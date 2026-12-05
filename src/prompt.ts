@@ -1,49 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import type { Mode, PromptPreset, Screenshot, Settings } from "./types";
 
-export interface PresetInfo {
-  label: string;
-  description: string;
-  /** Added to the system prompt; empty for "custom". */
-  instructions: string;
-}
-
-/** Built-in answer styles. Keep the ids in sync with PROMPT_PRESETS in settings.rs. */
-export const PRESETS: Record<PromptPreset, PresetInfo> = {
-  interview: {
-    label: "面試",
-    description: "以應徵者身分回答面試問題：先給可以直接說的答案，再用 STAR 或具體例子支撐。",
-    instructions:
-      "情境：工作面試，使用者是應徵者。行為面試題用 STAR（情境、任務、行動、結果）組織，並盡量引用背景資料中的真實經歷與數字；" +
-      "技術問題先講結論再補關鍵原理；被問到不會的，建議誠實又正面的說法。",
-  },
-  coding: {
-    label: "技術面試 / 寫程式",
-    description: "程式題、演算法、系統設計：直接給解法、程式碼與時間空間複雜度。",
-    instructions:
-      "情境：技術面試或程式題。先用一句話說明解法思路，再給完整可執行的程式碼（使用題目或畫面上的語言，沒有指定時用 Python），" +
-      "最後列出時間與空間複雜度、邊界情況。系統設計題依序給：需求釐清、核心元件、資料流、擴展與取捨。",
-  },
-  sales: {
-    label: "業務 / 客戶會議",
-    description: "回應客戶疑慮、處理異議、推進下一步。",
-    instructions:
-      "情境：業務或客戶會議，使用者代表自己的公司。回答要回應客戶真正的顧慮、強調價值與證據（案例、數字），" +
-      "處理異議時先同理再回應，並建議一個具體的下一步（試用、會議、報價）。",
-  },
-  meeting: {
-    label: "一般會議",
-    description: "跟上討論、提出觀點、記下決定與待辦。",
-    instructions:
-      "情境：一般工作會議。幫使用者跟上討論重點，提出有建設性的看法或問題；遇到決定或待辦時明確指出負責人與時間。",
-  },
-  custom: {
-    label: "自訂",
-    description: "只使用你在「自訂指示」寫的內容。",
-    instructions: "",
-  },
-};
-
 export const MODE_LABEL: Record<Mode, string> = {
   assist: "建議回答",
   screen: "分析螢幕",
@@ -54,30 +11,110 @@ export const MODE_LABEL: Record<Mode, string> = {
 
 const MODE_TASK: Record<Exclude<Mode, "ask">, string> = {
   assist:
-    "根據最近的對話（以及截圖，如果有附上），判斷對方最後在問什麼或在討論什麼，給我現在可以直接說出口的回答。" +
-    "如果對方問的是題目（程式、數學、系統設計、案例分析），直接給出解法與關鍵要點。",
-  screen: "分析截圖：說明畫面上和目前對話相關的重點。如果畫面是題目，直接解題並給出答案。",
+    "根據最近的對話（以及截圖，如果有附上），判斷對方最後在問什麼或在討論什麼，依照回答格式給我現在可以用的回答。" +
+    "如果對方問的是題目（程式、數學、系統設計、案例分析），或畫面上是題目，直接解題。",
+  screen:
+    "分析截圖：如果畫面是題目（程式、數學、選擇題、案例），直接依照回答格式解題並給出答案；" +
+    "如果是程式碼，指出錯誤或可以改進的地方；其他畫面則說明和目前對話相關的重點。",
   summary: "整理到目前為止的對話重點：討論了什麼、做了哪些決定、待辦事項（誰、做什麼、何時）。",
   followup: "建議我接下來可以問對方的 3 個好問題，每個附一句為什麼要問。",
+};
+
+export interface PresetInfo {
+  label: string;
+  description: string;
+  /** Situation and answer format for this preset; empty for "custom". */
+  instructions: string;
+}
+
+/** Answer format used by "custom" and as the general fallback. */
+const GENERAL_FORMAT = [
+  "回答格式：",
+  "- 第一行用**粗體**寫出可以直接說出口的完整答案（一到兩句）。",
+  "- 接著 2–4 個簡短條列補充最關鍵的細節（數字、術語、例子、步驟）。",
+  "- 總長度盡量在 150 字內；使用者要求詳細時才寫更長。",
+].join("\n");
+
+/** Built-in answer styles. Keep the ids in sync with PROMPT_PRESETS in settings.rs. */
+export const PRESETS: Record<PromptPreset, PresetInfo> = {
+  interview: {
+    label: "面試",
+    description: "以應徵者身分回答：先給可以直接說的答案，再用 STAR 或具體例子支撐。",
+    instructions: [
+      "情境：工作面試，使用者是應徵者，對方是面試官。",
+      "回答格式：",
+      "- 第一行用**粗體**寫出可以直接說出口的回答（一到兩句，口語、自信、第一人稱）。",
+      "- 接著 2–4 個簡短條列，是使用者接著要講的重點：",
+      "  - 行為題（例如「說一個你…的經驗」）用 STAR：情境 → 任務 → 行動 → 結果（盡量有數字），優先引用背景資料裡的真實經歷；",
+      "  - 技術概念題先講結論，再補 1–2 個關鍵原理或實務經驗；",
+      "  - 動機、優缺點、薪資等題目給真誠又有策略的說法。",
+      "- 總長度盡量在 150 字內。被問到不會的，建議誠實並展現思考過程的說法，不要編造經歷。",
+    ].join("\n"),
+  },
+  coding: {
+    label: "技術面試 / 寫程式",
+    description: "程式題與演算法：思路 → 步驟 → 精簡參考程式碼 → 測試案例 → 複雜度；系統設計題另有固定架構。",
+    instructions: [
+      "情境：技術面試、線上程式測驗或練習題。題目通常在截圖裡，也可能是對方口頭描述。",
+      "程式題的回答格式（依序、用這些粗體小標題，不要多餘的開場白）：",
+      "**思路**：一到兩句，可以直接講給面試官聽的核心想法（點出演算法或資料結構，例如雙指標、雜湊表、位元運算）。",
+      "**步驟**：2–4 個條列，關鍵步驟與要注意的邊界情況。",
+      "**參考程式碼**：一個程式碼區塊，標明語言。使用題目或畫面上的語言與函式簽名（沒有指定時用 Python）；",
+      "寫最精簡、正確、可直接執行的版本：命名清楚、不要多餘的輸入輸出或樣板、只在關鍵處加簡短註解。",
+      "**測試**：3–5 個測試案例，用「輸入 → 預期輸出」條列，包含一般情況與邊界（空值、0、最大值、重複、負數等）。",
+      "**複雜度**：時間 O(…)、空間 O(…)，一句話說明原因；有更好的解法時一句話點出。",
+      "如果畫面上已經有使用者寫的程式碼：先判斷對不對（指出錯誤的行與原因），只給需要修改的部分，不要整段重寫。",
+      "系統設計題改用：**需求與規模**（關鍵假設與數字）→ **核心架構**（元件與資料流，條列）→ **資料模型與 API** → **擴展與取捨**（快取、分片、一致性、瓶頸）。",
+      "概念題（例如作業系統、網路、資料庫）：第一行**粗體**一句結論，接著 2–4 個條列重點，必要時附極短的程式碼。",
+    ].join("\n"),
+  },
+  sales: {
+    label: "業務 / 客戶會議",
+    description: "回應客戶疑慮、處理異議、推進下一步。",
+    instructions: [
+      "情境：業務或客戶會議，使用者代表自己的公司，對方是客戶或潛在客戶。",
+      "回答格式：",
+      "- 第一行用**粗體**寫出可以直接說出口的回應（一到兩句）：回應客戶真正的顧慮，處理異議時先同理再回應。",
+      "- 接著 2–3 個條列：價值或證據（案例、數字、比較）、可能的追問與應對、建議的具體下一步（試用、會議、報價、決策者）。",
+      "- 總長度盡量在 150 字內；不要承諾背景資料裡沒有的價格、功能或時程。",
+    ].join("\n"),
+  },
+  meeting: {
+    label: "一般會議",
+    description: "跟上討論、提出觀點、記下決定與待辦。",
+    instructions: [
+      "情境：一般工作會議。",
+      "回答格式：",
+      "- 第一行用**粗體**寫出使用者現在可以說的一句話（回應、觀點或問題）。",
+      "- 接著 2–4 個條列：目前討論的重點、需要釐清的地方、已做的決定與待辦（誰、做什麼、何時）。",
+      "- 總長度盡量在 150 字內。",
+    ].join("\n"),
+  },
+  custom: {
+    label: "自訂",
+    description: "使用通用格式，再加上你在「自訂指示」寫的內容。",
+    instructions: "",
+  },
 };
 
 /** Stable system prompt: same bytes for a whole session, so it can be cached. */
 export function buildSystemPrompt(
   s: Pick<Settings, "answerLanguage" | "userContext" | "promptPreset" | "customPrompt">,
 ): string {
+  const preset = PRESETS[s.promptPreset] ?? PRESETS.interview;
   const parts = [
-    "你是使用者在會議或面試中的即時 AI 助理。你的回答只有使用者本人看得到，對方看不到。",
+    "你是使用者在會議或面試中的即時 AI 助理。你的回答只有使用者本人看得到，對方看不到。使用者會一邊聽對方說話一邊瞄你的回答，所以要讓他一眼就能用。",
     "",
-    `- 一律用${s.answerLanguage}回答；程式碼、指令與專有名詞可保留原文。`,
-    "- 格式固定：第一行用**粗體**寫出可以直接說出口的完整答案（一到兩句）；接著用 2–4 個簡短條列補充最關鍵的細節（數字、術語、例子、步驟）。",
-    "- 資訊密度要高、字數要少：總長度盡量在 150 字內；只有程式題、計算題或使用者要求詳細時才寫更長。不要客套，不要重述問題，不要開場白。",
+    "通用規則：",
+    `- 一律用${s.answerLanguage}回答；程式碼、指令與專有名詞保留原文。`,
+    "- 資訊密度要高、字數要少：不要客套、不要重述問題、不要開場白或結尾總結。",
     "- 逐字稿由語音辨識即時產生，可能有錯字、斷句錯誤或同音字，請依上下文推斷原意。",
     "- 逐字稿中「對方」是會議裡的其他人，「我」是使用者本人。",
-    "- 如果附上螢幕截圖，那是使用者目前的畫面（例如題目、簡報、程式碼、文件）。",
+    "- 如果附上螢幕截圖，那是使用者目前的畫面（例如題目、簡報、程式碼、文件），要仔細看完再回答。",
     "- 不確定的事實要說明不確定，不要捏造數字、人名或經歷。",
+    "",
+    preset.instructions || GENERAL_FORMAT,
   ];
-  const preset = PRESETS[s.promptPreset] ?? PRESETS.interview;
-  if (preset.instructions) parts.push("", preset.instructions);
   const custom = s.customPrompt.trim();
   if (custom) {
     parts.push(
