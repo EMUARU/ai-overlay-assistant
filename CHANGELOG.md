@@ -22,6 +22,7 @@
 
 ### 文件
 - v0.2.0 收尾：README 安裝改成從 CI 下載（尚未建立 Release）並補上 GPU 版建置指令；CHANGELOG 移除不存在的 tag 連結；SPEC 人工驗收清單補上 GPU、音量與靈敏度、狀態列、Deepgram 模型選單、載入提示；技術亮點的測試數更新（#54）。
+- 授權改為 PolyForm Noncommercial 1.0.0（個人、學習、研究可用，商用需聯絡作者；source-available，不是 OSI 開源），新增 SECURITY.md（私密漏洞回報）、CONTRIBUTING.md、CODE_OF_CONDUCT.md，README 加上授權段落。
 - 混合式敏捷流程：一週一輪的 Sprint（規劃、非同步站會、檢視、回顧）、Fibonacci 估點標籤、GitHub Projects 看板設定與 WIP 上限；Sprint 規劃 / 回顧範本、Sprint 0 回顧紀錄與 Sprint 1 規劃（草已確認）（#44）。
 - 看板建立步驟依實際 GitHub 介面修正（Status 選項與預設值、Create a project field、Auto-add 篩選），README 加上看板與 Sprint 紀錄連結。燃起圖 X 軸改用 Time；Sprint 1 註明 3 個項目已提前完成（承諾仍為 36 點）。估點改為開發者與審查者各自獨立估、點數以 Issue 標籤為唯一正本；#22 知識庫（13 點）拆成 #51、#52、#53。
 - UX 設計：視窗與區塊的統一控制方式（控制列、版面選單與版面預設、重新開始聆聽、記住視窗位置）設計（#33，使用者已核准）。

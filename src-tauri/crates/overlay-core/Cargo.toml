@@ -1,6 +1,7 @@
 [package]
 name = "overlay-core"
 version = "0.1.0"
+license = "PolyForm-Noncommercial-1.0.0"
 edition = "2021"
 description = "Platform-independent logic for the AI overlay assistant (no Tauri dependency)."
 
