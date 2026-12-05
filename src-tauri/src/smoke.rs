@@ -149,7 +149,12 @@ pub fn spawn(app: AppHandle, report: PathBuf) {
         let (visible, affinity, tool_window) = window_state(&app);
         let excluded = affinity == Some(EXCLUDE_FROM_CAPTURE);
         let exclusion_ok = exclusion.as_ref().map(|e| e.verified).unwrap_or(false);
-        let passed = frontend_ready && visible && excluded && tool_window && registered == 9 && exclusion_ok;
+        let passed = frontend_ready
+            && visible
+            && excluded
+            && tool_window
+            && registered == crate::settings::Hotkeys::default().entries().len()
+            && exclusion_ok;
         let body = json!({
             "passed": passed,
             "frontendReady": frontend_ready,

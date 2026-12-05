@@ -114,3 +114,24 @@ select option { background: #222; }
 .settings .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .settings .sticky { position: sticky; bottom: 0; padding: 6px 0; background: rgba(20, 20, 24, 0.95); }
 .hotkeys { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; }
+button:disabled { opacity: 0.35; cursor: default; }
+button.icon.stealth-off { background: rgba(255, 140, 60, 0.45); }
+.meters { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.meters[hidden] { display: none; }
+.meter { display: flex; align-items: center; gap: 6px; }
+.meter[hidden] { display: none; }
+.meter .who { width: 28px; font-weight: 600; }
+.meter .who.them { color: var(--them); }
+.meter .who.me { color: var(--me); }
+.meter .bar { flex: 1; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.meter .fill { display: block; height: 100%; width: 0; background: var(--me); transition: width 90ms linear; }
+.meter[data-speaker="them"] .fill { background: var(--them); }
+.meter .state { color: var(--muted); min-width: 64px; text-align: right; white-space: nowrap; }
+.meter .state.bad { color: var(--danger); }
+#preset { padding: 3px 6px; }
+.history { display: inline-flex; align-items: center; gap: 3px; }
+.settings details { border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px; padding: 4px 8px 8px; display: flex; flex-direction: column; gap: 6px; }
+.settings details > * + * { margin-top: 6px; }
+.settings summary { cursor: pointer; color: var(--accent); font-weight: 600; padding: 2px 0; }
+.hotkeys input.recording { border-color: var(--accent); }
+.status .stealth-warn { color: #ffb070; }

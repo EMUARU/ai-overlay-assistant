@@ -11,6 +11,8 @@ pub const LLM_MODELS: &[&str] = &["claude-opus-5-5", "claude-sonnet-5-5", "claud
 pub const LLM_EFFORTS: &[&str] = &["low", "medium", "high"];
 /// Deepgram language codes offered in the UI. `multi` is code-switching.
 pub const STT_LANGUAGES: &[&str] = &["zh-TW", "zh-CN", "en", "multi", "ja", "ko"];
+/// Built-in answer styles; the instructions for each live in the frontend (`src/prompt.ts`).
+pub const PROMPT_PRESETS: &[&str] = &["interview", "coding", "sales", "meeting", "custom"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -39,6 +41,7 @@ pub struct Hotkeys {
     pub move_down: String,
     pub move_left: String,
     pub move_right: String,
+    pub toggle_stealth: String,
 }
 
 impl Default for Hotkeys {
@@ -53,6 +56,7 @@ impl Default for Hotkeys {
             move_down: "Ctrl+Alt+ArrowDown".into(),
             move_left: "Ctrl+Alt+ArrowLeft".into(),
             move_right: "Ctrl+Alt+ArrowRight".into(),
+            toggle_stealth: "Ctrl+Shift+H".into(),
         }
     }
 }
@@ -70,10 +74,11 @@ pub enum HotkeyAction {
     MoveDown,
     MoveLeft,
     MoveRight,
+    ToggleStealth,
 }
 
 impl Hotkeys {
-    pub fn entries(&self) -> [(HotkeyAction, &str); 9] {
+    pub fn entries(&self) -> [(HotkeyAction, &str); 10] {
         use HotkeyAction::*;
         [
             (ToggleOverlay, &self.toggle_overlay),
@@ -85,6 +90,7 @@ impl Hotkeys {
             (MoveDown, &self.move_down),
             (MoveLeft, &self.move_left),
             (MoveRight, &self.move_right),
+            (ToggleStealth, &self.toggle_stealth),
         ]
     }
 }
@@ -97,6 +103,10 @@ pub struct Settings {
     pub deepgram_model: String,
     pub whisper_model: WhisperModel,
     pub capture_mic: bool,
+    /// System-audio (loopback) device name; empty = Windows default output.
+    pub output_device: String,
+    /// Microphone device name; empty = Windows default input.
+    pub input_device: String,
     pub llm_model: String,
     pub llm_effort: String,
     /// Claude Console workspace ID (`wrkspc_...`), sent as `anthropic-workspace-id`.
@@ -104,6 +114,10 @@ pub struct Settings {
     pub anthropic_workspace_id: String,
     /// How much of the most recent transcript goes into each prompt.
     pub transcript_context_chars: u32,
+    /// Answer style: one of `PROMPT_PRESETS`.
+    pub prompt_preset: String,
+    /// The user's own instructions, added after the preset (or used alone with `custom`).
+    pub custom_prompt: String,
     /// Free text the user wants the AI to know: resume, job description, notes.
     pub user_context: String,
     pub answer_language: String,
@@ -113,6 +127,8 @@ pub struct Settings {
     pub auto_answer_delay_ms: u32,
     pub opacity: f32,
     pub font_size: u32,
+    /// Hide the overlay from screen capture, sharing and recording.
+    pub stealth: bool,
     /// Optional HTTP proxy for every connection (`http://host:port`); empty = system default.
     pub proxy: String,
     pub hotkeys: Hotkeys,
@@ -135,16 +151,21 @@ impl Default for Settings {
             deepgram_model: "nova-3".into(),
             whisper_model: WhisperModel::Small,
             capture_mic: false,
+            output_device: String::new(),
+            input_device: String::new(),
             llm_model: "claude-opus-5-5".into(),
             llm_effort: "low".into(),
             anthropic_workspace_id: String::new(),
             transcript_context_chars: 6_000,
+            prompt_preset: "interview".into(),
+            custom_prompt: String::new(),
             user_context: String::new(),
             answer_language: "繁體中文".into(),
             auto_answer: true,
             auto_answer_delay_ms: 1_200,
             opacity: 0.85,
             font_size: 13,
+            stealth: true,
             proxy: String::new(),
             hotkeys: Hotkeys::default(),
         }
@@ -205,6 +226,12 @@ impl Settings {
         }
         if let Err(e) = crate::net::parse_proxy(&self.proxy) {
             errors.push(e);
+        }
+        if !PROMPT_PRESETS.contains(&self.prompt_preset.as_str()) {
+            errors.push(format!("不支援的回答情境：{}", self.prompt_preset));
+        }
+        if self.custom_prompt.chars().count() > 20_000 {
+            errors.push("自訂指示最多 20000 字".into());
         }
         if self.user_context.chars().count() > 50_000 {
             errors.push("背景資料最多 50000 字".into());
@@ -306,7 +333,7 @@ mod tests {
         let mut norms: Vec<String> = h.entries().iter().map(|(_, c)| normalize_hotkey(c)).collect();
         norms.sort();
         norms.dedup();
-        assert_eq!(norms.len(), 9);
+        assert_eq!(norms.len(), 10);
     }
 
     #[test]
@@ -341,7 +368,8 @@ mod tests {
         s.font_size = 40;
         s.proxy = "socks5://x:1".into();
         s.anthropic_workspace_id = "my workspace".into();
-        assert_eq!(s.validate().unwrap_err().len(), 9);
+        s.prompt_preset = "poetry".into();
+        assert_eq!(s.validate().unwrap_err().len(), 10);
     }
 
     #[test]
@@ -364,6 +392,10 @@ mod tests {
         assert_eq!(json["autoAnswerDelayMs"], 1200);
         assert_eq!(json["fontSize"], 13);
         assert_eq!(json["anthropicWorkspaceId"], "");
+        assert_eq!(json["stealth"], true);
+        assert_eq!(json["promptPreset"], "interview");
+        assert_eq!(json["outputDevice"], "");
+        assert_eq!(json["hotkeys"]["toggleStealth"], "Ctrl+Shift+H");
         let back: Settings = serde_json::from_value(json).unwrap();
         assert_eq!(back, s);
     }

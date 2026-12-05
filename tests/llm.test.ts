@@ -20,6 +20,11 @@ const settings: Settings = {
   fontSize: 13,
   proxy: "",
   anthropicWorkspaceId: "",
+  outputDevice: "",
+  inputDevice: "",
+  promptPreset: "interview",
+  customPrompt: "",
+  stealth: true,
   hotkeys: {} as Settings["hotkeys"],
 };
 

@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewWindow};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
@@ -36,6 +36,8 @@ pub struct AppState {
     pub(crate) frontend_ready: AtomicBool,
     /// Set when the settings file was corrupt and moved aside at startup.
     settings_backup: Mutex<Option<PathBuf>>,
+    /// Tray menu checkbox mirroring the stealth setting.
+    stealth_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
 }
 
 fn overlay(app: &AppHandle) -> Result<WebviewWindow, String> {
@@ -109,11 +111,52 @@ pub(crate) fn is_tool_window(_win: &WebviewWindow) -> bool {
     false
 }
 
+fn stealth_enabled(app: &AppHandle) -> bool {
+    app.state::<AppState>()
+        .settings
+        .lock()
+        .map(|s| s.stealth)
+        .unwrap_or(true)
+}
+
+/// Stealth mode = capture exclusion (SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)).
+fn apply_stealth(app: &AppHandle, enabled: bool) {
+    if let Ok(win) = overlay(app) {
+        let _ = win.set_content_protected(enabled);
+    }
+    if let Ok(item) = app.state::<AppState>().stealth_item.lock() {
+        if let Some(item) = item.as_ref() {
+            let _ = item.set_checked(enabled);
+        }
+    }
+}
+
+/// Flip stealth mode, persist it and tell the UI.
+fn toggle_stealth(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let next = match state.settings.lock() {
+        Ok(s) => Settings {
+            stealth: !s.stealth,
+            ..s.clone()
+        },
+        Err(_) => return,
+    };
+    if let Err(e) = settings::save(&state.settings_path, &next) {
+        let _ = app.emit("app-error", e.to_string());
+        return;
+    }
+    if let Ok(mut s) = state.settings.lock() {
+        *s = next.clone();
+    }
+    apply_stealth(app, next.stealth);
+    let _ = app.emit("settings-changed", next);
+}
+
 fn show_overlay(app: &AppHandle, focus: bool) {
     if let Ok(win) = overlay(app) {
         let _ = win.show();
-        // Re-assert capture exclusion every time the window is shown.
-        let _ = win.set_content_protected(true);
+        // Re-assert the capture setting every time the window is shown.
+        let _ = win.set_content_protected(stealth_enabled(app));
         if focus {
             let _ = win.set_focus();
         }
@@ -213,6 +256,7 @@ fn on_hotkey(app: &AppHandle, action: HotkeyAction) {
         HotkeyAction::MoveDown => move_overlay(app, 0, MOVE_STEP),
         HotkeyAction::MoveLeft => move_overlay(app, -MOVE_STEP, 0),
         HotkeyAction::MoveRight => move_overlay(app, MOVE_STEP, 0),
+        HotkeyAction::ToggleStealth => toggle_stealth(app),
     }
 }
 
@@ -264,6 +308,9 @@ fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> 
         return Err(e.to_string());
     }
     *state.settings.lock().map_err(|_| "狀態鎖定失敗")? = settings.clone();
+    if old.stealth != settings.stealth {
+        apply_stealth(&app, settings.stealth);
+    }
     let _ = app.emit("settings-changed", settings);
     Ok(())
 }
@@ -303,6 +350,13 @@ async fn capture_screen(app: AppHandle) -> Result<EncodedImage, String> {
     tauri::async_runtime::spawn_blocking(move || screen::capture_at(cx, cy))
         .await
         .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn audio_devices() -> audio::DeviceList {
+    tauri::async_runtime::spawn_blocking(audio::list_devices)
+        .await
+        .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -430,14 +484,26 @@ fn frontend_ready(state: State<AppState>) {
 
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let toggle = MenuItem::with_id(app, "toggle", "顯示 / 隱藏", true, None::<&str>)?;
+    let stealth = CheckMenuItem::with_id(
+        app,
+        "stealth",
+        "隱身模式（截圖、分享看不到）",
+        true,
+        stealth_enabled(app.handle()),
+        None::<&str>,
+    )?;
     let settings = MenuItem::with_id(app, "settings", "設定", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "結束", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&toggle, &settings, &quit])?;
+    let menu = Menu::with_items(app, &[&toggle, &stealth, &settings, &quit])?;
+    if let Ok(mut slot) = app.state::<AppState>().stealth_item.lock() {
+        *slot = Some(stealth.clone());
+    }
     let mut tray = TrayIconBuilder::with_id("main")
         .tooltip("AI Overlay Assistant")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "toggle" => toggle_overlay(app),
+            "stealth" => toggle_stealth(app),
             "settings" => {
                 show_overlay(app, true);
                 let _ = app.emit("open-settings", ());
@@ -494,6 +560,7 @@ pub fn run() {
                 downloading: AtomicBool::new(false),
                 frontend_ready: AtomicBool::new(false),
                 settings_backup: Mutex::new(loaded.backup),
+                stealth_item: Mutex::new(None),
             });
 
             // The window is created here rather than from tauri.conf.json so the
@@ -532,10 +599,11 @@ pub fn run() {
                 }
             }
 
-            // Also set in tauri.conf.json; on Windows this is
-            // SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE).
+            // contentProtected is on in tauri.conf.json (so the window is never
+            // visible to capture, even briefly); stealth off turns it off here.
+            // On Windows this is SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE).
             let win = overlay(&handle).map_err(std::io::Error::other)?;
-            win.set_content_protected(true)?;
+            win.set_content_protected(stealth_enabled(&handle))?;
             hide_from_task_switcher(&win);
 
             build_tray(app)?;
@@ -552,6 +620,7 @@ pub fn run() {
             set_secret,
             get_anthropic_key,
             capture_screen,
+            audio_devices,
             start_listening,
             stop_listening,
             ui_state,

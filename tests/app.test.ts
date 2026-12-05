@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Backend } from "../src/api";
-import { App } from "../src/app";
+import { acceleratorFromEvent, App } from "../src/app";
 import { AutoAnswerer } from "../src/autoAnswer";
 import { Assistant } from "../src/llm";
 import type { Settings } from "../src/types";
@@ -29,6 +29,11 @@ const defaults: Settings = {
   fontSize: 13,
   proxy: "",
   anthropicWorkspaceId: "",
+  outputDevice: "",
+  inputDevice: "",
+  promptPreset: "interview",
+  customPrompt: "",
+  stealth: true,
   hotkeys: {
     toggleOverlay: "Ctrl+Backslash",
     assist: "Ctrl+Shift+Enter",
@@ -39,6 +44,7 @@ const defaults: Settings = {
     moveDown: "Ctrl+Alt+ArrowDown",
     moveLeft: "Ctrl+Alt+ArrowLeft",
     moveRight: "Ctrl+Alt+ArrowRight",
+    toggleStealth: "Ctrl+Shift+H",
   },
 };
 
@@ -51,6 +57,12 @@ function fakeBackend(overrides: Partial<Backend> = {}) {
     setSecret: vi.fn(async () => ({ anthropic: "stored" as const, deepgram: "stored" as const })),
     getAnthropicKey: vi.fn(async () => "sk-ant-test"),
     captureScreen: vi.fn(async () => ({ mediaType: "image/jpeg" as const, data: "SU1H", width: 4, height: 3 })),
+    audioDevices: vi.fn(async () => ({
+      outputs: ["喇叭 (Realtek)", "耳機 (USB)"],
+      inputs: ["麥克風 (USB)"],
+      defaultOutput: "喇叭 (Realtek)",
+      defaultInput: "麥克風 (USB)",
+    })),
     startListening: vi.fn(async () => {}),
     stopListening: vi.fn(async () => {}),
     uiState: vi.fn(async () => ({ listening: false, clickThrough: false, settingsBackup: null })),
@@ -199,7 +211,11 @@ describe("App", () => {
     $("#btn-settings").click();
     await vi.waitFor(() => expect($("#settings-view").hidden).toBe(false));
     expect($("#main-view").hidden).toBe(true);
-    expect(document.querySelectorAll("#hotkey-fields input")).toHaveLength(9);
+    expect(document.querySelectorAll("#hotkey-fields input")).toHaveLength(10);
+    await vi.waitFor(() => expect(($("#output-device") as HTMLSelectElement).options.length).toBe(3));
+    expect($("#output-device").textContent).toContain("Windows 預設（喇叭 (Realtek)）");
+    expect(($("#settings-preset") as HTMLSelectElement).value).toBe("interview");
+    expect($("#preset-description").textContent).toContain("面試");
     expect($("#anthropic-status").textContent).toContain("未設定");
     expect($("#whisper-model").textContent).toContain("✓ 已下載");
 
@@ -211,6 +227,10 @@ describe("App", () => {
     (form.elements.namedItem("proxy") as HTMLInputElement).value = " http://127.0.0.1:7890 ";
     (form.elements.namedItem("anthropicWorkspaceId") as HTMLInputElement).value = " wrkspc_01Ab ";
     ($("#key-anthropic") as HTMLInputElement).value = "  sk-ant-new  ";
+    (form.elements.namedItem("outputDevice") as HTMLSelectElement).value = "耳機 (USB)";
+    (form.elements.namedItem("promptPreset") as HTMLSelectElement).value = "coding";
+    (form.elements.namedItem("customPrompt") as HTMLTextAreaElement).value = "用 Go 回答";
+    (form.elements.namedItem("stealth") as HTMLInputElement).checked = false;
     form.dispatchEvent(new Event("submit", { cancelable: true }));
 
     await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalled());
@@ -221,12 +241,51 @@ describe("App", () => {
     expect(saved.hotkeys.assist).toBe("Ctrl+J");
     expect(saved.proxy).toBe("http://127.0.0.1:7890");
     expect(saved.anthropicWorkspaceId).toBe("wrkspc_01Ab");
+    expect(saved.outputDevice).toBe("耳機 (USB)");
+    expect(saved.inputDevice).toBe("");
+    expect(saved.promptPreset).toBe("coding");
+    expect(saved.customPrompt).toBe("用 Go 回答");
+    expect(saved.stealth).toBe(false);
     expect(saved.hotkeys.toggleOverlay).toBe("Ctrl+Backslash");
     expect(saved.transcriptContextChars).toBe(6000);
     expect(saved.opacity).toBe(0.85);
     expect(backend.setSecret).toHaveBeenCalledExactlyOnceWith("anthropic", "sk-ant-new");
     await vi.waitFor(() => expect($("#settings-view").hidden).toBe(true));
     expect(app.settings.llmModel).toBe("claude-sonnet-5-5");
+  });
+
+  it("keeps a saved device that is unplugged selectable", async () => {
+    const { app } = await setup();
+    app.settings.inputDevice = "舊麥克風";
+    $("#btn-settings").click();
+    await vi.waitFor(() => expect(($("#input-device") as HTMLSelectElement).options.length).toBe(3));
+    expect(($("#input-device") as HTMLSelectElement).value).toBe("舊麥克風");
+    expect($("#input-device").textContent).toContain("舊麥克風（目前未連接）");
+  });
+
+  it("records a hotkey from a key press", async () => {
+    await setup();
+    $("#btn-settings").click();
+    await vi.waitFor(() => expect($("#settings-view").hidden).toBe(false));
+    const input = document.querySelector<HTMLInputElement>('input[name="hotkey.toggleStealth"]')!;
+    const ev = new KeyboardEvent("keydown", { key: "k", code: "KeyK", ctrlKey: true, altKey: true, cancelable: true });
+    input.dispatchEvent(ev);
+    expect(input.value).toBe("Ctrl+Alt+K");
+    expect(ev.defaultPrevented).toBe(true);
+    $("#btn-reset-hotkeys").click();
+    expect(input.value).toBe("Ctrl+Shift+H");
+  });
+
+  it("tests the typed key before saving", async () => {
+    const { requests } = await setup();
+    $("#btn-settings").click();
+    await vi.waitFor(() => expect($("#settings-view").hidden).toBe(false));
+    ($("#key-anthropic") as HTMLInputElement).value = "sk-ant-usr-typed";
+    $("#btn-test-key").click();
+    await vi.waitFor(() => expect($("#test-key-status").textContent).not.toBe("測試中…"));
+    expect(requests[0].url).toContain("/v1/models/claude-opus-5-5");
+    const h = requests[0].headers;
+    expect(h["authorization"] ?? h["x-api-key"]).toContain("sk-ant-usr-typed");
   });
 
   it("a rejected save keeps the form open with the reason", async () => {
@@ -298,6 +357,67 @@ describe("App", () => {
     expect($("#btn-stop").hidden).toBe(true);
   });
 
+  it("the 👁 button turns stealth off and on, and the status warns while visible", async () => {
+    const { backend } = await setup();
+    $("#btn-stealth").click();
+    await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalledTimes(1));
+    expect((backend.saveSettings as ReturnType<typeof vi.fn>).mock.calls[0][0].stealth).toBe(false);
+    expect($("#status").textContent).toContain("未隱身");
+    expect($("#btn-stealth").classList.contains("stealth-off")).toBe(true);
+    $("#btn-stealth").click();
+    await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalledTimes(2));
+    expect($("#status").textContent).not.toContain("未隱身");
+  });
+
+  it("switching the preset in the main window saves it and changes the prompt", async () => {
+    const { backend, requests, emit } = await setup();
+    const preset = $("#preset") as HTMLSelectElement;
+    expect(preset.options.length).toBe(5);
+    preset.value = "coding";
+    preset.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalled());
+    emit("hotkey", "assist");
+    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0].body.system[0].text).toContain("時間與空間複雜度");
+  });
+
+  it("shows audio meters and connection state while listening", async () => {
+    const { emit } = await setup();
+    expect($("#meters").hidden).toBe(true);
+    emit("listening", true);
+    expect($("#meters").hidden).toBe(false);
+    expect($("#transcript").textContent).toContain("聆聽中");
+    expect(document.querySelector<HTMLElement>('.meter[data-speaker="me"]')!.hidden).toBe(true);
+    emit("audio-level", { speaker: "them", level: 0.1 }); // -20 dBFS
+    expect(document.querySelector<HTMLElement>('.meter[data-speaker="them"] .fill')!.style.width).toBe("67%");
+    emit("stt-status", { speaker: "them", state: "reconnecting", message: "x" });
+    emit("stt-status", { speaker: "them", state: "error", message: "音訊裝置錯誤" });
+    const state = document.querySelector<HTMLElement>('.meter[data-speaker="them"] .state')!;
+    expect(state.textContent).toBe("重新連線中"); // a device warning must not hide it
+    emit("stt-status", { speaker: "them", state: "connected", message: "" });
+    expect(state.textContent).toBe("已連線");
+    emit("listening", false);
+    expect($("#meters").hidden).toBe(true);
+  });
+
+  it("browses earlier answers", async () => {
+    const { emit } = await setup();
+    emit("hotkey", "assist");
+    await vi.waitFor(() => expect($("#btn-stop").hidden).toBe(true));
+    await vi.waitFor(() => expect($("#answer").innerHTML).toContain("<strong>建議</strong>"));
+    expect($("#history-pos").textContent).toBe("");
+    expect(($("#btn-prev") as HTMLButtonElement).disabled).toBe(true);
+    ($("#prompt") as HTMLInputElement).value = "第二題";
+    ($("#ask") as HTMLFormElement).dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect($("#history-pos").textContent).toBe("2/2"));
+    $("#btn-prev").click();
+    expect($("#history-pos").textContent).toBe("1/2");
+    expect(($("#btn-next") as HTMLButtonElement).disabled).toBe(false);
+    $("#btn-next").click();
+    expect($("#history-pos").textContent).toBe("2/2");
+    expect(($("#btn-next") as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("the ⚡ button toggles auto-answer and saves it", async () => {
     const { backend } = await setup();
     expect($("#status").textContent).toContain("自動回答");
@@ -335,5 +455,22 @@ describe("App", () => {
     await vi.waitFor(() => expect($("#settings-view").hidden).toBe(false));
     emit("model-download", { model: "small", done: 50 * 1_048_576, total: 100 * 1_048_576 });
     expect($("#download-status").textContent).toBe("下載中 50 / 100 MB（50%）");
+  });
+});
+
+describe("acceleratorFromEvent", () => {
+  const ev = (o: Partial<KeyboardEvent>) =>
+    ({ key: "", code: "", ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...o }) as KeyboardEvent;
+  it("builds accelerators the backend accepts", () => {
+    expect(acceleratorFromEvent(ev({ key: "H", code: "KeyH", ctrlKey: true, shiftKey: true }))).toBe("Ctrl+Shift+H");
+    expect(acceleratorFromEvent(ev({ key: "\\", code: "Backslash", ctrlKey: true }))).toBe("Ctrl+Backslash");
+    expect(acceleratorFromEvent(ev({ key: "ArrowUp", code: "ArrowUp", ctrlKey: true, altKey: true }))).toBe("Ctrl+Alt+ArrowUp");
+    expect(acceleratorFromEvent(ev({ key: "1", code: "Digit1", altKey: true }))).toBe("Alt+1");
+    expect(acceleratorFromEvent(ev({ key: "F9", code: "F9" }))).toBe("F9");
+  });
+  it("ignores plain typing and lone modifiers", () => {
+    expect(acceleratorFromEvent(ev({ key: "a", code: "KeyA" }))).toBeNull();
+    expect(acceleratorFromEvent(ev({ key: "A", code: "KeyA", shiftKey: true }))).toBeNull();
+    expect(acceleratorFromEvent(ev({ key: "Control", code: "ControlLeft", ctrlKey: true }))).toBeNull();
   });
 });

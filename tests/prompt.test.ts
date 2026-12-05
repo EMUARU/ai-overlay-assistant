@@ -1,21 +1,44 @@
 import { describe, expect, it } from "vitest";
-import { buildSystemPrompt, buildUserContent, historyText } from "../src/prompt";
+import { buildSystemPrompt, buildUserContent, historyText, PRESETS } from "../src/prompt";
+
+const base = { answerLanguage: "繁體中文", userContext: "", promptPreset: "interview" as const, customPrompt: "" };
 
 describe("buildSystemPrompt", () => {
   it("uses the answer language and omits empty background", () => {
-    const s = buildSystemPrompt({ answerLanguage: "繁體中文", userContext: "  " });
+    const s = buildSystemPrompt({ ...base, userContext: "  " });
     expect(s).toContain("一律用繁體中文回答");
     expect(s).not.toContain("<user_background>");
   });
 
   it("includes the user's background", () => {
-    const s = buildSystemPrompt({ answerLanguage: "English", userContext: "五年 Rust 後端經驗" });
+    const s = buildSystemPrompt({ ...base, answerLanguage: "English", userContext: "五年 Rust 後端經驗" });
     expect(s).toContain("<user_background>\n五年 Rust 後端經驗\n</user_background>");
   });
 
+  it("adds the preset's instructions", () => {
+    expect(buildSystemPrompt(base)).toContain("STAR");
+    const coding = buildSystemPrompt({ ...base, promptPreset: "coding" });
+    expect(coding).toContain("時間與空間複雜度");
+    expect(coding).not.toContain("STAR");
+  });
+
+  it("custom preset uses only the user's instructions, which win over the format", () => {
+    const s = buildSystemPrompt({ ...base, promptPreset: "custom", customPrompt: "回答一律用條列，最多五點" });
+    for (const p of ["interview", "coding", "sales", "meeting"] as const) {
+      expect(s).not.toContain(PRESETS[p].instructions);
+    }
+    expect(s).toContain("<user_instructions>\n回答一律用條列，最多五點\n</user_instructions>");
+    expect(s).toContain("以使用者的指示為準");
+  });
+
+  it("custom instructions are added after a preset", () => {
+    const s = buildSystemPrompt({ ...base, customPrompt: "附上一個專案例子" });
+    expect(s.indexOf("STAR")).toBeLessThan(s.indexOf("附上一個專案例子"));
+  });
+
   it("is deterministic (cacheable)", () => {
-    const a = buildSystemPrompt({ answerLanguage: "繁體中文", userContext: "x" });
-    const b = buildSystemPrompt({ answerLanguage: "繁體中文", userContext: "x" });
+    const a = buildSystemPrompt({ ...base, userContext: "x" });
+    const b = buildSystemPrompt({ ...base, userContext: "x" });
     expect(a).toBe(b);
   });
 });

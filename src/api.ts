@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
+  DeviceList,
   ModelStatus,
   Screenshot,
   SecretStatus,
@@ -17,6 +18,7 @@ export interface Backend {
   setSecret(name: "anthropic" | "deepgram", value: string): Promise<SecretStatus>;
   getAnthropicKey(): Promise<string | null>;
   captureScreen(): Promise<Screenshot>;
+  audioDevices(): Promise<DeviceList>;
   startListening(): Promise<void>;
   stopListening(): Promise<void>;
   uiState(): Promise<UiState>;
@@ -37,6 +39,7 @@ export const tauriBackend: Backend = {
   setSecret: (name, value) => invoke("set_secret", { name, value }),
   getAnthropicKey: () => invoke("get_anthropic_key"),
   captureScreen: () => invoke("capture_screen"),
+  audioDevices: () => invoke("audio_devices"),
   startListening: () => invoke("start_listening"),
   stopListening: () => invoke("stop_listening"),
   uiState: () => invoke("ui_state"),

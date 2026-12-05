@@ -21,6 +21,11 @@ export interface AnswerResult {
 
 export class AssistantError extends Error {}
 
+/** Organization-scoped keys must name a workspace on every request. */
+function workspaceOptions(settings: Settings): { headers?: Record<string, string> } {
+  return settings.anthropicWorkspaceId ? { headers: { "anthropic-workspace-id": settings.anthropicWorkspaceId } } : {};
+}
+
 export interface AssistantOptions {
   getApiKey: () => Promise<string | null>;
   /** Injected in tests. */
@@ -79,21 +84,40 @@ export class Assistant {
     this.history = [];
   }
 
+  private newClient(key: string): Anthropic {
+    return new Anthropic({
+      apiKey: key,
+      // The key belongs to the user and stays on their own machine; the
+      // webview is the app's own UI, not a public website.
+      dangerouslyAllowBrowser: true,
+      fetch: this.opts.fetch,
+      maxRetries: 2,
+    });
+  }
+
   private async getClient(): Promise<Anthropic> {
     const key = await this.opts.getApiKey();
     if (!key) throw new AssistantError("尚未設定 Anthropic 金鑰，請到設定輸入。");
     if (!this.client || this.clientKey !== key) {
-      this.client = new Anthropic({
-        apiKey: key,
-        // The key belongs to the user and stays on their own machine; the
-        // webview is the app's own UI, not a public website.
-        dangerouslyAllowBrowser: true,
-        fetch: this.opts.fetch,
-        maxRetries: 2,
-      });
+      this.client = this.newClient(key);
       this.clientKey = key;
     }
     return this.client;
+  }
+
+  /**
+   * Check the key (and workspace) without spending tokens: look up the
+   * selected model. Resolves with the model's display name. `keyOverride`
+   * tests a key typed in settings before it is saved.
+   */
+  async testKey(settings: Settings, keyOverride?: string): Promise<string> {
+    try {
+      const client = keyOverride ? this.newClient(keyOverride) : await this.getClient();
+      const info = await client.models.retrieve(settings.llmModel, null, workspaceOptions(settings));
+      return info.display_name;
+    } catch (err) {
+      throw new AssistantError(describeError(err));
+    }
   }
 
   /**
@@ -127,13 +151,7 @@ export class Assistant {
           output_config: { effort: settings.llmEffort },
           ...(fallback ? { betas: [FALLBACK_BETA], fallbacks: "default" as const } : {}),
         },
-        {
-          signal: controller.signal,
-          // Organization-scoped keys must name a workspace on every request.
-          ...(settings.anthropicWorkspaceId
-            ? { headers: { "anthropic-workspace-id": settings.anthropicWorkspaceId } }
-            : {}),
-        },
+        { signal: controller.signal, ...workspaceOptions(settings) },
       );
       stream.on("text", (delta) => {
         if (this.controller !== controller) return;
