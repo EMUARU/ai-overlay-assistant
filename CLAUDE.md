@@ -54,7 +54,7 @@ src-tauri/
 ## Checks (CI runs all of these on windows-latest)
 
 ```
-npm ci && npm run typecheck && npm test && npm run build
+npm ci && npm run typecheck && npm test && npm run build   # npm run coverage for a report
 cd src-tauri
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --features vulkan -- -D warnings

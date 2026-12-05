@@ -120,6 +120,7 @@ cd src-tauri && cargo fmt --all && cargo clippy --workspace --all-targets -- -D 
 | rust-lint | `cargo fmt --check`、`cargo clippy -D warnings`（含 Whisper GPU 版） |
 | rust-test | `cargo test --workspace --features vulkan`、Whisper 端到端與速度比較（無 GPU，驗證 CPU 退回）、模型雜湊驗證（需網路） |
 | package | `tauri build` 產出 NSIS 安裝檔（附 Vulkan loader）、靜默安裝後對安裝好的程式做冒煙測試、上傳 `installer` |
+| coverage | （Ubuntu）前端 vitest 與 Rust `overlay-core` 的測試覆蓋率，寫在執行摘要 |
 
 **規則**：全部綠燈才能合併。紅燈要找到根本原因再修，不重跑碰運氣、不跳過測試。
 
