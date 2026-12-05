@@ -99,6 +99,9 @@ pub struct Settings {
     pub capture_mic: bool,
     pub llm_model: String,
     pub llm_effort: String,
+    /// Claude Console workspace ID (`wrkspc_...`), sent as `anthropic-workspace-id`.
+    /// Needed only for an API key scoped to the whole organization; empty = none.
+    pub anthropic_workspace_id: String,
     /// How much of the most recent transcript goes into each prompt.
     pub transcript_context_chars: u32,
     /// Free text the user wants the AI to know: resume, job description, notes.
@@ -115,6 +118,15 @@ pub struct Settings {
     pub hotkeys: Hotkeys,
 }
 
+/// Empty, or a Console workspace ID: `wrkspc_` followed by letters and digits.
+/// (It goes into an HTTP header, so nothing else is allowed.)
+pub fn valid_workspace_id(id: &str) -> bool {
+    id.is_empty()
+        || id
+            .strip_prefix("wrkspc_")
+            .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric()))
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -125,6 +137,7 @@ impl Default for Settings {
             capture_mic: false,
             llm_model: "claude-opus-5-5".into(),
             llm_effort: "low".into(),
+            anthropic_workspace_id: String::new(),
             transcript_context_chars: 6_000,
             user_context: String::new(),
             answer_language: "繁體中文".into(),
@@ -186,6 +199,9 @@ impl Settings {
         }
         if !(11..=22).contains(&self.font_size) {
             errors.push("字體大小必須介於 11 與 22 之間".into());
+        }
+        if !valid_workspace_id(&self.anthropic_workspace_id) {
+            errors.push("Workspace ID 格式應為 wrkspc_ 開頭（可留空）".into());
         }
         if let Err(e) = crate::net::parse_proxy(&self.proxy) {
             errors.push(e);
@@ -324,7 +340,17 @@ mod tests {
         s.auto_answer_delay_ms = 50;
         s.font_size = 40;
         s.proxy = "socks5://x:1".into();
-        assert_eq!(s.validate().unwrap_err().len(), 8);
+        s.anthropic_workspace_id = "my workspace".into();
+        assert_eq!(s.validate().unwrap_err().len(), 9);
+    }
+
+    #[test]
+    fn workspace_id_format() {
+        assert!(valid_workspace_id(""));
+        assert!(valid_workspace_id("wrkspc_01AbCdEfGhJkLmNpQrStUvWx"));
+        assert!(!valid_workspace_id("wrkspc_"));
+        assert!(!valid_workspace_id("01AbCd"));
+        assert!(!valid_workspace_id("wrkspc_01\r\nX-Evil: 1"));
     }
 
     #[test]
@@ -337,6 +363,7 @@ mod tests {
         assert_eq!(json["autoAnswer"], true);
         assert_eq!(json["autoAnswerDelayMs"], 1200);
         assert_eq!(json["fontSize"], 13);
+        assert_eq!(json["anthropicWorkspaceId"], "");
         let back: Settings = serde_json::from_value(json).unwrap();
         assert_eq!(back, s);
     }

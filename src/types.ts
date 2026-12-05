@@ -25,6 +25,8 @@ export interface Settings {
   captureMic: boolean;
   llmModel: string;
   llmEffort: "low" | "medium" | "high";
+  /** Console workspace ID for organization-scoped keys; empty = none. */
+  anthropicWorkspaceId: string;
   transcriptContextChars: number;
   userContext: string;
   answerLanguage: string;

@@ -30,7 +30,8 @@
 1. 到 GitHub 的 **Actions** 分頁，打開最新一次成功的 `CI` 執行，下載 `installer` artifact。
 2. 解壓縮後執行 `AI Overlay Assistant_x.y.z_x64-setup.exe`。
 3. 從系統匣圖示或 `Ctrl+\` 打開視窗，按 ⚙ 輸入金鑰：
-   - Anthropic：<https://console.anthropic.com/> → API Keys
+   - Anthropic：<https://platform.claude.com/keys/api-keys> → Create key（新金鑰是 `sk-ant-usr-` 開頭的個人金鑰，可直接使用）。
+     建議「Scope」選一個 workspace；若選「整個組織」，還要在設定填入 Workspace ID（Console → Settings → Workspaces 的 ID 欄，`wrkspc_` 開頭）。
    - Deepgram（使用雲端語音辨識時）：<https://console.deepgram.com/>
    - 也可以改用環境變數 `ANTHROPIC_API_KEY`、`DEEPGRAM_API_KEY`。
 4. 若要用本機 Whisper：設定 → 語音辨識 → 引擎選「本機 Whisper」→ 下載模型。

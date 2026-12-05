@@ -475,6 +475,7 @@ export class App {
       "answerLanguage",
       "userContext",
       "proxy",
+      "anthropicWorkspaceId",
     ] as const) {
       this.field(name).value = String(s[name]);
     }
@@ -523,6 +524,7 @@ export class App {
       autoAnswerDelayMs: Number(this.field("autoAnswerDelayMs").value),
       fontSize: Number(this.field("fontSize").value),
       proxy: this.field("proxy").value.trim(),
+      anthropicWorkspaceId: this.field("anthropicWorkspaceId").value.trim(),
       hotkeys,
     };
   }

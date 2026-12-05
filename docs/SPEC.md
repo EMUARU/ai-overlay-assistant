@@ -123,7 +123,7 @@
 
 ### F7 設定
 
-- F7.1 設定頁：Anthropic 金鑰、Deepgram 金鑰、STT 引擎與語言、Whisper 模型、是否擷取麥克風、自動回答開關與等待時間、模型、effort、逐字稿上下文長度、背景資料（履歷 / 職缺 / 自訂指示）、透明度、字體大小、快捷鍵。**[人工]**
+- F7.1 設定頁：Anthropic 金鑰（任何格式，含 `sk-ant-usr-` 個人金鑰；不檢查前綴）、Anthropic Workspace ID（選填，金鑰範圍為整個組織時以 `anthropic-workspace-id` 標頭送出）、Deepgram 金鑰、STT 引擎與語言、Whisper 模型、是否擷取麥克風、自動回答開關與等待時間、模型、effort、逐字稿上下文長度、背景資料（履歷 / 職缺 / 自訂指示）、透明度、字體大小、快捷鍵。**[人工]**
 - F7.2 API 金鑰存在 Windows 認證管理員（不寫入設定檔），介面只顯示「已設定 / 未設定」。未設定時退回讀取 `ANTHROPIC_API_KEY` / `DEEPGRAM_API_KEY` 環境變數。**[自動：設定檔不含金鑰的測試]**
 - F7.3 一般設定存在 `%APPDATA%\dev.personal.ai-overlay-assistant\settings.json`；檔案缺欄位時使用預設值，檔案損毀時備份後重建。**[自動]**
 

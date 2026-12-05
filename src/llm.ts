@@ -33,7 +33,15 @@ export function describeError(err: unknown): string {
   if (err instanceof Anthropic.AuthenticationError) return "Anthropic 金鑰無效，請到設定重新輸入。";
   if (err instanceof Anthropic.PermissionDeniedError) return "這把 Anthropic 金鑰沒有使用此模型的權限。";
   if (err instanceof Anthropic.RateLimitError) return "請求太頻繁或額度不足，請稍後再試，或到 Anthropic Console 檢查額度。";
-  if (err instanceof Anthropic.BadRequestError) return `請求被拒絕：${err.message}`;
+  if (err instanceof Anthropic.BadRequestError) {
+    if (err.message.includes("anthropic-workspace-id")) {
+      return "這把金鑰的範圍是整個組織，請到設定填入 Anthropic Workspace ID（Console → Settings → Workspaces 的 ID 欄），或改建立只限一個 workspace 的金鑰。";
+    }
+    return `請求被拒絕：${err.message}`;
+  }
+  if (err instanceof Anthropic.NotFoundError && err.message.includes("Workspace")) {
+    return "找不到這個 Workspace，或這把金鑰不能用在它上面，請檢查設定裡的 Workspace ID。";
+  }
   if (err instanceof Anthropic.InternalServerError) return "Claude 服務暫時繁忙，請再試一次。";
   if (err instanceof Anthropic.APIConnectionError) return "無法連線到 Claude，請檢查網路。";
   if (err instanceof Anthropic.APIError) return `Claude API 錯誤（${err.status ?? "?"}）：${err.message}`;
@@ -119,7 +127,13 @@ export class Assistant {
           output_config: { effort: settings.llmEffort },
           ...(fallback ? { betas: [FALLBACK_BETA], fallbacks: "default" as const } : {}),
         },
-        { signal: controller.signal },
+        {
+          signal: controller.signal,
+          // Organization-scoped keys must name a workspace on every request.
+          ...(settings.anthropicWorkspaceId
+            ? { headers: { "anthropic-workspace-id": settings.anthropicWorkspaceId } }
+            : {}),
+        },
       );
       stream.on("text", (delta) => {
         if (this.controller !== controller) return;
