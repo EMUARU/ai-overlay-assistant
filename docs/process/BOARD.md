@@ -15,7 +15,7 @@ AI 開發環境只能用 GitHub REST API，沒有建立 Projects 的權限（Pro
 3. **Status 選項**：Status 是單選欄位，看板的欄就是它的選項。右上 `⋯` → **Settings** → 左側 **Fields** 下的 **Status**：
    - 既有選項用 `⋯` → **Edit** 改名，**+ Add option** 新增，拖曳調整順序，最後是這 6 個：
      `產品待辦`、`Sprint 待辦`、`進行中`、`審查中`、`待驗收`、`完成`。
-   - 把 `產品待辦` 設為 **Default**（選項的 `⋯` → Set as default）。**要在下一步之前做**，否則自動加入的 Issue 會落在別的欄（第一次建立時就全部落在 `Sprint 待辦`）。
+   - 把 `產品待辦` 設為 **Default**（選項的 `⋯` → Set as default）。**要在第 6 步開啟 Auto-add 之前做**，否則自動加入的 Issue 會落在別的欄（第一次建立時就全部落在 `Sprint 待辦`）。
 4. **WIP 上限**：回到看板，每欄標題的 `⋯` → **Set limit**：進行中 `1`、審查中 `2`、待驗收 `3`。
 5. **新增欄位**：Settings 左側 **Fields** 旁的 **+** → 對話框中選 **Create a project field**
    （不要按 *Manage Issue Fields*，那是帳號層級的 Issue 欄位，不是這個看板的）：
