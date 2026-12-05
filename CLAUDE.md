@@ -15,6 +15,7 @@ index.html, src/              frontend (Vite + TS, no framework)
   prompt.ts                   system prompt and per-turn content
   transcript.ts               live transcript state (interim/final per speaker)
   status.ts                   one-line summary of engine / model / state
+  deepgram.ts                 Deepgram model catalog + language check (mirror of settings.rs)
   tuning.ts                   gain / sensitivity helpers (mirror of tuning.rs)
   layout.ts                   resizable / collapsible / closable panes (localStorage)
   markdown.ts                 marked + DOMPurify (model output is untrusted)

@@ -273,3 +273,4 @@ button.restore-chip:hover { background: rgba(106, 168, 255, 0.3); }
 .status-line:hover { border-color: rgba(255, 255, 255, 0.15); color: var(--fg); }
 .status-line[data-state="loading"], .status-line[data-state="reconnecting"] { color: var(--them); }
 .status-line[data-state="error"] { color: var(--danger); }
+.error-text { color: var(--danger); font-size: 12px; margin: 2px 0; }

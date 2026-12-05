@@ -11,6 +11,24 @@ pub const LLM_MODELS: &[&str] = &["claude-opus-5-5", "claude-sonnet-5-5", "claud
 pub const LLM_EFFORTS: &[&str] = &["low", "medium", "high"];
 /// Deepgram language codes offered in the UI. `multi` is code-switching.
 pub const STT_LANGUAGES: &[&str] = &["zh-TW", "zh-CN", "en", "multi", "ja", "ko"];
+/// Deepgram streaming models offered in the UI, with the language settings
+/// each supports (Deepgram docs, models overview, 2026-12). Any other model
+/// name may still be typed in ("custom"); it is then not checked.
+pub const DEEPGRAM_MODELS: &[(&str, &[&str])] = &[
+    ("nova-3", &["zh-TW", "zh-CN", "en", "multi", "ja", "ko"]),
+    ("nova-2", &["zh-TW", "zh-CN", "en", "ja", "ko"]),
+    ("nova-3-medical", &["en", "multi"]),
+];
+
+/// Whether a known Deepgram model supports the language setting; `None` for
+/// a custom model name.
+pub fn deepgram_supports(model: &str, stt_language: &str) -> Option<bool> {
+    DEEPGRAM_MODELS
+        .iter()
+        .find(|(m, _)| *m == model)
+        .map(|(_, langs)| langs.contains(&stt_language))
+}
+
 /// Built-in answer styles; the instructions for each live in the frontend (`src/prompt.ts`).
 pub const PROMPT_PRESETS: &[&str] = &["interview", "coding", "sales", "meeting", "custom"];
 
@@ -231,6 +249,13 @@ impl Settings {
         }
         if self.deepgram_model.trim().is_empty() {
             errors.push("Deepgram 模型不可為空".into());
+        } else if self.stt_engine == SttEngine::Deepgram
+            && deepgram_supports(&self.deepgram_model, &self.stt_language) == Some(false)
+        {
+            errors.push(format!(
+                "Deepgram {} 不支援目前的語言（{}），請改用 nova-3",
+                self.deepgram_model, self.stt_language
+            ));
         }
         for (gain, max, name) in [
             (self.mic_gain, MAX_MIC_GAIN, "麥克風"),
@@ -331,7 +356,16 @@ pub fn load(path: &Path) -> Loaded {
             }
         }
     };
-    match serde_json::from_str::<Settings>(&text) {
+    let parsed = serde_json::from_str::<Settings>(&text).map(|mut s| {
+        // The model field used to be free text: a file from before the
+        // language check may hold a pair it now refuses. Switch that model
+        // to nova-3 (supports every language) instead of discarding the file.
+        if deepgram_supports(&s.deepgram_model, &s.stt_language) == Some(false) {
+            s.deepgram_model = "nova-3".into();
+        }
+        s
+    });
+    match parsed {
         Ok(s) if s.validate().is_ok() => Loaded {
             settings: s,
             backup: None,
@@ -396,6 +430,26 @@ mod tests {
         s.hotkeys.assist = "control+backslash".into();
         let errs = s.validate().unwrap_err();
         assert!(errs.iter().any(|e| e.contains("同時用在")), "{errs:?}");
+    }
+
+    #[test]
+    fn deepgram_model_must_support_the_language() {
+        assert_eq!(deepgram_supports("nova-3", "zh-TW"), Some(true));
+        assert_eq!(deepgram_supports("nova-2", "multi"), Some(false));
+        assert_eq!(deepgram_supports("nova-3-medical", "zh-TW"), Some(false));
+        assert_eq!(deepgram_supports("my-custom-model", "zh-TW"), None);
+        let mut s = Settings {
+            deepgram_model: "nova-3-medical".into(),
+            ..Settings::default()
+        };
+        let errs = s.validate().unwrap_err();
+        assert!(errs[0].contains("不支援"), "{errs:?}");
+        // Only checked when Deepgram is the engine, and not for custom names.
+        s.stt_engine = SttEngine::Whisper;
+        assert!(s.validate().is_ok());
+        s.stt_engine = SttEngine::Deepgram;
+        s.deepgram_model = "my-custom-model".into();
+        assert!(s.validate().is_ok());
     }
 
     #[test]
@@ -493,6 +547,22 @@ mod tests {
         save(&path, &s).unwrap();
         assert_eq!(load(&path).settings, s);
         assert!(!path.with_extension("json.tmp").exists());
+    }
+
+    #[test]
+    fn old_file_with_an_incompatible_model_keeps_everything_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut old = serde_json::to_value(Settings::default()).unwrap();
+        old["deepgramModel"] = "nova-2".into();
+        old["sttLanguage"] = "multi".into();
+        old["userContext"] = "我的履歷".into();
+        std::fs::write(&path, old.to_string()).unwrap();
+        let l = load(&path);
+        assert!(l.backup.is_none(), "must not discard the file");
+        assert_eq!(l.settings.deepgram_model, "nova-3");
+        assert_eq!(l.settings.stt_language, "multi");
+        assert_eq!(l.settings.user_context, "我的履歷");
     }
 
     #[test]

@@ -1,5 +1,6 @@
 import type { Backend } from "./api";
 import { AutoAnswerer } from "./autoAnswer";
+import { CUSTOM_MODEL, DEEPGRAM_MODELS, compatibilityWarning, modelChoice } from "./deepgram";
 import { PaneLayout } from "./layout";
 import { Assistant } from "./llm";
 import { renderMarkdown } from "./markdown";
@@ -318,6 +319,19 @@ export class App {
     });
     const settingsPreset = this.el<HTMLSelectElement>("#settings-preset");
     settingsPreset.addEventListener("change", () => this.renderPresetDescription());
+    const dgModel = this.el<HTMLSelectElement>("#deepgram-model");
+    dgModel.replaceChildren(
+      ...[...DEEPGRAM_MODELS.map((m) => [m.id, m.label] as const), [CUSTOM_MODEL, "自訂…"] as const].map(([id, label]) => {
+        const o = this.doc.createElement("option");
+        o.value = id;
+        o.textContent = label;
+        return o;
+      }),
+    );
+    for (const name of ["deepgramModel", "deepgramModelCustom", "sttLanguage", "sttEngine"]) {
+      this.field(name).addEventListener("input", () => this.renderDeepgramModel());
+      this.field(name).addEventListener("change", () => this.renderDeepgramModel());
+    }
     // Toggles that are also in the header apply at once, so every control
     // always shows the same state (one source of truth: this.settings).
     for (const name of ["stealth", "autoAnswer"] as const) {
@@ -701,6 +715,23 @@ export class App {
     );
   }
 
+  /** Selected Deepgram model name: the select, or the custom text field. */
+  private deepgramModelValue(): string {
+    const choice = this.field("deepgramModel").value;
+    return choice === CUSTOM_MODEL ? this.field("deepgramModelCustom").value.trim() : choice;
+  }
+
+  private renderDeepgramModel(): void {
+    const custom = this.field("deepgramModel").value === CUSTOM_MODEL;
+    this.el("#deepgram-custom-row").hidden = !custom;
+    const warning = this.field("sttEngine").value === "deepgram"
+      ? compatibilityWarning(this.deepgramModelValue(), this.field("sttLanguage").value)
+      : "";
+    const box = this.el("#deepgram-warning");
+    box.textContent = warning;
+    box.hidden = warning === "";
+  }
+
   private renderPresetDescription(): void {
     const id = this.el<HTMLSelectElement>("#settings-preset").value as PromptPreset;
     this.el("#preset-description").textContent = PRESETS[id]?.description ?? "";
@@ -1063,7 +1094,6 @@ export class App {
     for (const name of [
       "sttEngine",
       "sttLanguage",
-      "deepgramModel",
       "whisperModel",
       "llmModel",
       "llmEffort",
@@ -1077,6 +1107,10 @@ export class App {
       this.field(name).value = String(s[name]);
     }
     this.field("transcriptContextChars").value = String(s.transcriptContextChars);
+    const { choice, custom } = modelChoice(s.deepgramModel);
+    this.field("deepgramModel").value = choice;
+    this.field("deepgramModelCustom").value = custom;
+    this.renderDeepgramModel();
     this.field("opacity").value = String(s.opacity);
     this.field("captureMic").checked = s.captureMic;
     this.field("whisperGpu").checked = s.whisperGpu;
@@ -1124,7 +1158,7 @@ export class App {
       ...this.settings,
       sttEngine: this.field("sttEngine").value as Settings["sttEngine"],
       sttLanguage: this.field("sttLanguage").value,
-      deepgramModel: this.field("deepgramModel").value.trim(),
+      deepgramModel: this.deepgramModelValue(),
       whisperModel: this.field("whisperModel").value as Settings["whisperModel"],
       captureMic: this.field("captureMic").checked,
       whisperGpu: this.field("whisperGpu").checked,
