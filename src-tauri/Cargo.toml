@@ -36,3 +36,11 @@ windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_UI_Wind
 
 [profile.release]
 lto = "thin"
+
+# whisper.cpp is built by CMake in Debug at opt-level 0, which makes local
+# transcription (and the Whisper end-to-end test) extremely slow in dev/test builds.
+[profile.dev.package.whisper-rs-sys]
+opt-level = 3
+
+[profile.dev.package.whisper-rs]
+opt-level = 3
