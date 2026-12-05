@@ -203,6 +203,26 @@ describe("App", () => {
     expect(backend.stopListening).toHaveBeenCalled();
   });
 
+  it("the Whisper loading notice goes away once speech comes through", async () => {
+    const { emit, backend } = await setup();
+    (backend.getSettings as ReturnType<typeof vi.fn>).mockResolvedValue({ ...defaults, sttEngine: "whisper" });
+    emit("settings-changed", { ...defaults, sttEngine: "whisper" });
+    $("#btn-listen").click();
+    await flush();
+    expect($("#banner").hidden).toBe(false);
+    expect($("#banner").textContent).toContain("正在載入本機 Whisper 模型");
+    emit("listening", true);
+    emit("transcript", { speaker: "them", text: "你好", isFinal: true, start: 0, duration: 1 });
+    expect($("#banner").hidden).toBe(true);
+    // Also when the model reports ready first.
+    emit("listening", false);
+    $("#btn-listen").click();
+    await flush();
+    expect($("#banner").hidden).toBe(false);
+    emit("stt-status", { speaker: "them", state: "connected", message: "GPU：RTX 3060" });
+    expect($("#banner").hidden).toBe(true);
+  });
+
   it("clear empties transcript and answer", async () => {
     const { emit } = await setup();
     emit("transcript", { speaker: "them", text: "hello", isFinal: true, start: 0, duration: 1 });

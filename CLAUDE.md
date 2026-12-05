@@ -26,6 +26,8 @@ src-tauri/
     vad.rs                    energy VAD segmenter (for Whisper)
     deepgram.rs               Deepgram live WebSocket client (+ reconnect, keepalive)
     whisper.rs                whisper.cpp engine (feature `whisper`)
+    stt_queue.rs              local STT batching + them-first ordering (per-session gate)
+    transcript_fix.rs         loop/repeat clean-up, Simplified -> Taiwan Traditional
     models.rs                 Whisper model catalog + SHA-256 verified downloader
     settings.rs               Settings model, validation, atomic load/save
     vision.rs                 screenshot resize to Claude vision limits + JPEG

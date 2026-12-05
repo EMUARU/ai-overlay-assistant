@@ -175,12 +175,15 @@ export class App {
       b.on<TranscriptPayload>("transcript", (p) => {
         this.store.apply(p);
         this.renderTranscript();
+        // Speech is coming through, so the model has finished loading.
+        if (this.loadingBanner) this.hideBanner();
         if (this.listening) this.auto.onTranscript(p);
       }),
       b.on<SttStatusPayload>("stt-status", (p) => this.onSttStatus(p)),
       b.on<boolean>("listening", (on) => {
         this.listening = on;
         if (!on) {
+          if (this.loadingBanner) this.hideBanner();
           this.sttState = {};
           this.auto.reset();
         }
@@ -349,6 +352,8 @@ export class App {
   }
 
   private bannerTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The banner on screen is the "loading Whisper" notice. */
+  private loadingBanner = false;
 
   /** Errors stay until clicked or replaced; info messages fade after a few seconds. */
   showBanner(message: string, kind: "error" | "info", sticky = false, actions: BannerAction[] = []): void {
@@ -373,11 +378,13 @@ export class App {
     b.className = `banner ${kind}`;
     b.title = "點一下關閉";
     b.hidden = false;
+    this.loadingBanner = false;
     if (this.bannerTimer) clearTimeout(this.bannerTimer);
     this.bannerTimer = kind === "info" && !sticky ? setTimeout(() => this.hideBanner(), 6000) : null;
   }
 
   hideBanner(): void {
+    this.loadingBanner = false;
     this.el("#banner").hidden = true;
   }
 
@@ -668,7 +675,11 @@ export class App {
     try {
       if (this.listening) await this.backend.stopListening();
       else {
-        if (this.settings.sttEngine === "whisper") this.showBanner("正在載入本機 Whisper 模型，第一次可能要幾秒鐘…", "info");
+        if (this.settings.sttEngine === "whisper") {
+          // Stays until the model is ready (connected) or speech arrives.
+          this.showBanner("正在載入本機 Whisper 模型，第一次可能要幾秒鐘…", "info", true);
+          this.loadingBanner = true;
+        }
         await this.backend.startListening();
       }
     } catch (e) {

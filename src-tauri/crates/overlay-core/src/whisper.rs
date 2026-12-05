@@ -5,6 +5,7 @@
 
 use crate::stt::{SttEvent, Transcript};
 use crate::stt_queue::{self, PriorityGate, Utterance};
+use crate::transcript_fix::{self, RepeatFilter};
 use crate::vad::{Segmenter, VadConfig};
 use std::path::Path;
 use std::sync::Mutex;
@@ -30,6 +31,8 @@ pub struct WhisperEngine {
     _ctx: WhisperContext,
     language: Option<&'static str>,
     prompt: Option<&'static str>,
+    /// App language setting ("zh-TW" output is converted to Traditional).
+    stt_language: String,
     threads: i32,
     /// Where the model runs, for the UI ("GPU：…" / "CPU（n 執行緒）").
     backend: String,
@@ -37,6 +40,16 @@ pub struct WhisperEngine {
     /// encoder window, temperature fallback) to measure the speed-up.
     #[doc(hidden)]
     pub legacy_params: bool,
+}
+
+/// Temperature of the one retry after a decoder loop.
+const LOOP_RETRY_TEMPERATURE: f32 = 0.4;
+
+/// Token limit for one decode: 12 tokens per second of audio plus slack,
+/// at most whisper's own per-segment limit (half the 448-token text context).
+pub fn max_tokens_for(samples: usize) -> i32 {
+    let secs = samples.div_ceil(16_000);
+    (secs * 12 + 24).min(224) as i32
 }
 
 /// Encoder frames per second of audio (whisper's mel hop is 10 ms, the
@@ -93,6 +106,7 @@ impl WhisperEngine {
             _ctx: ctx,
             language,
             prompt,
+            stt_language: stt_language.to_string(),
             threads,
             backend,
             legacy_params: false,
@@ -120,7 +134,30 @@ impl WhisperEngine {
         } else {
             samples
         };
+        let first = self.decode(audio, 0.0)?;
+        // Decoder loop ("跳針", common with the large models): decode once more
+        // with some randomness, which usually breaks it; otherwise keep one
+        // copy of the repeated phrase.
+        let text = if transcript_fix::has_loop(&first) {
+            match self.decode(audio, LOOP_RETRY_TEMPERATURE) {
+                Ok(retry) if !transcript_fix::has_loop(&retry) && !retry.is_empty() => retry,
+                _ => first,
+            }
+        } else {
+            first
+        };
+        Ok(transcript_fix::tidy(
+            &crate::deepgram::tidy_cjk_spacing(&text),
+            &self.stt_language,
+        ))
+    }
+
+    fn decode(&self, audio: &[f32], temperature: f32) -> Result<String, String> {
         let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+        params.set_temperature(temperature);
+        // A loop runs until the token limit: cap it at what this much speech
+        // can plausibly hold (fast speech is under 8 tokens a second).
+        params.set_max_tokens(max_tokens_for(audio.len()));
         params.set_language(self.language);
         if let Some(p) = self.prompt {
             params.set_initial_prompt(p);
@@ -162,7 +199,7 @@ impl WhisperEngine {
                 }
             }
         }
-        Ok(crate::deepgram::tidy_cjk_spacing(&text))
+        Ok(text)
     }
 }
 
@@ -266,6 +303,7 @@ pub fn run_blocking(
         });
         let mut slow_segments = 0u32;
         let mut warned_slow = false;
+        let mut repeats = RepeatFilter::new();
         stt_queue::drain(
             seg_rx,
             gate,
@@ -284,7 +322,8 @@ pub fn run_blocking(
                 let began = std::time::Instant::now();
                 // A final (even an empty one) replaces the "transcribing" line.
                 let text = match engine.transcribe(&seg) {
-                    Ok(text) => text,
+                    // A model stuck on one phrase repeats it for every utterance.
+                    Ok(text) => repeats.filter(text, std::time::Instant::now()),
                     Err(e) => {
                         on_event(SttEvent::Error(e));
                         String::new()
@@ -339,6 +378,14 @@ mod tests {
         assert!(!is_hallucination("謝謝觀看我們的產品介紹，接下來是價格"));
         assert!(!is_hallucination("你為什麼想換工作"));
         assert!(!is_hallucination(""));
+    }
+
+    #[test]
+    fn token_limit_follows_clip_length() {
+        assert_eq!(max_tokens_for(16_000), 36); // 1 s
+        assert_eq!(max_tokens_for(16_000 * 10), 144);
+        assert_eq!(max_tokens_for(16_000 * 15), 204);
+        assert_eq!(max_tokens_for(16_000 * 30), 224);
     }
 
     #[test]
