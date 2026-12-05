@@ -127,7 +127,7 @@
 | package | 打包 NSIS 安裝檔、**靜默安裝**、啟動安裝好的程式做冒煙測試（快捷鍵註冊、工具視窗樣式、防截圖、Vulkan loader 與授權檔在安裝目錄） |
 
 - 可測試性是架構決定的：邏輯放在不依賴 Tauri 的 `overlay-core` crate（Linux 也能跑測試）或純 TS 模組；前端透過 `Backend` 介面和 Rust 溝通，測試時換成假的實作。
-- 目前前端 113 個測試（vitest 回報），Rust 81 個測試函式（以 `#[test]` 計，含只在 Windows 跑的）。
+- 2026-12-06 計數：前端 137 個測試（vitest 回報），Rust 94 個測試函式（以 `#[test]` 計，含只在 Windows 跑的）。數字會隨開發增加，面試前用「數字來源」的指令重新計數。
 - 發佈：在 `main` 推版本標籤，或手動觸發 Release workflow。它會檢查三個檔案的版本號一致、CHANGELOG 有這一版的內容、commit 在 `main` 上，然後建置、跑冒煙測試、建立 GitHub Release 並附上 SHA-256。
 
 ## 7. 安全與隱私
@@ -167,7 +167,7 @@
 | Whisper 實際參數比預設快 5.1 倍 | [ADR 0009](adr/0009-whisper-gpu-vulkan.md) 背景段；測試 `live_params_are_faster_than_defaults`（`src-tauri/crates/overlay-core/tests/whisper_e2e.rs`），每次 CI 把倍數寫進 rust-test 工作的執行摘要（PR #5 合併時量到 5.1 倍） |
 | 防截圖判定門檻：受保護 vs 隱藏平均差 < 4，關閉保護 vs 隱藏差距再多 8 以上 | `src-tauri/src/smoke.rs` 的 `verify_capture_exclusion` |
 | 55 句標註例句、至少 40 句、全部判斷正確 | `tests/autoAnswer.test.ts` 的 `CASES` 與「classifies the labelled examples」測試 |
-| 前端 113 個測試、Rust 81 個測試函式 | 2026-12-06 在 `main` 上：`npx vitest run` 回報 113 passed；`grep -rn "#\[test\]\|#\[tokio::test\]" src-tauri \| wc -l` 為 81（app crate 的測試只能在 Windows 執行，所以用屬性計數） |
+| 前端 137 個測試、Rust 94 個測試函式 | 2026-12-06 在 `main`（`7190226`）上：`npx vitest run` 回報 137 passed；`grep -rn "#\[test\]\|#\[tokio::test\]" src-tauri \| wc -l` 為 94（app crate 的測試只能在 Windows 執行，所以用屬性計數） |
 | 重連退避 1s→30s、停頓 1.2 秒、冷卻 5 秒 | `overlay-core/src/deepgram.rs` 的 `Backoff`；SPEC F4a.5、F8.2、F8.4 |
 | 截圖長邊 ≤ 1568 px | SPEC F5.3；`overlay-core/src/vision.rs` |
 | 安裝檔約 8.8 MB | CI `installer` artifact（壓縮後）在 `main` 上的大小，2026-12-06 量測（8,776,425 bytes；含 Whisper、Vulkan loader；不含模型）。ADR 0001 做決定時估計 3–5 MB、Electron 80 MB 以上 |

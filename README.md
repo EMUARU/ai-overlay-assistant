@@ -88,7 +88,9 @@ flowchart LR
 
 ## 安裝（不需要開發環境）
 
-1. 到 GitHub 的 **Releases** 頁面下載最新版的 `AI Overlay Assistant_x.y.z_x64-setup.exe`（每個版本的變更見 [CHANGELOG.md](CHANGELOG.md)）。
+> 目前**尚未建立 GitHub Release**（產品還在驗收中），安裝檔從 CI 下載。正式發佈後這一步會改回 Releases 頁面。
+
+1. 到 GitHub 的 **Actions → CI**，點最新一次分支為 `main` 且全綠的執行，在頁面下方 **Artifacts** 下載 `installer`（要先登入 GitHub），解壓縮得到 `AI Overlay Assistant_x.y.z_x64-setup.exe`。變更內容見 [CHANGELOG.md](CHANGELOG.md) 的「未發佈」。
 2. 執行安裝檔。Windows 若顯示 SmartScreen 警告（安裝檔沒有付費的程式碼簽章），按「其他資訊 → 仍要執行」。
 3. 從系統匣圖示或 `Ctrl+\` 打開視窗，按 ⚙ 輸入金鑰：
    - Anthropic：<https://platform.claude.com/keys/api-keys> → Create key（新金鑰是 `sk-ant-usr-` 開頭的個人金鑰，可直接使用）。
@@ -105,8 +107,17 @@ CMake 與 LLVM（本機 Whisper 用；不需要時加 `-- --no-default-features`
 ```powershell
 npm install
 npm run tauri dev      # 開發
-npm run tauri build    # 產生安裝檔
+npm run tauri build    # 產生安裝檔（本機 Whisper 只用 CPU）
 ```
+
+**GPU 版（和 CI 的安裝檔相同，Whisper 用 Vulkan）**：另外需要 [Vulkan SDK](https://vulkan.lunarg.com/)，並把 Vulkan loader
+`vulkan-1.dll`（Vulkan SDK 或 Windows `System32` 裡都有）複製到 `src-tauri/vulkan/`，再執行：
+
+```powershell
+npx tauri build --features vulkan --config src-tauri/tauri.vulkan.conf.json
+```
+
+原因見 [ADR 0009](docs/adr/0009-whisper-gpu-vulkan.md)。
 
 開發說明見 [CLAUDE.md](CLAUDE.md)。
 
