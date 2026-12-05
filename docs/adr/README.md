@@ -14,5 +14,6 @@
 | [0007](0007-whisper-live-params.md) | Whisper 以即時速度為優先的解碼參數 | 已採用 |
 | [0008](0008-release-and-updates.md) | 推標籤自動發佈 GitHub Release；自動更新等 repo 公開後 | 已採用 |
 | [0009](0009-whisper-gpu-vulkan.md) | Whisper 以 Vulkan 用 GPU 加速，並附帶 Vulkan loader | 已採用 |
+| [0010](0010-whisper-loop-guard-and-script.md) | Whisper 跳針防護與繁體輸出 | 已採用 |
 
 新的 ADR 從 [0000-template.md](0000-template.md) 複製。

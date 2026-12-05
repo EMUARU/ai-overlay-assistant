@@ -1,3 +1,7 @@
+/* The hidden attribute always wins: a component's own display (e.g. .banner
+   { display: flex }) must never keep a hidden element on screen. */
+[hidden] { display: none !important; }
+
 :root {
   --panel-alpha: 0.85;
   --font-size: 13px;
