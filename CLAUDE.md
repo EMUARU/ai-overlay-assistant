@@ -14,6 +14,7 @@ index.html, src/              frontend (Vite + TS, no framework)
   llm.ts                      Claude streaming via the official @anthropic-ai/sdk
   prompt.ts                   system prompt and per-turn content
   transcript.ts               live transcript state (interim/final per speaker)
+  status.ts                   one-line summary of engine / model / state
   tuning.ts                   gain / sensitivity helpers (mirror of tuning.rs)
   layout.ts                   resizable / collapsible / closable panes (localStorage)
   markdown.ts                 marked + DOMPurify (model output is untrusted)

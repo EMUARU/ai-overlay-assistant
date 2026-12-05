@@ -12,47 +12,7 @@ import { fakeFetch, sseResponse, streamBody } from "./helpers";
 const html = readFileSync(resolve(__dirname, "../index.html"), "utf8");
 const body = html.slice(html.indexOf("<body>") + 6, html.indexOf("</body>"));
 
-const defaults: Settings = {
-  sttEngine: "deepgram",
-  sttLanguage: "zh-TW",
-  deepgramModel: "nova-3",
-  whisperModel: "small",
-  whisperGpu: true,
-  micGain: 1,
-  micSensitivity: 5,
-  systemGain: 1,
-  systemSensitivity: 5,
-  captureMic: false,
-  llmModel: "claude-opus-5-5",
-  llmEffort: "low",
-  transcriptContextChars: 6000,
-  userContext: "",
-  answerLanguage: "繁體中文",
-  autoAnswer: true,
-  autoAnswerDelayMs: 1200,
-  opacity: 0.85,
-  fontSize: 13,
-  transcriptFontSize: 12,
-  proxy: "",
-  anthropicWorkspaceId: "",
-  outputDevice: "",
-  inputDevice: "",
-  promptPreset: "interview",
-  customPrompt: "",
-  stealth: true,
-  hotkeys: {
-    toggleOverlay: "Ctrl+Backslash",
-    assist: "Ctrl+Shift+Enter",
-    toggleListening: "Ctrl+Shift+L",
-    toggleClickThrough: "Ctrl+Shift+X",
-    clearSession: "Ctrl+Shift+R",
-    moveUp: "Ctrl+Alt+ArrowUp",
-    moveDown: "Ctrl+Alt+ArrowDown",
-    moveLeft: "Ctrl+Alt+ArrowLeft",
-    moveRight: "Ctrl+Alt+ArrowRight",
-    toggleStealth: "Ctrl+Shift+H",
-  },
-};
+import { TEST_SETTINGS as defaults } from "./settings";
 
 function fakeBackend(overrides: Partial<Backend> = {}) {
   const handlers = new Map<string, (p: unknown) => void>();
@@ -616,6 +576,23 @@ describe("App", () => {
     expect(gain.value).toBe("1");
     document.body.click();
     expect(pop.hidden).toBe(true);
+  });
+
+  it("the status line follows the engine and opens settings", async () => {
+    const { emit, backend } = await setup();
+    const line = $("#status-line");
+    expect(line.textContent).toContain("Deepgram nova-3 · 未聆聽");
+    expect(line.textContent).toContain("Claude Opus 5.5");
+    (backend.getSettings as ReturnType<typeof vi.fn>).mockResolvedValue({ ...defaults, sttEngine: "whisper" });
+    emit("settings-changed", { ...defaults, sttEngine: "whisper" });
+    emit("listening", true);
+    expect(line.textContent).toContain("Whisper small · 載入模型中");
+    expect(line.dataset.state).toBe("loading");
+    emit("stt-status", { speaker: "them", state: "connected", message: "GPU：RTX 3060" });
+    expect(line.textContent).toContain("Whisper small · GPU");
+    expect(line.dataset.state).toBe("ready");
+    line.click();
+    await vi.waitFor(() => expect($("#settings-view").hidden).toBe(false));
   });
 
   it("hides the threshold line for Deepgram and never highlights speech there", async () => {
