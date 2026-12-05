@@ -26,6 +26,21 @@
 
 下面第 1–10 步是一個 Issue 從需求到上線的流程；每個 Issue 開工前要通過 TEAM.md 的 Definition of Ready。
 
+## 節奏：Scrum Sprint + Kanban 看板
+
+第 1–10 步說明「一個 Issue 怎麼走」；**什麼時候做哪些 Issue** 由一週一輪的 Sprint 決定（混合式敏捷，細節見
+[敏捷流程（process/AGILE.md）](process/AGILE.md)）：
+
+| 時間 | 做什麼 | 紀錄 |
+|---|---|---|
+| 週一 | Sprint 規劃：草確認 Sprint 目標與項目（依優先序與速度挑選） | `docs/sprints/sprint-NN-plan.md` |
+| 每天 | 非同步站會：協調者在專案對話貼「昨天 / 今天 / 卡住」 | 專案對話 |
+| Sprint 中 | 看板上一件一件流動：進行中 ≤ 1、審查中 ≤ 2、待驗收 ≤ 3；P0 Bug 可插隊 | [GitHub Projects 看板](process/BOARD.md) |
+| 週日 | Sprint 檢視（草用 CI 安裝檔驗收）+ 回顧（數據、改進行動） | `docs/sprints/sprint-NN-retro.md` |
+
+每個 Issue 用 `points: 1|2|3|5|8|13` 標籤估點（相對大小，不是工時），13 點要先拆。
+所有 Sprint 紀錄在 [docs/sprints/](sprints/README.md)。
+
 ## 1. 需求：GitHub Issue
 
 **做什麼**：每個新功能、問題都先開一個 Issue。功能用「功能需求」範本，問題用「錯誤回報」範本
@@ -40,7 +55,8 @@
 
 **為什麼**：寫下來的需求可以被討論、排優先順序、追蹤進度；口頭需求做完才發現理解不同是最貴的錯誤。
 
-**標籤**：`type: feature` / `type: bug` / `type: docs` / `type: ci`，加上 `priority: high|medium|low`。
+**標籤**：`type: feature` / `type: bug` / `type: docs` / `type: ci`，加上 `priority: high|medium|low`，
+以及估點 `points: 1|2|3|5|8|13`（[估點方式](process/AGILE.md#4-估點)）。
 **里程碑**：每個 Issue 掛在一個版本（例如 `v0.2.0`），版本內的 Issue 都關掉就可以發佈。
 
 例子：使用者回報「語音有夠慢，幾分鐘都沒好」→ 錯誤回報 Issue，附上重現步驟與預期結果。
@@ -178,7 +194,9 @@ PR 綠燈且審查通過後用 merge commit 合併到 `main`，保留完整歷�
 
 ## 附錄：這個專案目前的取捨
 
-- **只有一位開發者**：審查由 AI 開發者自我檢查 + CI 把關；有其他人加入時，改成在分支保護規則要求一位審查者。
+- **只有一位人類成員**：程式由 AI 開發者撰寫，另一個 AI agent 獨立審查（作者與審查者不能是同一個），再加上 CI 把關；
+  有其他人加入時，改成在分支保護規則要求一位審查者。
+- **看板由草建立**：GitHub Projects 只能用網頁或 GraphQL 建立，AI 開發環境只有 REST API，所以看板由草依 [BOARD.md](process/BOARD.md) 建立一次。
 - **沒有程式碼簽章憑證**：安裝檔會出現 Windows SmartScreen 警告（憑證需要付費）。
   Release 附上 SHA-256，可以確認下載的檔案沒被竄改。
 - **私人 repo**：Release 檔案要登入 GitHub 才能下載，所以還沒有程式內自動更新（ADR 0008）。
