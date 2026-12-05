@@ -128,7 +128,7 @@ mod tests {
     fn encodes_decodable_jpeg_at_target_size() {
         let (w, h) = (1920u32, 1080u32);
         let mut rgba = vec![0u8; (w * h * 4) as usize];
-        for (i, px) in rgba.chunks_exact_mut(4).enumerate() {
+        for (i, px) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             px.copy_from_slice(&[(i % 256) as u8, 128, 64, 255]);
         }
         let out = prepare_screenshot(w, h, rgba).unwrap();

@@ -59,7 +59,7 @@ pub fn mean_abs_diff(a: &[u8], b: &[u8]) -> f64 {
     }
     let mut sum = 0u64;
     let mut n = 0u64;
-    for (pa, pb) in a.chunks_exact(4).zip(b.chunks_exact(4)) {
+    for (pa, pb) in a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0) {
         for c in 0..3 {
             sum += pa[c].abs_diff(pb[c]) as u64;
             n += 1;
