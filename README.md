@@ -6,7 +6,7 @@ Windows 10/11 桌面程式 · Tauri 2（Rust）+ TypeScript · Claude Opus 5.5 �
 
 [![CI](https://github.com/EMUARU/ai-overlay-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/EMUARU/ai-overlay-assistant/actions/workflows/ci.yml)
 
-> 🎬 **Demo**：錄製中（放在 `docs/media/demo.gif`）。內容：分享螢幕時對方畫面看不到浮動視窗 → 面試官問完問題 → 約 1 秒後自動出現答案。
+> 🎬 **Demo**：錄製中（放在 `docs/media/demo.gif`）。內容：分享螢幕時對方畫面看不到浮動視窗 → 面試官問完問題、停頓後自動出現答案。
 
 ## 技術亮點
 
@@ -17,7 +17,7 @@ Windows 10/11 桌面程式 · Tauri 2（Rust）+ TypeScript · Claude Opus 5.5 �
 | 本機 Whisper 跟不上即時語音 | 找出預設參數為離線轉錄設計：`audio_ctx` 依語音長度設定、關閉溫度重試、flash attention、排隊合併；再加 Vulkan GPU（各家顯示卡），沒有 GPU 自動用 CPU | CI 速度比較測試：**快 5.1 倍**；無 GPU 的 CI 機器驗證 CPU 退回路徑 |
 | 什麼時候該自動回答 | 中英文問句規則、排除寒暄與「我補充一下」、停頓計時（對方再開口就重新計時、我開口就取消） | 55 句標註例句全部判斷正確；計時邏輯用假時鐘測試 |
 | 兩種語音辨識、網路不穩 | Deepgram 與 Whisper 共用一個介面；指數退避重連、KeepAlive、401 停止重試、HTTP CONNECT Proxy | 本機假 WebSocket 伺服器與 Proxy 的整合測試 |
-| 金鑰與模型輸出的安全 | Windows 認證管理員、DOMPurify、CSP、只允許加密連線、模型 SHA-256 驗證 | [威脅模型](docs/architecture/THREAT-MODEL.md)（STRIDE） |
+| 金鑰與模型輸出的安全 | Windows 認證管理員、DOMPurify、CSP、到各服務一律 TLS、模型 SHA-256 驗證 | [威脅模型](docs/architecture/THREAT-MODEL.md)（STRIDE） |
 
 面試講稿與每個亮點的細節：[docs/TECHNICAL-HIGHLIGHTS.md](docs/TECHNICAL-HIGHLIGHTS.md)。
 規格與驗收標準：[SPEC](docs/SPEC.md) · 架構：[ARCHITECTURE](docs/architecture/ARCHITECTURE.md) · 設計決策：[ADR](docs/adr/) · 開發流程：[DEVELOPMENT](docs/DEVELOPMENT.md)

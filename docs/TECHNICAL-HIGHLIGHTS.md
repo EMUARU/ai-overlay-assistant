@@ -127,7 +127,7 @@
 | package | 打包 NSIS 安裝檔、**靜默安裝**、啟動安裝好的程式做冒煙測試（快捷鍵註冊、工具視窗樣式、防截圖、Vulkan loader 與授權檔在安裝目錄） |
 
 - 可測試性是架構決定的：邏輯放在不依賴 Tauri 的 `overlay-core` crate（Linux 也能跑測試）或純 TS 模組；前端透過 `Backend` 介面和 Rust 溝通，測試時換成假的實作。
-- 目前約 80 個 Rust 測試、90 多個前端測試。
+- 目前前端 113 個測試（vitest 回報），Rust 81 個測試函式（以 `#[test]` 計，含只在 Windows 跑的）。
 - 發佈：在 `main` 推版本標籤，或手動觸發 Release workflow。它會檢查三個檔案的版本號一致、CHANGELOG 有這一版的內容、commit 在 `main` 上，然後建置、跑冒煙測試、建立 GitHub Release 並附上 SHA-256。
 
 ## 7. 安全與隱私
@@ -136,7 +136,7 @@
 
 - **金鑰**：存在 Windows 認證管理員，只有 `secrets.rs` 會碰；有測試確認設定檔不含金鑰（ADR 0004）。
 - **模型輸出不可信**：一律經過 DOMPurify；CSP 只允許連到 `api.anthropic.com`。威脅模型也誠實寫出 CSP 擋不住的剩餘風險：注入的腳本仍可經由 Anthropic API 把資料送出。
-- **所有連線一律加密**：程式拒絕連到非本機的未加密網址。Whisper 模型用固定的 SHA-256 驗證。
+- **連到服務的連線一律 TLS**：到 Claude、Deepgram、Hugging Face 都加密，程式拒絕連到非本機的未加密網址。設定 HTTP Proxy 時只做 CONNECT 通道，TLS 端對端建立；到 Proxy 本身的那一段（含 Proxy 帳密）不加密，見 #28。Whisper 模型用固定的 SHA-256 驗證。
 - **不蒐集遙測、不寫日誌、不錄音**：選本機 Whisper 時，聲音完全不離開電腦。
 - 審查中發現 Proxy 密碼以明文存在設定檔，已開 Issue #28 追蹤，沒有略過不提。
 
@@ -144,14 +144,14 @@
 
 - 需求用 Issue 寫驗收標準，SPEC 的每條需求都標明怎麼驗證（[自動] / [人工] / [程式審查]）。
 - 開發前期的各角色文件：[PRD](product/PRD-v0.3.0.md)、[UX](design/UX.md)、[架構](architecture/ARCHITECTURE.md)、[測試策略](qa/TEST-STRATEGY.md)、[RACI](TEAM.md)。
-- 難以回頭的決定寫成 ADR（9 份），每份都記錄考慮過的選項和代價。
+- 難以回頭的決定都寫成 ADR（`docs/adr/`），每份都記錄考慮過的選項和代價。
 - 修 bug 先寫一個會失敗的測試；PR 作者和審查者必須是不同的人（在這個專案裡是不同的 AI agent）。使用者在實機驗收後簽核。
 
 ## 常見追問與回答
 
 | 面試官可能問 | 回答重點 |
 |---|---|
-| 為什麼選 Tauri 不選 Electron？ | 用系統內建的 WebView2，安裝檔和記憶體小很多（ADR 0001 估計 3–5 MB 對 80 MB 以上）；Rust 適合寫音訊與系統 API；需要 Win32 呼叫時可以直接用（ADR 0001）。 |
+| 為什麼選 Tauri 不選 Electron？ | 用系統內建的 WebView2，安裝檔和記憶體小很多（實測安裝檔約 8.8 MB，含 Whisper 與 Vulkan；Electron 光 Chromium 就 80 MB 以上）；Rust 適合寫音訊與系統 API；需要 Win32 呼叫時可以直接用（ADR 0001）。 |
 | 為什麼從 webview 呼叫 Claude，金鑰不會外洩嗎？ | 官方 SDK 的串流與錯誤處理是現成的；這是使用者自己的金鑰、跑在自己的電腦上。CSP 加 DOMPurify 是防線，剩餘風險寫在威脅模型（ADR 0005）。 |
 | 延遲怎麼控制？ | 串流 STT、停頓計時在本機、截圖縮到 1568 px、Opus 預設 effort low、答案第一行就是重點。 |
 | 最難的 bug 是什麼？ | 可以講 AVX-512 建置在使用者 CPU 上當掉（ADR 0006），或停止後馬上重新開始的計數器競態（ADR 0009）。兩個都是「CI 綠燈但實機出錯」，之後都補上了防護。 |
@@ -167,7 +167,7 @@
 | Whisper 實際參數比預設快 5.1 倍 | [ADR 0009](adr/0009-whisper-gpu-vulkan.md) 背景段；測試 `live_params_are_faster_than_defaults`（`src-tauri/crates/overlay-core/tests/whisper_e2e.rs`），每次 CI 把倍數寫進 rust-test 工作的執行摘要（PR #5 合併時量到 5.1 倍） |
 | 防截圖判定門檻：受保護 vs 隱藏平均差 < 4，關閉保護 vs 隱藏差距再多 8 以上 | `src-tauri/src/smoke.rs` 的 `verify_capture_exclusion` |
 | 55 句標註例句、至少 40 句、全部判斷正確 | `tests/autoAnswer.test.ts` 的 `CASES` 與「classifies the labelled examples」測試 |
-| 約 80 個 Rust 測試、90 多個前端測試 | 2026-12-06 在 `main` 上計數：`grep -rn "#\[test\]\|#\[tokio::test\]" src-tauri \| wc -l`（81）、`grep -rn "^\s*\(it\|test\)(" tests \| wc -l`（93） |
+| 前端 113 個測試、Rust 81 個測試函式 | 2026-12-06 在 `main` 上：`npx vitest run` 回報 113 passed；`grep -rn "#\[test\]\|#\[tokio::test\]" src-tauri \| wc -l` 為 81（app crate 的測試只能在 Windows 執行，所以用屬性計數） |
 | 重連退避 1s→30s、停頓 1.2 秒、冷卻 5 秒 | `overlay-core/src/deepgram.rs` 的 `Backoff`；SPEC F4a.5、F8.2、F8.4 |
 | 截圖長邊 ≤ 1568 px | SPEC F5.3；`overlay-core/src/vision.rs` |
-| 安裝檔約 3–5 MB（不含模型）、Electron 80 MB 以上 | [ADR 0001](adr/0001-tauri-over-electron.md) 的估計，不是本專案量測值 |
+| 安裝檔約 8.8 MB | CI `installer` artifact（壓縮後）在 `main` 上的大小，2026-12-06 量測（8,776,425 bytes；含 Whisper、Vulkan loader；不含模型）。ADR 0001 做決定時估計 3–5 MB、Electron 80 MB 以上 |
