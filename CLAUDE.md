@@ -14,6 +14,7 @@ index.html, src/              frontend (Vite + TS, no framework)
   llm.ts                      Claude streaming via the official @anthropic-ai/sdk
   prompt.ts                   system prompt and per-turn content
   transcript.ts               live transcript state (interim/final per speaker)
+  layout.ts                   resizable / collapsible / closable panes (localStorage)
   markdown.ts                 marked + DOMPurify (model output is untrusted)
   api.ts                      Backend interface over Tauri invoke/listen (faked in tests)
 tests/                        vitest (jsdom for DOM tests)

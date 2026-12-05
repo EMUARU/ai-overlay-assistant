@@ -1,5 +1,6 @@
 import type { Backend } from "./api";
 import { AutoAnswerer } from "./autoAnswer";
+import { PaneLayout } from "./layout";
 import { Assistant } from "./llm";
 import { renderMarkdown } from "./markdown";
 import { MODE_LABEL, PRESETS } from "./prompt";
@@ -124,6 +125,7 @@ export class App {
   private viewIndex: number | null = null;
   private devices: DeviceList | null = null;
   private readonly copyText: (text: string) => Promise<void>;
+  private readonly layout: PaneLayout;
 
   constructor(
     private readonly doc: Document,
@@ -135,6 +137,9 @@ export class App {
     const onTrigger = (q: string) => this.onAutoTrigger(q);
     this.auto = deps.autoAnswerer?.(onTrigger) ?? new AutoAnswerer({ delayMs: 1200, onTrigger });
     this.copyText = deps.copyText ?? ((t) => navigator.clipboard.writeText(t));
+    this.layout = new PaneLayout(doc, globalThis.localStorage, () => {
+      if (this.answerText) this.renderAnswer();
+    });
   }
 
   private el<T extends HTMLElement>(sel: string): T {
@@ -219,17 +224,27 @@ export class App {
     const preset = this.el<HTMLSelectElement>("#preset");
     preset.addEventListener("change", () => void this.changeSetting({ promptPreset: preset.value as PromptPreset }));
     this.el("#btn-prev").addEventListener("click", () => this.showHistory(-1));
-    this.el("#btn-font-down").addEventListener("click", () => void this.bumpFont(-1));
-    this.el("#btn-font-up").addEventListener("click", () => void this.bumpFont(1));
-    this.el("#answer").addEventListener("click", (e) => {
-      const btn = (e.target as HTMLElement).closest(".copy-code");
-      const code = btn?.parentElement?.querySelector("code") ?? btn?.parentElement;
-      if (btn && code) {
-        const text = (code.textContent ?? "").replace(/複製程式碼$/, "");
-        void this.copy(text, "已複製程式碼");
+    this.el("#btn-font-down").addEventListener("click", () => void this.bumpFont("fontSize", -1));
+    this.el("#btn-font-up").addEventListener("click", () => void this.bumpFont("fontSize", 1));
+    this.el("#btn-tfont-down").addEventListener("click", () => void this.bumpFont("transcriptFontSize", -1));
+    this.el("#btn-tfont-up").addEventListener("click", () => void this.bumpFont("transcriptFontSize", 1));
+    const onCodeClick = (e: Event) => {
+      const target = e.target as HTMLElement;
+      const ref = target.closest<HTMLElement>(".code-ref");
+      if (ref) {
+        const block = this.doc.querySelector(`#code .code-block[data-index="${ref.dataset.index}"]`);
+        block?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+        block?.classList.add("flash");
+        setTimeout(() => block?.classList.remove("flash"), 800);
+        return;
       }
-    });
-    this.bindSplitter();
+      const btn = target.closest(".copy-code");
+      const code = btn?.closest(".code-block, pre")?.querySelector("code");
+      if (btn && code) void this.copy(code.textContent ?? "", "已複製程式碼");
+    };
+    this.el("#answer").addEventListener("click", onCodeClick);
+    this.el("#code").addEventListener("click", onCodeClick);
+    this.layout.bind();
     this.el("#btn-next").addEventListener("click", () => this.showHistory(1));
     this.el("#btn-stop").addEventListener("click", () => this.stopRun());
     this.el<HTMLFormElement>("#ask").addEventListener("submit", (e) => {
@@ -386,45 +401,11 @@ export class App {
     }
   }
 
-  private async bumpFont(step: number): Promise<void> {
-    const size = Math.max(11, Math.min(22, this.settings.fontSize + step));
-    if (size === this.settings.fontSize) return;
-    await this.changeSetting({ fontSize: size });
-  }
-
-  /** Drag to resize the transcript pane; double-click to collapse / expand it. Remembered locally. */
-  private bindSplitter(): void {
-    const splitter = this.el("#splitter");
-    const box = this.el("#transcript");
-    const KEY = "transcriptHeight";
-    const apply = (h: number | null) => {
-      box.style.flex = h === null ? "" : `0 0 ${Math.round(h)}px`;
-    };
-    const saved = Number(globalThis.localStorage?.getItem(KEY));
-    if (saved > 0) apply(saved);
-    splitter.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      const startY = e.clientY;
-      const startH = box.getBoundingClientRect().height;
-      splitter.classList.add("dragging");
-      splitter.setPointerCapture?.(e.pointerId);
-      const move = (ev: PointerEvent) => apply(Math.max(28, startH + ev.clientY - startY));
-      const up = () => {
-        splitter.classList.remove("dragging");
-        splitter.removeEventListener("pointermove", move);
-        splitter.removeEventListener("pointerup", up);
-        globalThis.localStorage?.setItem(KEY, String(box.getBoundingClientRect().height));
-      };
-      splitter.addEventListener("pointermove", move);
-      splitter.addEventListener("pointerup", up);
-    });
-    splitter.addEventListener("dblclick", () => {
-      const collapsed = box.style.flex === "0 0 28px";
-      const h = collapsed ? null : 28;
-      apply(h);
-      if (h === null) globalThis.localStorage?.removeItem(KEY);
-      else globalThis.localStorage?.setItem(KEY, String(h));
-    });
+  private async bumpFont(key: "fontSize" | "transcriptFontSize", step: number): Promise<void> {
+    const [min, max] = key === "fontSize" ? [11, 22] : [10, 22];
+    const size = Math.max(min, Math.min(max, this.settings[key] + step));
+    if (size === this.settings[key]) return;
+    await this.changeSetting({ [key]: size });
   }
 
   /** Save one or more settings right away (main-window toggles). */
@@ -504,6 +485,7 @@ export class App {
     const next = Math.max(0, Math.min(last, current + step));
     this.viewIndex = next === last ? null : next;
     this.answerText = this.log[next].answer;
+    this.el("#answer").scrollTop = 0;
     this.renderAnswer();
     this.renderHistoryNav();
   }
@@ -625,6 +607,57 @@ export class App {
   private renderAnswerPlaceholder(): void {
     this.el("#answer").innerHTML =
       '<div class="placeholder">按「建議回答」或 Ctrl+Shift+Enter，AI 會根據逐字稿和螢幕給你建議。</div>';
+    this.clearCode();
+  }
+
+  private clearCode(): void {
+    this.el("#code").innerHTML = '<div class="placeholder">回答裡的程式碼會顯示在這裡。</div>';
+    this.layout.setCodeCount(0);
+  }
+
+  /**
+   * Code blocks go to the code pane when it is open (each with its language,
+   * a copy button and a link from the answer); otherwise they stay inline.
+   */
+  private placeCode(box: HTMLElement): void {
+    const blocks = [...box.querySelectorAll("pre")];
+    const codeBox = this.el("#code");
+    const toPane = this.layout.isVisible("code") && blocks.length > 0;
+    if (!toPane) {
+      for (const pre of blocks) pre.append(this.copyButton("複製程式碼"));
+      this.clearCode();
+      return;
+    }
+    codeBox.replaceChildren();
+    blocks.forEach((pre, i) => {
+      const n = i + 1;
+      const lang = /language-([\w#+.-]+)/.exec(pre.querySelector("code")?.className ?? "")?.[1] ?? "";
+      const block = this.doc.createElement("div");
+      block.className = "code-block";
+      block.dataset.index = String(n);
+      const head = this.doc.createElement("div");
+      head.className = "code-head";
+      const title = this.doc.createElement("span");
+      title.textContent = lang ? `#${n} · ${lang}` : `#${n}`;
+      head.append(title, this.copyButton("複製"));
+      const ref = this.doc.createElement("button");
+      ref.type = "button";
+      ref.className = "code-ref";
+      ref.dataset.index = String(n);
+      ref.textContent = `⌨ 程式碼 #${n}${lang ? `（${lang}）` : ""} → 程式碼區`;
+      pre.replaceWith(ref);
+      block.append(head, pre);
+      codeBox.append(block);
+    });
+    this.layout.setCodeCount(blocks.length);
+  }
+
+  private copyButton(label: string): HTMLButtonElement {
+    const btn = this.doc.createElement("button");
+    btn.type = "button";
+    btn.className = "copy-code";
+    btn.textContent = label;
+    return btn;
   }
 
   private renderAnswer(): void {
@@ -633,16 +666,8 @@ export class App {
     this.schedule(() => {
       this.renderPending = false;
       const box = this.el("#answer");
-      const follow = box.scrollHeight - box.scrollTop - box.clientHeight < 40 || this.assistant.busy;
       box.innerHTML = renderMarkdown(this.answerText);
-      for (const pre of box.querySelectorAll("pre")) {
-        const btn = this.doc.createElement("button");
-        btn.type = "button";
-        btn.className = "copy-code";
-        btn.textContent = "複製程式碼";
-        pre.append(btn);
-      }
-      if (follow) box.scrollTop = box.scrollHeight;
+      this.placeCode(box);
     });
   }
 
@@ -676,7 +701,10 @@ export class App {
     this.answerText = "";
     const box = this.el("#answer");
     const label = auto ? "自動回答" : MODE_LABEL[mode];
+    // Answers stay anchored at the top: the first lines are the ones to say.
+    box.scrollTop = 0;
     box.innerHTML = `<div class="placeholder">${label}：思考中…</div>`;
+    this.clearCode();
     this.setBusy(true);
     try {
       const screenshot = await this.screenshotFor(mode);
@@ -701,6 +729,7 @@ export class App {
       if (!current()) return;
       this.setBusy(false);
       box.innerHTML = "";
+      this.clearCode();
       const err = this.doc.createElement("div");
       err.className = "error";
       err.textContent = e instanceof Error ? e.message : String(e);

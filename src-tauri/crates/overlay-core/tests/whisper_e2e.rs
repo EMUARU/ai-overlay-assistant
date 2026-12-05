@@ -62,3 +62,51 @@ fn transcribes_sample_through_vad_pipeline() {
     let lower = text.to_lowercase();
     assert!(lower.contains("ask not what your country"), "transcript: {text}");
 }
+
+/// Speed of the live parameters vs whisper.cpp's defaults on a short utterance
+/// (what the VAD produces). Written to the CI job summary.
+#[test]
+fn live_params_are_faster_than_defaults() {
+    let Some((model, wav)) = inputs() else {
+        eprintln!("skipped: WHISPER_TEST_MODEL / WHISPER_TEST_WAV not set");
+        return;
+    };
+    let (rate, channels, samples) = load_wav(&wav);
+    let mut resampler = MonoResampler::new(rate, channels);
+    let audio = resampler.process(&samples);
+    // A 5 s utterance, the typical length of one spoken sentence chunk.
+    let clip = &audio[..16_000 * 5];
+
+    let time = |legacy: bool| {
+        let mut engine = WhisperEngine::load(model.as_ref(), "en").unwrap();
+        engine.legacy_params = legacy;
+        engine.transcribe(clip).unwrap(); // warm-up
+        let began = std::time::Instant::now();
+        let mut text = String::new();
+        for _ in 0..3 {
+            text = engine.transcribe(clip).unwrap();
+        }
+        (began.elapsed().as_secs_f64() / 3.0, text)
+    };
+    let (legacy, legacy_text) = time(true);
+    let (live, live_text) = time(false);
+    let report = format!(
+        "Whisper 5 s clip: defaults {legacy:.2} s, live params {live:.2} s ({:.1}x)\n\ndefaults: {legacy_text}\n\nlive: {live_text}\n",
+        legacy / live
+    );
+    eprintln!("{report}");
+    if let Ok(path) = std::env::var("GITHUB_STEP_SUMMARY") {
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(path) {
+            let _ = writeln!(f, "{report}");
+        }
+    }
+    assert!(
+        live_text.to_lowercase().contains("ask not"),
+        "live transcript: {live_text}"
+    );
+    assert!(
+        live < legacy,
+        "live params should be faster: {live:.2} s vs {legacy:.2} s"
+    );
+}

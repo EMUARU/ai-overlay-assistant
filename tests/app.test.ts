@@ -114,6 +114,7 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 
 beforeEach(() => {
   document.body.innerHTML = "";
+  localStorage.clear();
 });
 
 describe("App", () => {
@@ -462,14 +463,68 @@ describe("App", () => {
     expect($("#status").textContent).not.toContain("自動回答");
   });
 
-  it("each code block gets a copy button", async () => {
-    document.body.innerHTML = "";
-    const { emit, copied } = await setup({}, ["**思路**：位元運算\n\n```c\nint f(void) { return 1; }\n```\n"]);
+  it("code blocks move to the code pane with a copy button and a link from the answer", async () => {
+    const { emit, copied } = await setup({}, ["**思路**：位元運算\n\n```c\nint f(void) { return 1; }\n```\n\n**複雜度**：O(1)"]);
+    const codePane = $('.pane[data-pane="code"]');
+    expect(codePane.classList.contains("collapsed")).toBe(true); // nothing to show yet
     emit("hotkey", "assist");
-    await vi.waitFor(() => expect(document.querySelector("#answer pre .copy-code")).not.toBeNull());
-    (document.querySelector("#answer pre .copy-code") as HTMLElement).click();
+    await vi.waitFor(() => expect(document.querySelector("#code .code-block pre")).not.toBeNull());
+    expect(codePane.classList.contains("collapsed")).toBe(false);
+    expect(codePane.querySelector(".pane-count")?.textContent).toBe("1");
+    expect($("#code .code-head").textContent).toContain("c");
+    expect(document.querySelector("#answer pre")).toBeNull();
+    expect($("#answer .code-ref").textContent).toContain("程式碼 #1");
+    expect($("#answer").textContent).toContain("複雜度");
+    ($("#code .copy-code") as HTMLElement).click();
     await vi.waitFor(() => expect(copied).toHaveLength(1));
     expect(copied[0].trim()).toBe("int f(void) { return 1; }");
+  });
+
+  it("closing the code pane puts code back inline; ▤ brings it back", async () => {
+    const { emit, copied } = await setup({}, ["```py\nprint(1)\n```"]);
+    emit("hotkey", "assist");
+    await vi.waitFor(() => expect(document.querySelector("#code pre")).not.toBeNull());
+    ($('.pane[data-pane="code"] .pane-close') as HTMLElement).click();
+    expect($('.pane[data-pane="code"]').hidden).toBe(true);
+    await vi.waitFor(() => expect(document.querySelector("#answer pre .copy-code")).not.toBeNull());
+    ($("#answer pre .copy-code") as HTMLElement).click();
+    await vi.waitFor(() => expect(copied[0]?.trim()).toBe("print(1)"));
+    $("#btn-layout").click();
+    expect($("#layout-menu").hidden).toBe(false);
+    const box = document.querySelector<HTMLInputElement>('#layout-menu input[data-pane="code"]')!;
+    expect(box.checked).toBe(false);
+    box.checked = true;
+    box.dispatchEvent(new Event("change"));
+    expect($('.pane[data-pane="code"]').hidden).toBe(false);
+    await vi.waitFor(() => expect(document.querySelector("#code pre")).not.toBeNull());
+  });
+
+  it("panes can be closed, collapsed and are remembered", async () => {
+    await setup();
+    const transcript = $('.pane[data-pane="transcript"]');
+    ($('.pane[data-pane="transcript"] .pane-collapse') as HTMLElement).click();
+    expect(transcript.classList.contains("collapsed")).toBe(true);
+    ($('.pane[data-pane="transcript"] .pane-close') as HTMLElement).click();
+    expect(transcript.hidden).toBe(true);
+    expect(JSON.parse(localStorage.getItem("paneLayout.v1")!).transcript.visible).toBe(false);
+    // A fresh window (same storage) keeps the layout.
+    document.body.innerHTML = "";
+    await setup();
+    expect($('.pane[data-pane="transcript"]').hidden).toBe(true);
+    // The last visible pane cannot be closed.
+    ($('.pane[data-pane="code"] .pane-close') as HTMLElement).click();
+    ($('.pane[data-pane="answer"] .pane-close') as HTMLElement).click();
+    expect($('.pane[data-pane="answer"]').hidden).toBe(false);
+    $("#btn-layout-reset").click();
+    expect($('.pane[data-pane="transcript"]').hidden).toBe(false);
+    expect(document.querySelectorAll("#panes .pane-splitter")).toHaveLength(2);
+  });
+
+  it("transcript A− / A+ change the transcript font size", async () => {
+    const { backend } = await setup();
+    $("#btn-tfont-down").click();
+    await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalled());
+    expect((backend.saveSettings as ReturnType<typeof vi.fn>).mock.calls[0][0].transcriptFontSize).toBe(11);
   });
 
   it("A− / A+ change the answer font size and save it", async () => {

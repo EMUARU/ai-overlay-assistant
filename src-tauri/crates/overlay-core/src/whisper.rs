@@ -29,12 +29,41 @@ pub struct WhisperEngine {
     language: Option<&'static str>,
     prompt: Option<&'static str>,
     threads: i32,
+    /// Benchmarks only: decode like whisper.cpp's defaults (full 30 s
+    /// encoder window, temperature fallback) to measure the speed-up.
+    #[doc(hidden)]
+    pub legacy_params: bool,
+}
+
+/// Encoder frames per second of audio (whisper's mel hop is 10 ms, the
+/// encoder halves it).
+const ENCODER_FRAMES_PER_SEC: usize = 50;
+/// Never shrink the encoder window below ~10 s: very small windows make the
+/// decoder repeat itself.
+const MIN_AUDIO_CTX: usize = 512;
+/// The model's full window (30 s).
+const FULL_AUDIO_CTX: usize = 1500;
+
+/// Encoder window (in frames) for a clip: the clip plus one second of slack,
+/// rounded up to a multiple of 64, within [MIN_AUDIO_CTX, FULL_AUDIO_CTX].
+/// Whisper always encodes a 30 s window by default; a 3 s utterance then costs
+/// as much as a 30 s one. Encoding only what is there is what makes it keep
+/// up with live speech on a CPU.
+pub fn audio_ctx_for(samples: usize) -> i32 {
+    let frames = (samples * ENCODER_FRAMES_PER_SEC).div_ceil(16_000) + ENCODER_FRAMES_PER_SEC;
+    frames
+        .div_ceil(64)
+        .saturating_mul(64)
+        .clamp(MIN_AUDIO_CTX, FULL_AUDIO_CTX) as i32
 }
 
 impl WhisperEngine {
     pub fn load(model_path: &Path, stt_language: &str) -> Result<Self, String> {
         let path = model_path.to_str().ok_or("模型路徑含有無法處理的字元")?;
-        let ctx = WhisperContext::new_with_params(path, WhisperContextParameters::default())
+        let mut ctx_params = WhisperContextParameters::default();
+        // Faster attention on the CPU; costs nothing in accuracy.
+        ctx_params.flash_attn(true);
+        let ctx = WhisperContext::new_with_params(path, ctx_params)
             .map_err(|e| format!("無法載入 Whisper 模型：{e}"))?;
         let state = ctx
             .create_state()
@@ -49,6 +78,7 @@ impl WhisperEngine {
             language,
             prompt,
             threads,
+            legacy_params: false,
         })
     }
 
@@ -76,6 +106,16 @@ impl WhisperEngine {
         // the turbo model inflate it), so it must not be used on its own.
         params.set_no_speech_thold(0.6);
         params.set_logprob_thold(-1.0);
+        if !self.legacy_params {
+            params.set_audio_ctx(audio_ctx_for(audio.len()));
+            // No re-decoding at higher temperatures when a decode looks
+            // unconfident: on noise or music that fallback runs the decoder up
+            // to six times per clip. The no-speech rule above still applies.
+            params.set_temperature_inc(0.0);
+            // One utterance in, one line out: no timestamp tokens to decode.
+            params.set_single_segment(true);
+            params.set_no_timestamps(true);
+        }
         params.set_suppress_blank(true);
         params.set_print_special(false);
         params.set_print_progress(false);
@@ -127,6 +167,9 @@ pub fn is_hallucination(s: &str) -> bool {
     !n.is_empty() && PHRASES.iter().any(|p| norm(p) == n)
 }
 
+/// Queued utterances are merged into one model run up to this length.
+const MAX_BATCH_SECS: usize = 15;
+
 /// Shown on the transcript while an utterance is being transcribed.
 pub const TRANSCRIBING: &str = "（辨識中…）";
 
@@ -161,7 +204,20 @@ pub fn run_blocking(
         });
         let mut slow_segments = 0u32;
         let mut warned_slow = false;
-        for (seg, end) in seg_rx {
+        while let Ok((mut seg, mut end)) = seg_rx.recv() {
+            // Falling behind: transcribe everything that queued up in one go
+            // (up to MAX_BATCH_SECS), one model run instead of one per pause.
+            while seg.len() < MAX_BATCH_SECS * 16_000 {
+                match seg_rx.try_recv() {
+                    Ok((next, next_end)) => {
+                        // Keep the gap between utterances short but present.
+                        seg.extend(std::iter::repeat_n(0.0, 3_200));
+                        seg.extend(next);
+                        end = next_end;
+                    }
+                    Err(_) => break,
+                }
+            }
             let duration = seg.len() as f64 / 16_000.0;
             let start = end.saturating_sub(seg.len()) as f64 / 16_000.0;
             // Visible feedback: speech was heard and is being transcribed.
@@ -216,6 +272,14 @@ mod tests {
         assert!(!is_hallucination("謝謝觀看我們的產品介紹，接下來是價格"));
         assert!(!is_hallucination("你為什麼想換工作"));
         assert!(!is_hallucination(""));
+    }
+
+    #[test]
+    fn audio_ctx_follows_clip_length() {
+        assert_eq!(audio_ctx_for(16_000), MIN_AUDIO_CTX as i32); // 1 s
+        assert_eq!(audio_ctx_for(16_000 * 12), 704); // 12 s + 1 s slack = 650 -> 704
+        assert_eq!(audio_ctx_for(16_000 * 29), FULL_AUDIO_CTX as i32);
+        assert_eq!(audio_ctx_for(16_000 * 60), FULL_AUDIO_CTX as i32);
     }
 
     #[test]
