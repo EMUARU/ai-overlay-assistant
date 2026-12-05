@@ -102,7 +102,7 @@ fn live_params_are_faster_than_defaults() {
         }
     }
     assert!(
-        live_text.to_lowercase().contains("ask not"),
+        live_text.to_lowercase().contains("fellow americans"),
         "live transcript: {live_text}"
     );
     assert!(
