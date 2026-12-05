@@ -267,7 +267,7 @@ pub fn start(
                             rx,
                             &gate,
                             high_priority,
-                            &tuning.min_rms,
+                            &tuning,
                             move |e| {
                                 match e {
                                     // Tell the UI where Whisper runs (GPU name or CPU).
