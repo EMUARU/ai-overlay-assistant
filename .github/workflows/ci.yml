@@ -73,6 +73,7 @@ jobs:
           if ($hash -ne "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f") { throw "tiny.en hash mismatch: $hash" }
 
       - name: Rust tests
+        timeout-minutes: 30
         working-directory: src-tauri
         shell: pwsh
         run: |

@@ -32,14 +32,16 @@ fn transcribes_sample_through_vad_pipeline() {
     let engine = WhisperEngine::load(model.as_ref(), "en").unwrap();
     let (rate, channels, samples) = load_wav(&wav);
 
-    // Feed it like the live pipeline does: device-rate chunks -> 16 kHz -> VAD.
+    // Feed it like the live pipeline does: device-rate chunks -> 16 kHz -> VAD,
+    // from a separate thread (the sample is longer than the channel holds).
     let (tx, rx) = tokio::sync::mpsc::channel(1024);
-    let mut resampler = MonoResampler::new(rate, channels);
-    for chunk in samples.chunks(rate as usize / 100 * channels as usize) {
-        tx.blocking_send(resampler.process(chunk)).unwrap();
-    }
-    tx.blocking_send(vec![0.0; 16_000]).unwrap(); // trailing silence
-    drop(tx);
+    let feeder = std::thread::spawn(move || {
+        let mut resampler = MonoResampler::new(rate, channels);
+        for chunk in samples.chunks(rate as usize / 100 * channels as usize) {
+            tx.blocking_send(resampler.process(chunk)).unwrap();
+        }
+        tx.blocking_send(vec![0.0; 16_000]).unwrap(); // trailing silence
+    });
 
     let mut text = String::new();
     run_blocking(&engine, rx, |e| {
@@ -49,6 +51,7 @@ fn transcribes_sample_through_vad_pipeline() {
             text.push(' ');
         }
     });
+    feeder.join().unwrap();
     let lower = text.to_lowercase();
     assert!(lower.contains("ask not what your country"), "transcript: {text}");
 }
