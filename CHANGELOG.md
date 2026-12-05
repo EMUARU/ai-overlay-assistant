@@ -21,6 +21,7 @@
 - Whisper（特別是 large 模型）不再重複同一句跳針；繁體中文的逐字稿不再混入簡體字；「正在載入 Whisper 模型」等提示在該消失時真的會消失（之前的版本所有提示一出現就關不掉）（#30）。
 
 ### 文件
+- v0.2.0 收尾：README 安裝改成從 CI 下載（尚未建立 Release）並補上 GPU 版建置指令；CHANGELOG 移除不存在的 tag 連結；SPEC 人工驗收清單補上 GPU、音量與靈敏度、狀態列、Deepgram 模型選單、載入提示；技術亮點的測試數更新（#54）。
 - 混合式敏捷流程：一週一輪的 Sprint（規劃、非同步站會、檢視、回顧）、Fibonacci 估點標籤、GitHub Projects 看板設定與 WIP 上限；Sprint 規劃 / 回顧範本、Sprint 0 回顧紀錄與 Sprint 1 規劃（草已確認）（#44）。
 - 看板建立步驟依實際 GitHub 介面修正（Status 選項與預設值、Create a project field、Auto-add 篩選），README 加上看板與 Sprint 紀錄連結。燃起圖 X 軸改用 Time；Sprint 1 註明 3 個項目已提前完成（承諾仍為 36 點）。估點改為開發者與審查者各自獨立估、點數以 Issue 標籤為唯一正本；#22 知識庫（13 點）拆成 #51、#52、#53。
 - UX 設計：視窗與區塊的統一控制方式（控制列、版面選單與版面預設、重新開始聆聽、記住視窗位置）設計（#33，使用者已核准）。
@@ -28,6 +29,8 @@
 - 開發前期各角色文件：產品需求（PRD v0.3.0）、UX 設計（資訊架構、線框圖、無障礙準則）、系統架構與資料流、威脅模型與隱私審查、測試策略與 v0.3.0 測試計畫（含實機驗收清單與簽核）、團隊角色與 RACI。
 
 ## [0.2.0] - 2026-12-06
+
+> 0.2.0 只以 CI 安裝檔提供給使用者驗收，**沒有建立 tag 或 GitHub Release**。
 
 ### 新增
 - 逐字稿 / 回答 / 程式碼三個區塊：拖曳調整高度、收合、關閉，標題列 ▤ 選單叫回，版面會記住。
@@ -53,6 +56,6 @@
 - 第一個完整版本：防截圖浮動視窗、系統音訊與麥克風逐字稿（Deepgram / 本機 Whisper）、
   自動回答、螢幕分析、Claude 串流回答、設定頁、系統匣、全域快捷鍵、Windows CI 與安裝檔。
 
-[未發佈]: https://github.com/EMUARU/ai-overlay-assistant/compare/v0.2.0...HEAD
-[0.2.0]: https://github.com/EMUARU/ai-overlay-assistant/compare/285e32f...v0.2.0
+[未發佈]: https://github.com/EMUARU/ai-overlay-assistant/commits/main
+<!-- 建立第一個 tag 後，改成 compare/<上一個 tag>...HEAD 與各版本的 compare 連結。 -->
 [0.1.0]: https://github.com/EMUARU/ai-overlay-assistant/tree/285e32f
