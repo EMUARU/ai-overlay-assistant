@@ -79,6 +79,8 @@ export class PaneLayout {
   state: LayoutState;
   /** The code pane has nothing to show: it shrinks to its title bar. */
   private codeEmpty = true;
+  /** The user opened the empty code pane anyway (until it is collapsed again). */
+  private codeOpenedEmpty = false;
 
   constructor(
     private readonly doc: Document,
@@ -97,8 +99,12 @@ export class PaneLayout {
       const pane = this.pane(id);
       pane.querySelector(".pane-collapse")?.addEventListener("click", () => this.toggleCollapsed(id));
       pane.querySelector(".pane-close")?.addEventListener("click", () => this.setVisible(id, false));
-      pane.querySelector(".pane-head")?.addEventListener("dblclick", (e) => {
-        if ((e.target as HTMLElement).closest("button")) return;
+      // The whole title bar toggles the pane (its buttons keep their own job).
+      pane.querySelector(".pane-head")?.addEventListener("click", (e) => {
+        // Buttons (incl. ▾) and the tool area (e.g. "1/3") do their own job;
+        // selecting the title text should not toggle either.
+        if ((e.target as HTMLElement).closest("button, .pane-tools")) return;
+        if (this.doc.getSelection()?.toString()) return;
         this.toggleCollapsed(id);
       });
     }
@@ -120,7 +126,7 @@ export class PaneLayout {
   /** Visible and showing its content (not shrunk to the title bar). */
   isExpanded(id: PaneId): boolean {
     const p = this.state[id];
-    return p.visible && !p.collapsed && !(id === "code" && this.codeEmpty);
+    return p.visible && !p.collapsed && !(id === "code" && this.codeEmpty && !this.codeOpenedEmpty);
   }
 
   isVisible(id: PaneId): boolean {
@@ -133,6 +139,7 @@ export class PaneLayout {
     if (count) count.textContent = n ? String(n) : "";
     if (empty === this.codeEmpty) return;
     this.codeEmpty = empty;
+    this.codeOpenedEmpty = false;
     this.render();
   }
 
@@ -148,7 +155,13 @@ export class PaneLayout {
   }
 
   toggleCollapsed(id: PaneId): void {
-    if (id === "code" && this.codeEmpty) return;
+    if (id === "code" && this.codeEmpty) {
+      // Empty code pane: open it to show its hint, or shut it again.
+      this.codeOpenedEmpty = !this.isExpanded("code");
+      if (this.codeOpenedEmpty) this.state.code.collapsed = false;
+      this.commit();
+      return;
+    }
     this.state[id].collapsed = !this.state[id].collapsed;
     this.commit();
   }
@@ -180,12 +193,37 @@ export class PaneLayout {
       if (btn) {
         btn.textContent = expanded ? "▾" : "▸";
         btn.title = expanded ? "收合" : "展開";
+        // ▾ is the keyboard path for the same toggle as the title bar.
+        btn.setAttribute("aria-expanded", String(expanded));
       }
+      const head = pane.querySelector<HTMLElement>(".pane-head");
+      if (head) head.title = expanded ? "點標題列收合" : "點標題列展開";
       if (!p.visible) continue;
       if (prev) container.insertBefore(this.splitter(), pane);
       prev = id;
     }
+    this.renderRestore();
     this.renderMenu();
+  }
+
+  /** One button per closed pane, right under the panes: bring it back in place. */
+  private renderRestore(): void {
+    const bar = this.doc.querySelector<HTMLElement>("#pane-restore");
+    if (!bar) return;
+    const closed = PANES.filter((id) => !this.state[id].visible);
+    bar.replaceChildren(
+      ...closed.map((id) => {
+        const b = this.doc.createElement("button");
+        b.type = "button";
+        b.className = "restore-chip";
+        b.dataset.pane = id;
+        b.textContent = `＋ ${PANE_LABEL[id]}`;
+        b.title = `重新顯示「${PANE_LABEL[id]}」區塊`;
+        b.addEventListener("click", () => this.setVisible(id, true));
+        return b;
+      }),
+    );
+    bar.hidden = closed.length === 0;
   }
 
   private renderMenu(): void {

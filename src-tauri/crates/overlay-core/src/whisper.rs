@@ -4,9 +4,11 @@
 //! by the energy VAD, then each segment is transcribed on the calling thread.
 
 use crate::stt::{SttEvent, Transcript};
+use crate::stt_queue::{self, PriorityGate, Utterance};
 use crate::vad::{Segmenter, VadConfig};
 use std::path::Path;
 use std::sync::Mutex;
+use std::time::Duration;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState};
 
 /// Map the app's language setting to Whisper's language code and an initial
@@ -29,6 +31,8 @@ pub struct WhisperEngine {
     language: Option<&'static str>,
     prompt: Option<&'static str>,
     threads: i32,
+    /// Where the model runs, for the UI ("GPU：…" / "CPU（n 執行緒）").
+    backend: String,
     /// Benchmarks only: decode like whisper.cpp's defaults (full 30 s
     /// encoder window, temperature fallback) to measure the speed-up.
     #[doc(hidden)]
@@ -58,9 +62,12 @@ pub fn audio_ctx_for(samples: usize) -> i32 {
 }
 
 impl WhisperEngine {
-    pub fn load(model_path: &Path, stt_language: &str) -> Result<Self, String> {
+    /// Load a model. With `use_gpu` (and a GPU build), whisper.cpp runs on the
+    /// first GPU it finds and falls back to the CPU when there is none.
+    pub fn load(model_path: &Path, stt_language: &str, use_gpu: bool) -> Result<Self, String> {
         let path = model_path.to_str().ok_or("模型路徑含有無法處理的字元")?;
         let mut ctx_params = WhisperContextParameters::default();
+        ctx_params.use_gpu(use_gpu && cfg!(feature = "vulkan"));
         // Faster attention on the CPU; costs nothing in accuracy.
         ctx_params.flash_attn(true);
         let ctx = WhisperContext::new_with_params(path, ctx_params)
@@ -72,14 +79,34 @@ impl WhisperEngine {
         let threads = std::thread::available_parallelism()
             .map(|n| n.get().clamp(1, 8) as i32)
             .unwrap_or(4);
+        let gpu = if use_gpu && cfg!(feature = "vulkan") {
+            first_gpu()
+        } else {
+            None
+        };
+        let backend = match gpu {
+            Some(name) => format!("GPU：{name}"),
+            None => format!("CPU（{threads} 執行緒）"),
+        };
         Ok(Self {
             state: Mutex::new(state),
             _ctx: ctx,
             language,
             prompt,
             threads,
+            backend,
             legacy_params: false,
         })
+    }
+
+    /// Where the model runs, e.g. "GPU：NVIDIA GeForce RTX 3060" or "CPU（8 執行緒）".
+    pub fn backend(&self) -> &str {
+        &self.backend
+    }
+
+    /// Runs on a GPU.
+    pub fn on_gpu(&self) -> bool {
+        self.backend.starts_with("GPU")
     }
 
     /// Transcribe one utterance of 16 kHz mono audio.
@@ -139,6 +166,40 @@ impl WhisperEngine {
     }
 }
 
+/// The device whisper.cpp picks for `use_gpu`: the first GPU or integrated
+/// GPU that ggml registered (none when Vulkan has no driver or no device).
+fn first_gpu() -> Option<String> {
+    use whisper_rs::whisper_rs_sys as sys;
+    // SAFETY: plain queries of ggml's backend registry; the returned strings
+    // are owned by ggml and live for the whole process.
+    unsafe {
+        for i in 0..sys::ggml_backend_dev_count() {
+            let dev = sys::ggml_backend_dev_get(i);
+            let kind = sys::ggml_backend_dev_type(dev);
+            if kind == sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_GPU
+                || kind == sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_IGPU
+            {
+                let desc = sys::ggml_backend_dev_description(dev);
+                let name = if desc.is_null() {
+                    sys::ggml_backend_dev_name(dev)
+                } else {
+                    desc
+                };
+                if name.is_null() {
+                    return Some("GPU".into());
+                }
+                return Some(
+                    std::ffi::CStr::from_ptr(name)
+                        .to_string_lossy()
+                        .trim()
+                        .to_string(),
+                );
+            }
+        }
+    }
+    None
+}
+
 /// Phrases Whisper is known to invent on music, noise or silence (learned from
 /// video subtitles). A segment that is only one of these is dropped.
 pub fn is_hallucination(s: &str) -> bool {
@@ -167,9 +228,6 @@ pub fn is_hallucination(s: &str) -> bool {
     !n.is_empty() && PHRASES.iter().any(|p| norm(p) == n)
 }
 
-/// Queued utterances are merged into one model run up to this length.
-const MAX_BATCH_SECS: usize = 15;
-
 /// Shown on the transcript while an utterance is being transcribed.
 pub const TRANSCRIBING: &str = "（辨識中…）";
 
@@ -178,14 +236,18 @@ pub const TRANSCRIBING: &str = "（辨識中…）";
 ///
 /// Segmentation runs on its own thread so the audio channel keeps draining
 /// while an utterance is being transcribed; otherwise a slow model would let
-/// the capture side drop audio. Finished utterances queue up without limit.
+/// the capture side drop audio. Finished utterances queue up without limit and
+/// are ordered and batched by [`stt_queue`]: `gate` is shared by the two
+/// workers of one listening session, and the high-priority one goes first.
 pub fn run_blocking(
     engine: &WhisperEngine,
     mut audio: tokio::sync::mpsc::Receiver<Vec<f32>>,
+    gate: &PriorityGate,
+    high_priority: bool,
     mut on_event: impl FnMut(SttEvent),
 ) {
     on_event(SttEvent::Connected);
-    let (seg_tx, seg_rx) = std::sync::mpsc::channel::<(Vec<f32>, usize)>();
+    let (seg_tx, seg_rx) = std::sync::mpsc::channel::<Utterance>();
     std::thread::scope(|scope| {
         scope.spawn(move || {
             let mut segmenter = Segmenter::new(VadConfig::default());
@@ -193,72 +255,77 @@ pub fn run_blocking(
             while let Some(chunk) = audio.blocking_recv() {
                 consumed += chunk.len();
                 for seg in segmenter.push(&chunk) {
-                    if seg_tx.send((seg, consumed)).is_err() {
+                    if !stt_queue::enqueue(&seg_tx, gate, high_priority, (seg, consumed)) {
                         return;
                     }
                 }
             }
             if let Some(seg) = segmenter.flush() {
-                let _ = seg_tx.send((seg, consumed));
+                stt_queue::enqueue(&seg_tx, gate, high_priority, (seg, consumed));
             }
         });
         let mut slow_segments = 0u32;
         let mut warned_slow = false;
-        while let Ok((mut seg, mut end)) = seg_rx.recv() {
-            // Falling behind: transcribe everything that queued up in one go
-            // (up to MAX_BATCH_SECS), one model run instead of one per pause.
-            while seg.len() < MAX_BATCH_SECS * 16_000 {
-                match seg_rx.try_recv() {
-                    Ok((next, next_end)) => {
-                        // Keep the gap between utterances short but present.
-                        seg.extend(std::iter::repeat_n(0.0, 3_200));
-                        seg.extend(next);
-                        end = next_end;
+        stt_queue::drain(
+            seg_rx,
+            gate,
+            high_priority,
+            || std::thread::sleep(Duration::from_millis(30)),
+            |seg, end| {
+                let duration = seg.len() as f64 / 16_000.0;
+                let start = end.saturating_sub(seg.len()) as f64 / 16_000.0;
+                // Visible feedback: speech was heard and is being transcribed.
+                on_event(SttEvent::Transcript(Transcript {
+                    text: TRANSCRIBING.into(),
+                    is_final: false,
+                    start,
+                    duration,
+                }));
+                let began = std::time::Instant::now();
+                // A final (even an empty one) replaces the "transcribing" line.
+                let text = match engine.transcribe(&seg) {
+                    Ok(text) => text,
+                    Err(e) => {
+                        on_event(SttEvent::Error(e));
+                        String::new()
                     }
-                    Err(_) => break,
+                };
+                on_event(SttEvent::Transcript(Transcript {
+                    text,
+                    is_final: true,
+                    start,
+                    duration,
+                }));
+                // Falling behind real time: the transcript would lag more and more.
+                if began.elapsed().as_secs_f64() > duration.max(1.0) * 1.5 {
+                    slow_segments += 1;
+                } else {
+                    slow_segments = 0;
                 }
-            }
-            let duration = seg.len() as f64 / 16_000.0;
-            let start = end.saturating_sub(seg.len()) as f64 / 16_000.0;
-            // Visible feedback: speech was heard and is being transcribed.
-            on_event(SttEvent::Transcript(Transcript {
-                text: TRANSCRIBING.into(),
-                is_final: false,
-                start,
-                duration,
-            }));
-            let began = std::time::Instant::now();
-            let result = engine.transcribe(&seg);
-            // A final (even an empty one) replaces the "transcribing" line.
-            let text = match result {
-                Ok(text) => text,
-                Err(e) => {
-                    on_event(SttEvent::Error(e));
-                    String::new()
+                if slow_segments >= 2 && !warned_slow {
+                    warned_slow = true;
+                    on_event(SttEvent::Error(slow_warning(engine.on_gpu())));
                 }
-            };
-            on_event(SttEvent::Transcript(Transcript {
-                text,
-                is_final: true,
-                start,
-                duration,
-            }));
-            // Falling behind real time: the transcript would lag more and more.
-            if began.elapsed().as_secs_f64() > duration.max(1.0) * 1.5 {
-                slow_segments += 1;
-            } else {
-                slow_segments = 0;
-            }
-            if slow_segments >= 2 && !warned_slow {
-                warned_slow = true;
-                on_event(SttEvent::Error(
-                    "這台電腦跑目前的 Whisper 模型太慢，逐字稿會越來越延遲。建議改用較小的模型（small / base）或 Deepgram".into(),
-                ));
-            }
-        }
+            },
+        );
     });
     on_event(SttEvent::Stopped);
 }
+
+/// Shown once when transcription cannot keep up. Starts with SLOW_PREFIX so
+/// the UI can offer one-click fixes.
+pub fn slow_warning(on_gpu: bool) -> String {
+    if on_gpu {
+        format!("{SLOW_PREFIX}即使用 GPU，目前的 Whisper 模型還是跟不上。建議改用較小的模型或 Deepgram。")
+    } else {
+        format!(
+            "{SLOW_PREFIX}這台電腦只能用 CPU 跑 Whisper，目前的模型跟不上。建議改用 base 模型或 Deepgram。"
+        )
+    }
+}
+
+/// Every slow-transcription warning starts with this.
+pub const SLOW_PREFIX: &str = "語音辨識太慢：";
 
 #[cfg(test)]
 mod tests {

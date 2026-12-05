@@ -58,7 +58,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          prefix-key: v1-ggml-portable
+          prefix-key: v2-ggml-vulkan
+
+      - name: Vulkan build setup (short path, SDK, loader)
+        uses: ./.github/actions/vulkan-build
 
       - name: Install frontend
         run: npm ci
@@ -66,14 +69,21 @@ jobs:
       - name: Frontend tests
         run: npm run typecheck && npm test
 
+      - name: Bundle the Vulkan loader
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force src-tauri/vulkan | Out-Null
+          Copy-Item $env:VULKAN_LOADER src-tauri/vulkan/vulkan-1.dll
+
       - name: Build installer
-        run: npx tauri build
+        run: npx tauri build --features vulkan --config src-tauri/tauri.vulkan.conf.json
 
       - name: Launch smoke test
         shell: pwsh
         run: |
           $report = "$env:RUNNER_TEMP\smoke.json"
           $env:OVERLAY_SMOKE_TEST = $report
+          Copy-Item src-tauri/vulkan/vulkan-1.dll src-tauri/target/release/
           $p = Start-Process -FilePath "src-tauri\target\release\ai-overlay-assistant.exe" -PassThru
           if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "app did not finish the smoke test in 120 s" }
           if (Test-Path $report) { Get-Content $report } else { throw "no smoke report written" }

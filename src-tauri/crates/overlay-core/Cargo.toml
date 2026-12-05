@@ -8,6 +8,9 @@ description = "Platform-independent logic for the AI overlay assistant (no Tauri
 default = []
 # Local speech-to-text via whisper.cpp. Needs CMake and a C/C++ compiler to build.
 whisper = ["dep:whisper-rs"]
+# Run Whisper on the GPU through Vulkan (falls back to the CPU at run time).
+# Building needs the Vulkan SDK (VULKAN_SDK, glslc); the app needs vulkan-1.dll.
+vulkan = ["whisper", "whisper-rs/vulkan"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -22,7 +25,7 @@ base64 = "0.22"
 sha2 = "0.10"
 hex = "0.4"
 reqwest = { version = "0.12", features = ["stream"] }
-whisper-rs = { version = "0.16", optional = true }
+whisper-rs = { version = "0.16", optional = true, features = ["raw-api"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }

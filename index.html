@@ -28,7 +28,7 @@
         <label class="check"><input type="checkbox" data-pane="transcript" />逐字稿</label>
         <label class="check"><input type="checkbox" data-pane="answer" />回答</label>
         <label class="check"><input type="checkbox" data-pane="code" />程式碼（關閉時程式碼顯示在回答裡）</label>
-        <div class="muted">拖曳區塊之間的分隔線調整高度，雙擊標題收合 / 展開。</div>
+        <div class="muted">點區塊標題列收合 / 展開；拖曳區塊之間的分隔線調整高度。關閉的區塊會在下方出現「＋」按鈕，點一下叫回。</div>
         <button type="button" id="btn-layout-reset" class="small">恢復預設版面</button>
       </div>
       <div id="banner" class="banner" hidden></div>
@@ -60,7 +60,7 @@
               <span class="pane-tools">
                 <button id="btn-tfont-down" class="pane-btn" title="縮小逐字稿字體">A−</button>
                 <button id="btn-tfont-up" class="pane-btn" title="放大逐字稿字體">A+</button>
-                <button class="pane-close pane-btn" title="關閉（從標題列 ▤ 叫回）">✕</button>
+                <button class="pane-close pane-btn" title="關閉（下方的 ＋ 按鈕或標題列 ▤ 可叫回）">✕</button>
               </span>
             </div>
             <div id="transcript" class="pane-body transcript" aria-live="polite"></div>
@@ -78,7 +78,7 @@
                 <button id="btn-copy" class="pane-btn" title="複製目前的回答">複製</button>
                 <button id="btn-font-down" class="pane-btn" title="縮小回答與程式碼字體">A−</button>
                 <button id="btn-font-up" class="pane-btn" title="放大回答與程式碼字體">A+</button>
-                <button class="pane-close pane-btn" title="關閉（從標題列 ▤ 叫回）">✕</button>
+                <button class="pane-close pane-btn" title="關閉（下方的 ＋ 按鈕或標題列 ▤ 可叫回）">✕</button>
               </span>
             </div>
             <div id="answer" class="pane-body answer markdown"></div>
@@ -88,12 +88,13 @@
               <button class="pane-collapse pane-btn" title="收合">▾</button>
               <span class="pane-title">程式碼 <span class="pane-count"></span></span>
               <span class="pane-tools">
-                <button class="pane-close pane-btn" title="關閉：程式碼改為顯示在回答裡（從標題列 ▤ 叫回）">✕</button>
+                <button class="pane-close pane-btn" title="關閉：程式碼改為顯示在回答裡（下方的 ＋ 按鈕或標題列 ▤ 可叫回）">✕</button>
               </span>
             </div>
             <div id="code" class="pane-body code markdown"></div>
           </div>
         </div>
+        <div id="pane-restore" class="pane-restore" hidden></div>
         <form id="ask">
           <input id="prompt" placeholder="輸入問題，Enter 送出" autocomplete="off" />
           <label class="chip" title="勾選後，你打的問題會連同目前螢幕畫面一起送給 AI（例如畫面上有題目時問「這題怎麼解？」）。建議回答、分析螢幕本來就會附上畫面。"><input type="checkbox" id="attach-screen" />📷 附上畫面</label>
@@ -196,6 +197,7 @@
             <label>Whisper 模型
               <select name="whisperModel" id="whisper-model"></select>
             </label>
+            <label class="check" title="用顯示卡（Vulkan：NVIDIA、AMD、Intel 都支援）跑 Whisper，通常快好幾倍。沒有顯示卡時自動改用 CPU。遇到當機或辨識異常時可以關掉。"><input type="checkbox" name="whisperGpu" />用 GPU 加速 Whisper（沒有顯示卡時自動改用 CPU）</label>
             <div class="row">
               <button type="button" id="btn-download" class="small">下載所選模型</button>
               <button type="button" id="btn-cancel-download" class="small" hidden>取消下載</button>

@@ -3,6 +3,42 @@
 個人 side project：會議 / 面試用的 AI 浮動視窗（Windows 10/11，Tauri 2 + Rust + TypeScript）。
 完整規格與驗收標準見 [docs/SPEC.md](docs/SPEC.md)；開發流程見 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)，設計決策見 [docs/adr/](docs/adr/)。
 
+[![CI](https://github.com/EMUARU/ai-overlay-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/EMUARU/ai-overlay-assistant/actions/workflows/ci.yml)
+
+## 架構
+
+```mermaid
+flowchart LR
+  subgraph Rust["Rust（Tauri 2）"]
+    A1["系統聲音<br/>WASAPI loopback"] --> D["重取樣 16 kHz<br/>dsp.rs"]
+    A2["麥克風"] --> D
+    D --> S{"語音辨識"}
+    S -->|雲端串流| DG["Deepgram nova-3<br/>deepgram.rs"]
+    S -->|本機| WH["VAD 切段 → Whisper<br/>GPU（Vulkan）/ CPU"]
+    SC["螢幕擷取<br/>xcap"] --> V["縮放 + JPEG<br/>vision.rs"]
+    K["Windows 認證管理員<br/>API 金鑰"]
+    W["浮動視窗<br/>WDA_EXCLUDEFROMCAPTURE<br/>tool window"]
+  end
+  subgraph TS["TypeScript（WebView2）"]
+    T["逐字稿<br/>transcript.ts"] --> AA{"自動回答<br/>問題偵測 + 停頓"}
+    AA --> P["提示詞<br/>prompt.ts"]
+    P --> L["Claude 串流<br/>官方 SDK"]
+    L --> UI["回答 / 程式碼區塊<br/>Markdown + DOMPurify"]
+  end
+  DG -- transcript 事件 --> T
+  WH -- transcript 事件 --> T
+  V -- 截圖 --> P
+  K -. 需要時 .-> L
+```
+
+各模組的檔案見 [CLAUDE.md](CLAUDE.md)，設計理由見 [docs/adr/](docs/adr/)。
+
+## 品質
+
+- 每個 PR 在 Windows 上跑：型別檢查、前端測試、Rust fmt / clippy / 測試（含真實 Whisper 模型、GPU 版建置）、打包並安裝後做啟動自我檢查（確認截圖裡看不到視窗）。
+- 測試覆蓋率：每次 CI 的「coverage」工作把前端（vitest）與 Rust 核心（cargo llvm-cov）的覆蓋率寫在執行摘要。
+  本機：`npm run coverage`（HTML 報告在 `coverage/`）。
+
 ## 功能
 
 - **分享螢幕時對方看不到**的半透明浮動視窗（`WDA_EXCLUDEFROMCAPTURE`），永遠置頂、不佔工作列；隱身模式可一鍵開關（要自己截圖示範時）
@@ -17,7 +53,7 @@
 - 標題列：🎙 聆聽、⚡ 自動回答、👁 隱身、⚙ 設定，以及 — 縮到系統匣、□ 最大化、✕ 結束；所有開關與系統匣、設定頁同步
 - 逐字稿 / 回答 / 程式碼 三個區塊：拖曳調整高度、收合、關閉，▤ 選單叫回；程式碼自動抽到程式碼區，一鍵複製
 - 滑鼠穿透、快捷鍵移動視窗、透明度、各區塊 A− / A+ 字體、複製回答、匯出整場記錄
-- 本機 Whisper 針對即時速度調整（只算實際語音長度、不重複解碼）
+- 本機 Whisper 針對即時速度調整，並用 GPU 加速（Vulkan，各家顯示卡都支援；沒有顯示卡自動用 CPU）
 - API 金鑰存在 Windows 認證管理員
 
 ## 快捷鍵（可在設定修改）

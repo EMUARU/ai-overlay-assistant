@@ -89,6 +89,7 @@ pub type WhisperCache = std::sync::Mutex<
     Option<(
         overlay_core::settings::WhisperModel,
         String,
+        bool,
         std::sync::Arc<overlay_core::whisper::WhisperEngine>,
     )>,
 >;
@@ -129,19 +130,26 @@ pub fn start(
                     return Err("尚未下載 Whisper 模型（設定 → 語音辨識）".into());
                 }
                 let mut cache = whisper_cache.lock().map_err(|_| "Whisper 快取損毀")?;
-                let reuse =
-                    matches!(&*cache, Some((m, lang, _)) if *m == model && *lang == settings.stt_language);
+                let gpu = settings.whisper_gpu;
+                let reuse = matches!(&*cache, Some((m, lang, g, _))
+                    if *m == model && *lang == settings.stt_language && *g == gpu);
                 if !reuse {
+                    // Drop the cached model before loading another. A worker of
+                    // the previous session that is still transcribing keeps its
+                    // own reference, so both models can briefly share memory /
+                    // VRAM until that worker finishes its current utterance.
+                    *cache = None;
                     let e = overlay_core::whisper::WhisperEngine::load(
                         &models::path_in(models_dir, model),
                         &settings.stt_language,
+                        gpu,
                     )?;
-                    *cache = Some((model, settings.stt_language.clone(), std::sync::Arc::new(e)));
+                    *cache = Some((model, settings.stt_language.clone(), gpu, std::sync::Arc::new(e)));
                 }
                 Engine::Whisper(
                     cache
                         .as_ref()
-                        .map(|(_, _, e)| e.clone())
+                        .map(|(_, _, _, e)| e.clone())
                         .expect("cache filled above"),
                 )
             }
@@ -154,6 +162,10 @@ pub fn start(
     };
 
     let mut captures = Vec::new();
+    // Shared by this session's two Whisper workers only: a worker of an
+    // earlier session that is still finishing has its own (ADR / F4b.10).
+    #[cfg(feature = "whisper")]
+    let gate = std::sync::Arc::new(overlay_core::stt_queue::PriorityGate::new());
     for speaker in speakers {
         let (tx, rx) = mpsc::channel::<Vec<f32>>(CHANNEL_CAPACITY);
         let err_app = app.clone();
@@ -202,11 +214,28 @@ pub fn start(
             #[cfg(feature = "whisper")]
             Engine::Whisper(engine) => {
                 let engine = engine.clone();
+                let gate = gate.clone();
                 std::thread::Builder::new()
                     .name(format!("whisper-{speaker:?}"))
                     .spawn(move || {
-                        overlay_core::whisper::run_blocking(&engine, rx, move |e| {
-                            emit_event(&ev_app, speaker, e)
+                        let backend = engine.backend().to_string();
+                        // The other side's words drive auto-answer: they go first.
+                        let high_priority = speaker == Speaker::Them;
+                        overlay_core::whisper::run_blocking(&engine, rx, &gate, high_priority, move |e| {
+                            match e {
+                                // Tell the UI where Whisper runs (GPU name or CPU).
+                                SttEvent::Connected => {
+                                    let _ = ev_app.emit(
+                                        "stt-status",
+                                        SttStatusPayload {
+                                            speaker,
+                                            state: "connected",
+                                            message: backend.clone(),
+                                        },
+                                    );
+                                }
+                                e => emit_event(&ev_app, speaker, e),
+                            }
                         })
                     })
                     .map_err(|e| e.to_string())?;

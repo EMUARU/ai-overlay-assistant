@@ -77,6 +77,14 @@ git checkout -b feat/whisper-speed origin/main
 
 **為什麼**：小 PR 容易審查、容易回滾；`main` 保持乾淨，任何時候都能出版本。
 
+**合併後的分支**：PR 合併後分支就刪掉，`main` 是唯一長期存在的分支，分支清單只看得到進行中的工作。
+repo 設定開啟「Automatically delete head branches」（Settings → General → Pull Requests），合併時 GitHub 自動刪除；
+刪掉的分支可以在已合併的 PR 頁面按「Restore branch」救回，commit 也都已經在 `main` 裡。
+本機清理：`git fetch --prune` 移除已刪的遠端分支，`git branch -d <分支>` 刪本機分支。
+
+> 本專案的 AI 開發環境限定只能推一個固定分支（`claude/project-thread-…`），所以每個 PR 都從最新的 `main`
+> 重新建立這個分支再開新 PR，等同「用完即刪、下次重開」。
+
 ## 5. 實作 + 測試
 
 **放哪裡**（見 `CLAUDE.md`）：
@@ -124,9 +132,10 @@ cd src-tauri && cargo fmt --all && cargo clippy --workspace --all-targets -- -D 
 | 工作 | 內容 |
 |---|---|
 | frontend | `npm ci`、型別檢查、vitest、Vite 建置 |
-| rust-lint | `cargo fmt --check`、`cargo clippy -D warnings`（含 Whisper） |
-| rust-test | `cargo test --workspace`、Whisper 端到端與速度比較、模型雜湊驗證（需網路） |
-| package | `tauri build` 產出 NSIS 安裝檔、啟動冒煙測試、上傳 `installer` |
+| rust-lint | `cargo fmt --check`、`cargo clippy -D warnings`（含 Whisper GPU 版） |
+| rust-test | `cargo test --workspace --features vulkan`、Whisper 端到端與速度比較（無 GPU，驗證 CPU 退回）、模型雜湊驗證（需網路） |
+| package | `tauri build` 產出 NSIS 安裝檔（附 Vulkan loader）、靜默安裝後對安裝好的程式做冒煙測試、上傳 `installer` |
+| coverage | （Ubuntu）前端 vitest 與 Rust `overlay-core` 的測試覆蓋率，寫在執行摘要 |
 
 **規則**：全部綠燈才能合併。紅燈要找到根本原因再修，不重跑碰運氣、不跳過測試。
 

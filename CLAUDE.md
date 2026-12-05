@@ -54,14 +54,19 @@ src-tauri/
 ## Checks (CI runs all of these on windows-latest)
 
 ```
-npm ci && npm run typecheck && npm test && npm run build
+npm ci && npm run typecheck && npm test && npm run build   # npm run coverage for a report
 cd src-tauri
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo clippy --workspace --all-targets --features vulkan -- -D warnings
+cargo test --workspace --features vulkan
 cargo test -p overlay-core --test model_download -- --ignored   # network: pinned model hashes
-npx tauri build, then run the exe with OVERLAY_SMOKE_TEST=report.json
+npx tauri build --features vulkan --config src-tauri/tauri.vulkan.conf.json
+  (CI copies vulkan-1.dll into src-tauri/vulkan/ first), install it silently and
+  run the installed exe with OVERLAY_SMOKE_TEST=report.json
 ```
+
+`--features vulkan` (GPU Whisper, ADR 0009) needs the Vulkan SDK; without it
+build with the default features (CPU only).
 
 On Linux only `overlay-core` builds natively (`cargo test -p overlay-core`);
 check the app crate with `cargo clippy --target x86_64-pc-windows-msvc --no-default-features`.

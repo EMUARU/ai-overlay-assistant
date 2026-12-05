@@ -8,6 +8,7 @@ const settings: Settings = {
   sttLanguage: "zh-TW",
   deepgramModel: "nova-3",
   whisperModel: "small",
+  whisperGpu: true,
   captureMic: false,
   llmModel: "claude-opus-5-5",
   llmEffort: "low",
