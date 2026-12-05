@@ -55,7 +55,25 @@ jobs:
         with:
           workspaces: src-tauri
           # Bump when native build flags change (cached C++ objects are reused otherwise).
-          prefix-key: v1-ggml-portable
+          prefix-key: v2-ggml-vulkan
+
+      - name: Install Vulkan SDK (GPU Whisper)
+        uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          install_runtime: true
+          cache: true
+
+      - name: Find the Vulkan loader
+        shell: pwsh
+        run: |
+          $all = Get-ChildItem -Path $env:VULKAN_SDK -Recurse -Filter vulkan-1.dll -ErrorAction SilentlyContinue
+          $all | ForEach-Object { Write-Host "found: $($_.FullName)" }
+          $dll = @($all | Where-Object { $_.FullName -match '\\runtime\\x64\\' }) + @($all | Where-Object { $_.FullName -match '\\Bin\\' }) |
+            Select-Object -First 1
+          if (-not $dll -and (Test-Path C:\Windows\System32\vulkan-1.dll)) { $dll = Get-Item C:\Windows\System32\vulkan-1.dll }
+          if (-not $dll) { throw "vulkan-1.dll not found under $env:VULKAN_SDK" }
+          Write-Host "Vulkan loader: $($dll.FullName)"
+          Add-Content $env:GITHUB_ENV "VULKAN_LOADER=$($dll.FullName)"
 
       - name: Rust format
         working-directory: src-tauri
@@ -63,7 +81,7 @@ jobs:
 
       - name: Rust clippy
         working-directory: src-tauri
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets --features vulkan -- -D warnings
 
   rust-test:
     runs-on: windows-latest
@@ -80,7 +98,25 @@ jobs:
         with:
           workspaces: src-tauri
           # Bump when native build flags change (cached C++ objects are reused otherwise).
-          prefix-key: v1-ggml-portable
+          prefix-key: v2-ggml-vulkan
+
+      - name: Install Vulkan SDK (GPU Whisper)
+        uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          install_runtime: true
+          cache: true
+
+      - name: Find the Vulkan loader
+        shell: pwsh
+        run: |
+          $all = Get-ChildItem -Path $env:VULKAN_SDK -Recurse -Filter vulkan-1.dll -ErrorAction SilentlyContinue
+          $all | ForEach-Object { Write-Host "found: $($_.FullName)" }
+          $dll = @($all | Where-Object { $_.FullName -match '\\runtime\\x64\\' }) + @($all | Where-Object { $_.FullName -match '\\Bin\\' }) |
+            Select-Object -First 1
+          if (-not $dll -and (Test-Path C:\Windows\System32\vulkan-1.dll)) { $dll = Get-Item C:\Windows\System32\vulkan-1.dll }
+          if (-not $dll) { throw "vulkan-1.dll not found under $env:VULKAN_SDK" }
+          Write-Host "Vulkan loader: $($dll.FullName)"
+          Add-Content $env:GITHUB_ENV "VULKAN_LOADER=$($dll.FullName)"
 
       - name: Cache Whisper test assets
         uses: actions/cache@v4
@@ -108,7 +144,10 @@ jobs:
         run: |
           $env:WHISPER_TEST_MODEL = "$env:GITHUB_WORKSPACE\test-assets\ggml-tiny.en.bin"
           $env:WHISPER_TEST_WAV = "$env:GITHUB_WORKSPACE\test-assets\jfk.wav"
-          cargo test --workspace -- --nocapture
+          # The GPU build needs the loader at run time; CI has no GPU, so this
+          # also proves the CPU fallback.
+          $env:PATH = "$(Split-Path $env:VULKAN_LOADER);$env:PATH"
+          cargo test --workspace --features vulkan -- --nocapture
 
       - name: Network tests (pinned model hashes)
         working-directory: src-tauri
@@ -134,20 +173,53 @@ jobs:
         with:
           workspaces: src-tauri
           # Bump when native build flags change (cached C++ objects are reused otherwise).
-          prefix-key: v1-ggml-portable
+          prefix-key: v2-ggml-vulkan
+
+      - name: Install Vulkan SDK (GPU Whisper)
+        uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          install_runtime: true
+          cache: true
+
+      - name: Find the Vulkan loader
+        shell: pwsh
+        run: |
+          $all = Get-ChildItem -Path $env:VULKAN_SDK -Recurse -Filter vulkan-1.dll -ErrorAction SilentlyContinue
+          $all | ForEach-Object { Write-Host "found: $($_.FullName)" }
+          $dll = @($all | Where-Object { $_.FullName -match '\\runtime\\x64\\' }) + @($all | Where-Object { $_.FullName -match '\\Bin\\' }) |
+            Select-Object -First 1
+          if (-not $dll -and (Test-Path C:\Windows\System32\vulkan-1.dll)) { $dll = Get-Item C:\Windows\System32\vulkan-1.dll }
+          if (-not $dll) { throw "vulkan-1.dll not found under $env:VULKAN_SDK" }
+          Write-Host "Vulkan loader: $($dll.FullName)"
+          Add-Content $env:GITHUB_ENV "VULKAN_LOADER=$($dll.FullName)"
 
       - name: Install frontend
         run: npm ci
 
+      - name: Bundle the Vulkan loader
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force src-tauri/vulkan | Out-Null
+          Copy-Item $env:VULKAN_LOADER src-tauri/vulkan/vulkan-1.dll
+
       - name: Build installer
-        run: npx tauri build
+        run: npx tauri build --features vulkan --config src-tauri/tauri.vulkan.conf.json
 
       - name: Launch smoke test
         shell: pwsh
         run: |
+          # Install the real installer silently and smoke-test the installed app:
+          # proves vulkan-1.dll is bundled (it is not on PATH here).
+          $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe | Select-Object -First 1
+          $dir = "$env:RUNNER_TEMP\installed"
+          $i = Start-Process -FilePath $setup.FullName -ArgumentList "/S", "/D=$dir" -PassThru -Wait
+          if ($i.ExitCode -ne 0) { throw "installer failed (exit $($i.ExitCode))" }
+          if (-not (Test-Path "$dir\vulkan-1.dll")) { Get-ChildItem -Recurse $dir; throw "vulkan-1.dll missing from the installed app" }
+          $exe = Get-ChildItem "$dir\*.exe" | Where-Object { $_.Name -notmatch 'uninstall' } | Select-Object -First 1
+          Write-Host "Installed: $($exe.FullName)"
           $report = "$env:RUNNER_TEMP\smoke.json"
           $env:OVERLAY_SMOKE_TEST = $report
-          $p = Start-Process -FilePath "src-tauri\target\release\ai-overlay-assistant.exe" -PassThru
+          $p = Start-Process -FilePath $exe.FullName -PassThru
           if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "app did not finish the smoke test in 120 s" }
           if (Test-Path $report) { Get-Content $report } else { throw "no smoke report written" }
           if ($p.ExitCode -ne 0) { throw "smoke test failed (exit $($p.ExitCode))" }

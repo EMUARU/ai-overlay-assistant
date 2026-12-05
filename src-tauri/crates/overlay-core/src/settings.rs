@@ -102,6 +102,8 @@ pub struct Settings {
     pub stt_language: String,
     pub deepgram_model: String,
     pub whisper_model: WhisperModel,
+    /// Run Whisper on the GPU when there is one (falls back to the CPU).
+    pub whisper_gpu: bool,
     pub capture_mic: bool,
     /// System-audio (loopback) device name; empty = Windows default output.
     pub output_device: String,
@@ -152,6 +154,7 @@ impl Default for Settings {
             stt_language: "zh-TW".into(),
             deepgram_model: "nova-3".into(),
             whisper_model: WhisperModel::Small,
+            whisper_gpu: true,
             capture_mic: false,
             output_device: String::new(),
             input_device: String::new(),
@@ -401,6 +404,7 @@ mod tests {
         assert_eq!(json["anthropicWorkspaceId"], "");
         assert_eq!(json["stealth"], true);
         assert_eq!(json["transcriptFontSize"], 12);
+        assert_eq!(json["whisperGpu"], true);
         assert_eq!(json["promptPreset"], "interview");
         assert_eq!(json["outputDevice"], "");
         assert_eq!(json["hotkeys"]["toggleStealth"], "Ctrl+Shift+H");

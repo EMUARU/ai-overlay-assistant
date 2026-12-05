@@ -23,6 +23,7 @@ export interface Settings {
   sttLanguage: string;
   deepgramModel: string;
   whisperModel: WhisperModel;
+  whisperGpu: boolean;
   captureMic: boolean;
   /** Playback device captured as "them" (loopback); empty = Windows default. */
   outputDevice: string;

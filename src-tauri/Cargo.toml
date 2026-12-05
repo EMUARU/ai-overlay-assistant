@@ -16,6 +16,8 @@ default = ["whisper"]
 # Local Whisper STT. Building it needs CMake + MSVC; disable with
 # `--no-default-features` for a faster build without it.
 whisper = ["overlay-core/whisper"]
+# Whisper on the GPU (Vulkan). Needs the Vulkan SDK to build; see docs/adr/0009.
+vulkan = ["whisper", "overlay-core/vulkan"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

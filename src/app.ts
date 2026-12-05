@@ -47,6 +47,15 @@ export const DEFAULT_HOTKEYS: Record<HotkeyAction, string> = {
   toggleStealth: "Ctrl+Shift+H",
 };
 
+/** A button on the banner (e.g. a one-click fix). */
+interface BannerAction {
+  label: string;
+  run: () => Promise<void> | void;
+}
+
+/** Start of the backend's slow-transcription warning (overlay-core whisper::SLOW_PREFIX). */
+export const SLOW_PREFIX = "語音辨識太慢：";
+
 const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta", "OS"]);
 
 /**
@@ -297,10 +306,14 @@ export class App {
   private onSttStatus(p: SttStatusPayload): void {
     // An audio-device warning must not hide the engine's connection state.
     const prev = this.sttState[p.speaker];
-    if (!(p.state === "error" && prev && prev.state !== "connected")) this.sttState[p.speaker] = p;
+    const slow = p.state === "error" && p.message.startsWith(SLOW_PREFIX);
+    // A slow-transcription warning is advice, not a broken connection.
+    if (!slow && !(p.state === "error" && prev && prev.state !== "connected")) this.sttState[p.speaker] = p;
     this.renderMeters();
     const who = SPEAKER_LABEL[p.speaker];
-    if (p.state === "fatal") {
+    if (slow) {
+      this.showBanner(p.message, "error", true, this.slowFixes());
+    } else if (p.state === "fatal") {
       this.showBanner(`${who}語音辨識停止：${p.message}`, "error");
       void this.backend.stopListening();
     } else if (p.state === "reconnecting" || p.state === "error") {
@@ -338,9 +351,25 @@ export class App {
   private bannerTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** Errors stay until clicked or replaced; info messages fade after a few seconds. */
-  showBanner(message: string, kind: "error" | "info", sticky = false): void {
+  showBanner(message: string, kind: "error" | "info", sticky = false, actions: BannerAction[] = []): void {
     const b = this.el("#banner");
-    b.textContent = message;
+    const text = this.doc.createElement("span");
+    text.className = "banner-text";
+    text.textContent = message;
+    b.replaceChildren(
+      text,
+      ...actions.map((a) => {
+        const btn = this.doc.createElement("button");
+        btn.type = "button";
+        btn.textContent = a.label;
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          this.hideBanner();
+          void a.run();
+        });
+        return btn;
+      }),
+    );
     b.className = `banner ${kind}`;
     b.title = "點一下關閉";
     b.hidden = false;
@@ -438,7 +467,9 @@ export class App {
       const local = this.settings?.sttEngine === "whisper";
       label.textContent = st
         ? st.state === "connected" && local
-          ? "本機辨識中"
+          ? st.message.startsWith("GPU")
+            ? "本機 · GPU"
+            : "本機 · CPU"
           : STT_STATE_LABEL[st.state]
         : local
           ? "載入中…"
@@ -588,6 +619,49 @@ export class App {
     this.setBusy(false);
     this.renderTranscript();
     this.renderAnswerPlaceholder();
+  }
+
+  /** One-click fixes offered when Whisper cannot keep up. */
+  private slowFixes(): BannerAction[] {
+    const fixes: BannerAction[] = [];
+    if (this.settings.whisperModel !== "base") {
+      fixes.push({ label: "改用 base 模型（最快）", run: () => this.switchWhisperModel("base") });
+    }
+    fixes.push({
+      label: "改用 Deepgram（雲端、即時）",
+      run: async () => {
+        if ((await this.backend.secretStatus()).deepgram === "missing") {
+          this.showBanner("請先在設定 → 金鑰填入 Deepgram 金鑰（console.deepgram.com 可免費試用）", "error", true);
+          await this.openSettings();
+          return;
+        }
+        if (await this.changeSetting({ sttEngine: "deepgram" })) await this.restartListening();
+      },
+    });
+    return fixes;
+  }
+
+  /** Download the model if needed, switch to it and restart listening. */
+  async switchWhisperModel(model: Settings["whisperModel"]): Promise<void> {
+    try {
+      const installed = (await this.backend.whisperModels()).find((m) => m.id === model)?.installed;
+      if (!installed) {
+        this.showBanner(`正在下載 ${model} 模型…`, "info", true);
+        await this.backend.downloadModel(model);
+      }
+      if (await this.changeSetting({ whisperModel: model })) {
+        await this.restartListening();
+        this.showBanner(`已改用 ${model} 模型`, "info");
+      }
+    } catch (e) {
+      this.showBanner(`改用 ${model} 模型失敗：${e}`, "error");
+    }
+  }
+
+  private async restartListening(): Promise<void> {
+    if (!this.listening) return;
+    await this.backend.stopListening();
+    await this.backend.startListening();
   }
 
   async toggleListening(): Promise<void> {
@@ -801,6 +875,7 @@ export class App {
     this.field("transcriptContextChars").value = String(s.transcriptContextChars);
     this.field("opacity").value = String(s.opacity);
     this.field("captureMic").checked = s.captureMic;
+    this.field("whisperGpu").checked = s.whisperGpu;
     this.field("stealth").checked = s.stealth;
     this.fillDevices(true);
     this.renderPresetDescription();
@@ -843,6 +918,7 @@ export class App {
       deepgramModel: this.field("deepgramModel").value.trim(),
       whisperModel: this.field("whisperModel").value as Settings["whisperModel"],
       captureMic: this.field("captureMic").checked,
+      whisperGpu: this.field("whisperGpu").checked,
       outputDevice: this.field("outputDevice").value,
       inputDevice: this.field("inputDevice").value,
       promptPreset: this.field("promptPreset").value as PromptPreset,

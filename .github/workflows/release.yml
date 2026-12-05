@@ -58,7 +58,25 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          prefix-key: v1-ggml-portable
+          prefix-key: v2-ggml-vulkan
+
+      - name: Install Vulkan SDK (GPU Whisper)
+        uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          install_runtime: true
+          cache: true
+
+      - name: Find the Vulkan loader
+        shell: pwsh
+        run: |
+          $all = Get-ChildItem -Path $env:VULKAN_SDK -Recurse -Filter vulkan-1.dll -ErrorAction SilentlyContinue
+          $all | ForEach-Object { Write-Host "found: $($_.FullName)" }
+          $dll = @($all | Where-Object { $_.FullName -match '\\runtime\\x64\\' }) + @($all | Where-Object { $_.FullName -match '\\Bin\\' }) |
+            Select-Object -First 1
+          if (-not $dll -and (Test-Path C:\Windows\System32\vulkan-1.dll)) { $dll = Get-Item C:\Windows\System32\vulkan-1.dll }
+          if (-not $dll) { throw "vulkan-1.dll not found under $env:VULKAN_SDK" }
+          Write-Host "Vulkan loader: $($dll.FullName)"
+          Add-Content $env:GITHUB_ENV "VULKAN_LOADER=$($dll.FullName)"
 
       - name: Install frontend
         run: npm ci
@@ -66,14 +84,21 @@ jobs:
       - name: Frontend tests
         run: npm run typecheck && npm test
 
+      - name: Bundle the Vulkan loader
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force src-tauri/vulkan | Out-Null
+          Copy-Item $env:VULKAN_LOADER src-tauri/vulkan/vulkan-1.dll
+
       - name: Build installer
-        run: npx tauri build
+        run: npx tauri build --features vulkan --config src-tauri/tauri.vulkan.conf.json
 
       - name: Launch smoke test
         shell: pwsh
         run: |
           $report = "$env:RUNNER_TEMP\smoke.json"
           $env:OVERLAY_SMOKE_TEST = $report
+          Copy-Item src-tauri/vulkan/vulkan-1.dll src-tauri/target/release/
           $p = Start-Process -FilePath "src-tauri\target\release\ai-overlay-assistant.exe" -PassThru
           if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "app did not finish the smoke test in 120 s" }
           if (Test-Path $report) { Get-Content $report } else { throw "no smoke report written" }

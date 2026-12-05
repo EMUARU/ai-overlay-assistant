@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Backend } from "../src/api";
-import { acceleratorFromEvent, App } from "../src/app";
+import { acceleratorFromEvent, App, SLOW_PREFIX } from "../src/app";
 import { AutoAnswerer } from "../src/autoAnswer";
 import { Assistant } from "../src/llm";
 import type { Settings } from "../src/types";
@@ -17,6 +17,7 @@ const defaults: Settings = {
   sttLanguage: "zh-TW",
   deepgramModel: "nova-3",
   whisperModel: "small",
+  whisperGpu: true,
   captureMic: false,
   llmModel: "claude-opus-5-5",
   llmEffort: "low",
@@ -522,6 +523,64 @@ describe("App", () => {
     expect(document.querySelectorAll("#panes .pane-splitter")).toHaveLength(2);
   });
 
+  it("closed panes come back from a + button under the panes; title bars toggle", async () => {
+    await setup();
+    const transcript = $('.pane[data-pane="transcript"]');
+    expect($("#pane-restore").hidden).toBe(true);
+    ($('.pane[data-pane="transcript"] .pane-close') as HTMLElement).click();
+    expect(transcript.hidden).toBe(true);
+    const chip = document.querySelector<HTMLElement>('#pane-restore .restore-chip[data-pane="transcript"]')!;
+    expect(chip.textContent).toContain("逐字稿");
+    chip.click();
+    expect(transcript.hidden).toBe(false);
+    expect($("#pane-restore").hidden).toBe(true);
+    // Clicking anywhere on the title bar collapses / expands.
+    ($('.pane[data-pane="transcript"] .pane-title') as HTMLElement).click();
+    expect(transcript.classList.contains("collapsed")).toBe(true);
+    ($('.pane[data-pane="transcript"] .pane-head') as HTMLElement).click();
+    expect(transcript.classList.contains("collapsed")).toBe(false);
+    // The empty code pane opens too (to show its hint) and closes again.
+    const code = $('.pane[data-pane="code"]');
+    expect(code.classList.contains("collapsed")).toBe(true);
+    ($('.pane[data-pane="code"] .pane-head') as HTMLElement).click();
+    expect(code.classList.contains("collapsed")).toBe(false);
+    expect($("#code").textContent).toContain("程式碼會顯示在這裡");
+    ($('.pane[data-pane="code"] .pane-collapse') as HTMLElement).click();
+    expect(code.classList.contains("collapsed")).toBe(true);
+  });
+
+  it("shows whether Whisper runs on the GPU or the CPU", async () => {
+    const { emit, backend } = await setup();
+    (backend.getSettings as ReturnType<typeof vi.fn>).mockResolvedValue({ ...defaults, sttEngine: "whisper" });
+    emit("settings-changed", { ...defaults, sttEngine: "whisper" });
+    emit("listening", true);
+    const state = document.querySelector<HTMLElement>('.meter[data-speaker="them"] .state')!;
+    emit("stt-status", { speaker: "them", state: "connected", message: "GPU：NVIDIA GeForce RTX 3060" });
+    await vi.waitFor(() => expect(state.textContent).toBe("本機 · GPU"));
+    expect(state.title).toContain("RTX 3060");
+    emit("stt-status", { speaker: "them", state: "connected", message: "CPU（8 執行緒）" });
+    expect(state.textContent).toBe("本機 · CPU");
+  });
+
+  it("a slow-Whisper warning offers one-click fixes and does not mark the connection broken", async () => {
+    const { emit, backend } = await setup();
+    emit("settings-changed", { ...defaults, sttEngine: "whisper" });
+    emit("listening", true);
+    emit("stt-status", { speaker: "them", state: "connected", message: "CPU（4 執行緒）" });
+    emit("stt-status", { speaker: "them", state: "error", message: `${SLOW_PREFIX}這台電腦只能用 CPU 跑 Whisper` });
+    await vi.waitFor(() => expect($("#banner").hidden).toBe(false));
+    const state = document.querySelector<HTMLElement>('.meter[data-speaker="them"] .state')!;
+    expect(state.classList.contains("bad")).toBe(false);
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>("#banner button")];
+    expect(buttons.map((b) => b.textContent)).toEqual(["改用 base 模型（最快）", "改用 Deepgram（雲端、即時）"]);
+    buttons[0].click();
+    await vi.waitFor(() => expect(backend.startListening).toHaveBeenCalled());
+    expect(backend.downloadModel).toHaveBeenCalledWith("base");
+    const saved = (backend.saveSettings as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
+    expect(saved.whisperModel).toBe("base");
+    expect(backend.stopListening).toHaveBeenCalled();
+  });
+
   it("transcript A− / A+ change the transcript font size", async () => {
     const { backend } = await setup();
     $("#btn-tfont-down").click();
@@ -581,5 +640,12 @@ describe("acceleratorFromEvent", () => {
     expect(acceleratorFromEvent(ev({ key: "a", code: "KeyA" }))).toBeNull();
     expect(acceleratorFromEvent(ev({ key: "A", code: "KeyA", shiftKey: true }))).toBeNull();
     expect(acceleratorFromEvent(ev({ key: "Control", code: "ControlLeft", ctrlKey: true }))).toBeNull();
+  });
+});
+
+describe("SLOW_PREFIX", () => {
+  it("matches the backend's slow-transcription warning", () => {
+    const rust = readFileSync(resolve(__dirname, "../src-tauri/crates/overlay-core/src/whisper.rs"), "utf8");
+    expect(rust).toContain(`pub const SLOW_PREFIX: &str = "${SLOW_PREFIX}";`);
   });
 });

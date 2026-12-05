@@ -109,9 +109,9 @@ cd src-tauri && cargo fmt --all && cargo clippy --workspace --all-targets -- -D 
 | 工作 | 內容 |
 |---|---|
 | frontend | `npm ci`、型別檢查、vitest、Vite 建置 |
-| rust-lint | `cargo fmt --check`、`cargo clippy -D warnings`（含 Whisper） |
-| rust-test | `cargo test --workspace`、Whisper 端到端與速度比較、模型雜湊驗證（需網路） |
-| package | `tauri build` 產出 NSIS 安裝檔、啟動冒煙測試、上傳 `installer` |
+| rust-lint | `cargo fmt --check`、`cargo clippy -D warnings`（含 Whisper GPU 版） |
+| rust-test | `cargo test --workspace --features vulkan`、Whisper 端到端與速度比較（無 GPU，驗證 CPU 退回）、模型雜湊驗證（需網路） |
+| package | `tauri build` 產出 NSIS 安裝檔（附 Vulkan loader）、靜默安裝後對安裝好的程式做冒煙測試、上傳 `installer` |
 
 **規則**：全部綠燈才能合併。紅燈要找到根本原因再修，不重跑碰運氣、不跳過測試。
 

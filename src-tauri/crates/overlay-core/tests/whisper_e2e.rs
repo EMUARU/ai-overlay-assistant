@@ -25,11 +25,21 @@ fn load_wav(path: &str) -> (u32, u16, Vec<f32>) {
 
 #[test]
 fn transcribes_sample_through_vad_pipeline() {
+    pipeline(true);
+}
+
+/// The mic worker (low priority) still runs when the other side is quiet.
+#[test]
+fn low_priority_worker_transcribes_when_idle() {
+    pipeline(false);
+}
+
+fn pipeline(high_priority: bool) {
     let Some((model, wav)) = inputs() else {
         eprintln!("skipped: WHISPER_TEST_MODEL / WHISPER_TEST_WAV not set");
         return;
     };
-    let engine = WhisperEngine::load(model.as_ref(), "en").unwrap();
+    let engine = WhisperEngine::load(model.as_ref(), "en", true).unwrap();
     let (rate, channels, samples) = load_wav(&wav);
 
     // Feed it like the live pipeline does: device-rate chunks -> 16 kHz -> VAD,
@@ -45,7 +55,7 @@ fn transcribes_sample_through_vad_pipeline() {
 
     let mut text = String::new();
     let mut interim_before_final = 0;
-    run_blocking(&engine, rx, |e| match e {
+    run_blocking(&engine, rx, high_priority, |e| match e {
         SttEvent::Transcript(t) if t.is_final => {
             text.push_str(&t.text);
             text.push(' ');
@@ -78,7 +88,7 @@ fn live_params_are_faster_than_defaults() {
     let clip = &audio[..16_000 * 5];
 
     let time = |legacy: bool| {
-        let mut engine = WhisperEngine::load(model.as_ref(), "en").unwrap();
+        let mut engine = WhisperEngine::load(model.as_ref(), "en", true).unwrap();
         engine.legacy_params = legacy;
         engine.transcribe(clip).unwrap(); // warm-up
         let began = std::time::Instant::now();
@@ -88,10 +98,14 @@ fn live_params_are_faster_than_defaults() {
         }
         (began.elapsed().as_secs_f64() / 3.0, text)
     };
+    let backend = WhisperEngine::load(model.as_ref(), "en", true)
+        .unwrap()
+        .backend()
+        .to_string();
     let (legacy, legacy_text) = time(true);
     let (live, live_text) = time(false);
     let report = format!(
-        "Whisper 5 s clip: defaults {legacy:.2} s, live params {live:.2} s ({:.1}x)\n\ndefaults: {legacy_text}\n\nlive: {live_text}\n",
+        "Whisper 5 s clip on {backend}: defaults {legacy:.2} s, live params {live:.2} s ({:.1}x)\n\ndefaults: {legacy_text}\n\nlive: {live_text}\n",
         legacy / live
     );
     eprintln!("{report}");

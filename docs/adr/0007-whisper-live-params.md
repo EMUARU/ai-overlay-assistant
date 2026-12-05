@@ -21,7 +21,7 @@
 
 ## 決定
 
-選項 3，並保留 whisper.cpp 內建的靜音規則。GPU 留待日後以獨立 ADR 評估。
+選項 3，並保留 whisper.cpp 內建的靜音規則。GPU 見 ADR 0009。
 
 ## 後果
 
