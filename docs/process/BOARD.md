@@ -6,22 +6,29 @@ AI 開發環境只能用 GitHub REST API，沒有建立 Projects 的權限（Pro
 
 ## 1. 建立步驟（約 10 分鐘）
 
+> 看板已於 2026-12-06 建立：<https://github.com/users/EMUARU/projects/2>。以下步驟依草實際操作時的 GitHub 介面修正過，
+> 之後重建或開新看板時照做。
+
 1. 打開 <https://github.com/EMUARU/ai-overlay-assistant> → 上方 **Projects** 分頁 → **Link a project** 旁的下拉 → **New project**
    （或從頭像 → Your projects → **New project**）。
 2. 範本選 **Board**，名稱填 `AI Overlay 開發看板`，按 **Create project**。
-3. **Status 欄位**：在看板上把預設的 `Todo / In Progress / Done` 改成下面 6 欄（欄位標題旁的 `⋯` → Rename；最右邊 `+` 新增）：
-   `產品待辦`、`Sprint 待辦`、`進行中`、`審查中`、`待驗收`、`完成`。
-4. **WIP 上限**：每欄標題的 `⋯` → **Set limit**：進行中 `1`、審查中 `2`、待驗收 `3`。
-5. **新增欄位**（右上 `⋯` → Settings → Custom fields → **+ New field**）：
+3. **Status 選項**：Status 是單選欄位，看板的欄就是它的選項。右上 `⋯` → **Settings** → 左側 **Fields** 下的 **Status**：
+   - 既有選項用 `⋯` → **Edit** 改名，**+ Add option** 新增，拖曳調整順序，最後是這 6 個：
+     `產品待辦`、`Sprint 待辦`、`進行中`、`審查中`、`待驗收`、`完成`。
+   - 把 `產品待辦` 設為 **Default**（選項的 `⋯` → Set as default）。**要在下一步之前做**，否則自動加入的 Issue 會落在別的欄（第一次建立時就全部落在 `Sprint 待辦`）。
+4. **WIP 上限**：回到看板，每欄標題的 `⋯` → **Set limit**：進行中 `1`、審查中 `2`、待驗收 `3`。
+5. **新增欄位**：Settings 左側 **Fields** 旁的 **+** → 對話框中選 **Create a project field**
+   （不要按 *Manage Issue Fields*，那是帳號層級的 Issue 欄位，不是這個看板的）：
    - `Sprint`：類型 **Iteration**，長度 **1 week**，開始日 **2026-12-07（週一）**。
    - `Points`：類型 **Number**（填 Issue 的 `points: N` 標籤數字，Insights 才能加總）。
 6. **自動化**（Settings → **Workflows**）：
-   - **Auto-add to project**：開啟，篩選 `repo:EMUARU/ai-overlay-assistant is:issue,pr is:open`。
+   - **Auto-add to project**：左邊下拉選 repo `ai-overlay-assistant`，篩選只寫 `is:issue,pr is:open`（篩選框不接受 `repo:`），儲存並開啟。
+     **儲存時 GitHub 會把目前符合條件的 Issue 和 PR 一次加進來**，Status 用第 3 步設的預設值 `產品待辦`。
    - **Item added to project** → Status 設為 `產品待辦`。
    - **Item closed** 與 **Pull request merged** → Status 設為 `完成`。
    - **Item reopened** → Status 設為 `Sprint 待辦`。
-7. **把現有的 Issue 加進來**：看板最下方 **+ Add item** → 輸入 `#` 選 repo，或在 repo 的 Issues 清單全選後
-   右側 **Projects** 選這個看板。v0.3.0 里程碑內未關閉的 Issue 都加入即可。
+7. **檢查現有的 Issue**：第 6 步的 Auto-add 多半已經把未關閉的 Issue 加進來了。少的才用看板最下方 **+ Add item** → 輸入 `#` 選 repo 補上；
+   若有 Issue 落在錯的欄，在表格檢視全選後把 Status 改成 `產品待辦`。
 8. **Sprint 1 的項目**：依 [Sprint 1 規劃](../sprints/sprint-01-plan.md)，把承諾項目的 `Sprint` 設為 Sprint 1、Status 設為 `Sprint 待辦`，
    並把 `Points` 填上標籤的數字。
 9. **燃盡 / 燃起圖**：上方 **Insights** → New chart → 版面選 **Burn up**，X 軸 `Sprint`，篩選 `sprint:@current`，
@@ -38,5 +45,5 @@ AI 開發環境只能用 GitHub REST API，沒有建立 Projects 的權限（Pro
 
 ## 3. 建好之後
 
-在專案對話告訴協調者看板網址；之後由 Scrum Master（協調者）在規劃與回顧時更新看板，
-看板網址也補進本文件與 [README](../../README.md)。
+看板網址：<https://github.com/users/EMUARU/projects/2>（也列在 [README](../../README.md)）。
+之後由 Scrum Master（協調者）在規劃與回顧時更新看板。

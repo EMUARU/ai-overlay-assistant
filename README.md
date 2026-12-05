@@ -20,7 +20,7 @@ Windows 10/11 桌面程式 · Tauri 2（Rust）+ TypeScript · Claude Opus 5.5 �
 | 金鑰與模型輸出的安全 | Windows 認證管理員、DOMPurify、CSP、到各服務一律 TLS、模型 SHA-256 驗證 | [威脅模型](docs/architecture/THREAT-MODEL.md)（STRIDE） |
 
 面試講稿與每個亮點的細節：[docs/TECHNICAL-HIGHLIGHTS.md](docs/TECHNICAL-HIGHLIGHTS.md)。
-規格與驗收標準：[SPEC](docs/SPEC.md) · 架構：[ARCHITECTURE](docs/architecture/ARCHITECTURE.md) · 設計決策：[ADR](docs/adr/) · 開發流程：[DEVELOPMENT](docs/DEVELOPMENT.md)
+規格與驗收標準：[SPEC](docs/SPEC.md) · 架構：[ARCHITECTURE](docs/architecture/ARCHITECTURE.md) · 設計決策：[ADR](docs/adr/) · 開發流程：[DEVELOPMENT](docs/DEVELOPMENT.md) · 敏捷流程：[AGILE](docs/process/AGILE.md)、[Sprint 紀錄](docs/sprints/)、[看板](https://github.com/users/EMUARU/projects/2)
 
 ## 架構
 
