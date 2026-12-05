@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { summarize } from "../src/status";
+import { sttModelLabel, summarize } from "../src/status";
 import { TEST_SETTINGS as defaults } from "./settings";
 
 describe("status line", () => {
@@ -39,5 +39,11 @@ describe("status line", () => {
     const bad = summarize(defaults, true, { them: { speaker: "them", state: "reconnecting", message: "網路中斷" } }, 1);
     expect(bad.state).toBe("reconnecting");
     expect(bad.title).toContain("網路中斷");
+  });
+});
+
+describe("sttModelLabel", () => {
+  it("falls back to the raw id for a Whisper model it does not know yet", () => {
+    expect(sttModelLabel({ ...defaults, sttEngine: "whisper", whisperModel: "medium" as never })).toBe("Whisper medium");
   });
 });

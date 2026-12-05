@@ -585,14 +585,37 @@ describe("App", () => {
     expect(line.textContent).toContain("Claude Opus 5.5");
     (backend.getSettings as ReturnType<typeof vi.fn>).mockResolvedValue({ ...defaults, sttEngine: "whisper" });
     emit("settings-changed", { ...defaults, sttEngine: "whisper" });
-    emit("listening", true);
-    expect(line.textContent).toContain("Whisper small · 載入模型中");
-    expect(line.dataset.state).toBe("loading");
+    // Real backend order: starting -> (model loads) -> worker Connected -> listening.
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      emit("listening-starting", null);
+      expect(line.textContent).toContain("Whisper small · 載入模型中… 0 秒");
+      expect(line.dataset.state).toBe("loading");
+      vi.advanceTimersByTime(3000);
+      expect(line.textContent).toContain("載入模型中… 3 秒");
+    } finally {
+      vi.useRealTimers();
+    }
     emit("stt-status", { speaker: "them", state: "connected", message: "GPU：RTX 3060" });
+    expect(line.textContent).toContain("Whisper small · GPU");
+    emit("listening", true);
     expect(line.textContent).toContain("Whisper small · GPU");
     expect(line.dataset.state).toBe("ready");
     line.click();
     await vi.waitFor(() => expect($("#settings-view").hidden).toBe(false));
+  });
+
+  it("a hotkey start shows the loading state and banner; a failed start clears them", async () => {
+    const { emit, backend } = await setup();
+    (backend.getSettings as ReturnType<typeof vi.fn>).mockResolvedValue({ ...defaults, sttEngine: "whisper" });
+    emit("settings-changed", { ...defaults, sttEngine: "whisper" });
+    emit("listening-starting", null); // started from Rust, the UI never called startListening
+    expect($("#status-line").dataset.state).toBe("loading");
+    expect($("#banner").hidden).toBe(false);
+    expect($("#banner").textContent).toContain("正在載入本機 Whisper 模型");
+    emit("listening", false); // e.g. the model file was missing
+    expect($("#status-line").dataset.state).toBe("idle");
+    expect($("#banner").hidden).toBe(true);
   });
 
   it("hides the threshold line for Deepgram and never highlights speech there", async () => {

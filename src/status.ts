@@ -37,7 +37,7 @@ export interface StatusSummary {
 }
 
 export function sttModelLabel(s: Settings): string {
-  return s.sttEngine === "whisper" ? `Whisper ${WHISPER_LABEL[s.whisperModel]}` : `Deepgram ${s.deepgramModel}`;
+  return s.sttEngine === "whisper" ? `Whisper ${WHISPER_LABEL[s.whisperModel] ?? s.whisperModel}` : `Deepgram ${s.deepgramModel}`;
 }
 
 export function llmLabel(s: Settings): string {

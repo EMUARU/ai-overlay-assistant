@@ -51,7 +51,7 @@ src-tauri/
 - Claude calls use the official TS SDK from the webview (`dangerouslyAllowBrowser`
   is intentional: it is the user's own key on their own machine). Default model
   `claude-opus-5-5`; do not hardcode other models without the user asking.
-- Events Rust -> UI: `transcript`, `stt-status`, `listening`, `hotkey`,
+- Events Rust -> UI: `transcript`, `stt-status`, `listening-starting`, `listening`, `hotkey`,
   `click-through`, `open-settings`, `app-error`, `model-download`, `settings-changed`, `audio-level`.
 - Settings are serde camelCase; mirror any field change in `src/types.ts`, the
   settings form in `index.html`/`app.ts`, and the tests.
