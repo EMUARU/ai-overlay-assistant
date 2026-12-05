@@ -109,7 +109,7 @@ graph LR
 | | `whisper_models` / `download_model` / `cancel_download` | 模型管理 |
 | | `set_click_through` / `hide_overlay` / `toggle_maximize` / `quit_app` / `ui_state` / `frontend_ready` | 視窗行為 |
 | Rust → 前端（事件） | `transcript` | 一段逐字稿（說話者、文字、是否定稿） |
-| | `stt-status` / `listening` / `audio-level` | 連線狀態、聆聽中、音量 |
+| | `stt-status` / `listening` / `audio-level` | 連線狀態（connected / reconnecting / error / fatal / stopped）、聆聽中、音量 |
 | | `hotkey` / `click-through` / `open-settings` / `settings-changed` | 快捷鍵與系統匣動作、設定同步 |
 | | `model-download` / `app-error` | 下載進度、錯誤 |
 
@@ -137,10 +137,10 @@ sequenceDiagram
     S-->>L: 暫定 / 定稿結果；斷線退避重連 1s→30s
   else 本機 Whisper
     L->>S: vad.rs 切段（靜音 ≥ 700 ms 或 15 秒）
-    S-->>L: 辨識結果（背景執行緒，GPU 或 CPU；「對方」優先）
+    S-->>L: 辨識結果（背景執行緒；PR 12 加入 GPU 與「對方」優先）
   end
   L-->>UI: transcript 事件（speaker、text、final）
-  L-->>UI: stt-status（connected / reconnecting / error / stopped）
+  L-->>UI: stt-status（connected / reconnecting / error / fatal / stopped）
 ```
 
 「對方」和「我」各有一條獨立的擷取 → 引擎管線，逐字稿用 `speaker` 區分。
@@ -174,7 +174,7 @@ sequenceDiagram
   end
 ```
 
-手動「建議回答」快捷鍵走同一條路徑，只是跳過問句判斷與冷卻；新的提問會中斷舊的串流（F6.5）。
+手動「建議回答」快捷鍵走同一條路徑，只是跳過問句判斷與冷卻。新的手動提問會中斷舊的串流（F6.5）；自動回答只會取代舊的自動回答，**不會**打斷使用者手動要求的回答（F8.4）。
 
 ### 4.3 設定與金鑰
 
@@ -212,7 +212,7 @@ graph LR
 
 - 安裝位置：每使用者安裝（NSIS），設定在 `%APPDATA%\dev.personal.ai-overlay-assistant\`。
 - 沒有程式碼簽章憑證（SmartScreen 會警告），Release 附 SHA-256（ADR 0008）。
-- whisper.cpp 以可攜指令集建置（ADR 0006）；GPU 版附 Vulkan loader（ADR 0009，PR 12）。
+- whisper.cpp 以可攜指令集建置（ADR 0006）；GPU 版附 Vulkan loader（ADR 0009，在尚未合併的 PR 12）。
 
 ## 7. v0.3.0 新功能放在哪裡
 
@@ -221,7 +221,7 @@ graph LR
 
 | Issue | 新模組 / 修改 | 資料流變化 | 需要 ADR？ |
 |---|---|---|---|
-| #13 設定精靈 | `src/wizard.ts`（步驟狀態機，純 TS）；`settings.rs` 加 `setupCompleted` | 無新的對外連線；試聽重用 `start_listening`，隱身測試重用 `capture_screen` | 否 |
+| #13 設定精靈 | `src/wizard.ts`（步驟狀態機，純 TS）；`settings.rs` 加 `setupCompleted`（自動開啟條件：旗標為 false 且沒有 Anthropic 金鑰，見 UX §3.3） | 無新的對外連線；試聽重用 `start_listening`，隱身測試重用 `capture_screen` | 否 |
 | #14 聰明自動回答 | 擴充 `autoAnswer.ts`：寒暄 / 收音確認排除、多句問題合併、「我再補充」延後；`tests/fixtures/questions.json` | 不變（仍是本機規則）。若要加 LLM 二次判斷 → 每次觸發多一次 Claude 呼叫 | 加 LLM 判斷才需要 |
 | #15 對話記憶 | `src/memory.ts`：本場問答摘要（字數上限）；`prompt.ts` 帶入 | 每次請求多帶摘要文字；只在記憶體，「清除」重置 | 否 |
 | #16 匯入 PDF | `overlay-core` 新模組（PDF / TXT / MD 文字抽取）+ 一個命令 | 檔案只在本機讀取，抽出的文字存進背景資料設定 | 是：PDF 函式庫選擇（Rust 端 vs. 前端 pdf.js；授權、體積、安全性） |
@@ -261,7 +261,7 @@ graph LR
 | 可靠度 | 斷線不需手動處理 | Deepgram 退避重連 + KeepAlive；裝置消失時退回預設裝置 | 模擬伺服器斷線測試 |
 | 安全 | 金鑰不外洩、模型輸出不能執行 | 認證管理員；CSP；DOMPurify | [威脅模型](THREAT-MODEL.md) |
 | 可測試性 | 邏輯可在 CI 跑 | `overlay-core` + 純 TS 模組；`Backend` 介面可替換 | CI 測試數量與覆蓋率（#27） |
-| 可攜性 | 不同 CPU / 有無 GPU 都能跑 | 可攜 whisper.cpp；Vulkan 失敗退回 CPU | CI 無 GPU 測試；實機 |
+| 可攜性 | 不同 CPU / 有無 GPU 都能跑 | 可攜 whisper.cpp；Vulkan 失敗退回 CPU（PR 12） | CI 無 GPU 測試（PR 12）；實機 |
 
 ## 9. 已知的架構債
 

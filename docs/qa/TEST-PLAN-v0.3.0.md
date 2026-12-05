@@ -23,6 +23,7 @@
 | P2 | #24 | 多螢幕選擇 | R1 |
 | P2 | #25 | 佈景主題 | 無障礙 |
 | P2 | #26 | 語音指令 | R2 |
+| P2 | #28 | Proxy 密碼改存認證管理員（威脅模型 T9） | R4 |
 
 **層級代號**：U = 單元、I = 整合、E = 端到端冒煙、M = 人工（使用者實機）、X = 探索式。
 **不在範圍**：macOS / Linux、自動更新（ADR 0008，repo 公開前不做）、規避監控軟體（ADR 0002）。
@@ -190,6 +191,7 @@
 | #24 多螢幕 | TC-24-01 設定可選「視窗所在螢幕」或指定螢幕，保存；TC-24-02 指定的螢幕已拔除時退回視窗所在螢幕並提示；TC-24-03 主畫面顯示目前螢幕 | U | `tests/app.test.ts`、`screen.rs` | 雙螢幕上分別指定，分析的畫面正確；兩個螢幕都看不到浮動視窗 |
 | #25 佈景主題 | TC-25-01 深色 / 淺色 / 高對比立即生效並保存；TC-25-02 主要文字對比度 ≥ 4.5:1（以 CSS 變數計算） | U | `tests/theme.test.ts` | 在白色網頁上用淺色與高對比主題都看得清楚 |
 | #26 語音指令 | TC-26-01 麥克風逐字稿出現喚醒詞觸發「建議回答」；TC-26-02 預設關閉；TC-26-03 喚醒詞不進提示詞；TC-26-04 對方說出喚醒詞不觸發 | U | `tests/autoAnswer.test.ts` 或 `tests/voiceCommand.test.ts` | 說出喚醒詞後數秒內出現回答 |
+| #28 Proxy 密碼 | TC-28-01 存檔後 `settings.json` 不含 Proxy 密碼；TC-28-02 舊設定檔含密碼的網址載入時搬到認證管理員並移除；TC-28-03 CONNECT 通道仍帶正確帳密標頭 | U + I | `overlay-core/src/settings.rs`、`overlay-core/tests/deepgram_mock.rs` | 用含帳密的 Proxy 開始聆聽仍可連線 |
 
 ---
 
@@ -248,7 +250,7 @@
 
 - [ ] D1 延遲（記錄中位數）：Deepgram 逐字稿 __ 秒；Whisper 逐字稿 __ 秒；自動回答首字 __ 秒；手動回答首字 __ 秒。
 - [ ] D2 連續聆聽 60 分鐘：記憶體開始 __ MB → 結束 __ MB；會議軟體不卡頓。
-- [ ] D3 使用後 `%APPDATA%\dev.personal.ai-overlay-assistant\` 沒有日誌檔；`settings.json` 沒有金鑰。
+- [ ] D3 使用後 `%APPDATA%\dev.personal.ai-overlay-assistant\` 沒有日誌檔；`settings.json` 沒有金鑰（#28 合併後也沒有 Proxy 密碼）。
 
 ### 簽核
 
