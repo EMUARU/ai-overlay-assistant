@@ -45,11 +45,14 @@ pub struct WhisperEngine {
 /// Temperature of the one retry after a decoder loop.
 const LOOP_RETRY_TEMPERATURE: f32 = 0.4;
 
-/// Token limit for one decode: 12 tokens per second of audio plus slack,
-/// at most whisper's own per-segment limit (half the 448-token text context).
+/// Token limit for one decode: 25 tokens per second of audio plus slack, at
+/// most whisper's own per-segment limit (half the 448-token text context).
+/// Fast Chinese is ~6 characters a second and a rarer Traditional character
+/// can take 2-3 byte-level tokens, so real speech stays well below this; only
+/// a loop reaches it.
 pub fn max_tokens_for(samples: usize) -> i32 {
     let secs = samples.div_ceil(16_000);
-    (secs * 12 + 24).min(224) as i32
+    (secs * 25 + 32).min(224) as i32
 }
 
 /// Encoder frames per second of audio (whisper's mel hop is 10 ms, the
@@ -156,7 +159,7 @@ impl WhisperEngine {
         let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
         params.set_temperature(temperature);
         // A loop runs until the token limit: cap it at what this much speech
-        // can plausibly hold (fast speech is under 8 tokens a second).
+        // can plausibly hold.
         params.set_max_tokens(max_tokens_for(audio.len()));
         params.set_language(self.language);
         if let Some(p) = self.prompt {
@@ -382,10 +385,14 @@ mod tests {
 
     #[test]
     fn token_limit_follows_clip_length() {
-        assert_eq!(max_tokens_for(16_000), 36); // 1 s
-        assert_eq!(max_tokens_for(16_000 * 10), 144);
-        assert_eq!(max_tokens_for(16_000 * 15), 204);
+        assert_eq!(max_tokens_for(16_000), 57); // 1 s
+        assert_eq!(max_tokens_for(16_000 * 5), 157);
+        assert_eq!(max_tokens_for(16_000 * 8), 224);
         assert_eq!(max_tokens_for(16_000 * 30), 224);
+        // 6 characters a second at 3 tokens each still fits.
+        for secs in 1..=15 {
+            assert!(max_tokens_for(16_000 * secs) as usize >= (secs * 18).min(224));
+        }
     }
 
     #[test]
