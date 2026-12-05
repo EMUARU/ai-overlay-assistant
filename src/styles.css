@@ -226,7 +226,8 @@ button.icon.stealth-off { background: rgba(255, 140, 60, 0.45); }
 .meter .threshold { position: absolute; top: -2px; bottom: -2px; width: 2px; background: rgba(255, 255, 255, 0.85); left: 0; }
 .meter .threshold[hidden] { display: none; }
 .meter .tune { padding: 0 4px; font-size: 11px; line-height: 1.2; }
-.tune-popover { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; margin: 2px 0 4px; }
+/* In the flow under the meters (not floating), so the meter stays visible while tuning. */
+.tune-popover { position: static; width: auto; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; margin: 2px 0 4px; }
 .tune-popover[hidden] { display: none; }
 .tune-popover .tune-title { font-weight: 600; }
 .tune-popover label { display: flex; flex-direction: column; gap: 2px; }
