@@ -229,9 +229,16 @@ fn toggle_listening(app: &AppHandle) {
         .unwrap_or(false);
     if active {
         stop_listening_inner(app);
-    } else if let Err(e) = start_listening_inner(app) {
-        show_overlay(app, false);
-        let _ = app.emit("app-error", e);
+    } else {
+        // Starting can take seconds (loading a Whisper model): keep it off the
+        // UI thread, which runs the hotkey handler.
+        let app = app.clone();
+        std::thread::spawn(move || {
+            if let Err(e) = start_listening_inner(&app) {
+                show_overlay(&app, false);
+                let _ = app.emit("app-error", e);
+            }
+        });
     }
 }
 
@@ -360,8 +367,11 @@ async fn audio_devices() -> audio::DeviceList {
 }
 
 #[tauri::command]
-fn start_listening(app: AppHandle) -> Result<(), String> {
-    start_listening_inner(&app)
+async fn start_listening(app: AppHandle) -> Result<(), String> {
+    // Loading a Whisper model can take seconds; do not block the UI thread.
+    tauri::async_runtime::spawn_blocking(move || start_listening_inner(&app))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -467,6 +477,18 @@ fn hide_overlay(app: AppHandle) {
     if let Ok(w) = overlay(&app) {
         let _ = w.hide();
     }
+}
+
+#[tauri::command]
+fn toggle_maximize(app: AppHandle) -> Result<bool, String> {
+    let win = overlay(&app)?;
+    let maximized = win.is_maximized().map_err(|e| e.to_string())?;
+    if maximized {
+        win.unmaximize().map_err(|e| e.to_string())?;
+    } else {
+        win.maximize().map_err(|e| e.to_string())?;
+    }
+    Ok(!maximized)
 }
 
 #[tauri::command]
@@ -629,6 +651,7 @@ pub fn run() {
             download_model,
             cancel_download,
             hide_overlay,
+            toggle_maximize,
             quit_app,
             frontend_ready
         ])

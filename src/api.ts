@@ -27,6 +27,8 @@ export interface Backend {
   downloadModel(model: WhisperModel): Promise<void>;
   cancelDownload(): Promise<void>;
   hideOverlay(): Promise<void>;
+  /** Maximize or restore; resolves with the new maximized state. */
+  toggleMaximize(): Promise<boolean>;
   quitApp(): Promise<void>;
   frontendReady(): Promise<void>;
   on<T>(event: string, handler: (payload: T) => void): Promise<() => void>;
@@ -48,6 +50,7 @@ export const tauriBackend: Backend = {
   downloadModel: (model) => invoke("download_model", { model }),
   cancelDownload: () => invoke("cancel_download"),
   hideOverlay: () => invoke("hide_overlay"),
+  toggleMaximize: () => invoke("toggle_maximize"),
   quitApp: () => invoke("quit_app"),
   frontendReady: () => invoke("frontend_ready"),
   on: (event, handler) => listen(event, (e) => handler(e.payload as never)),
