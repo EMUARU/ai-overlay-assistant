@@ -58,6 +58,8 @@ describe("looksLikeQuestion", () => {
     // Small talk, checks, reactions (zh)
     ["你之前用過 Kubernetes，對吧？", false],
     ["現在看得到嗎？", false],
+    ["請問你看得到我分享的畫面嗎？", false],
+    ["請問聽得到嗎", false],
     ["你聽得到我嗎", false],
     ["你好嗎？", false],
     ["聽得到我的聲音嗎？", false],
