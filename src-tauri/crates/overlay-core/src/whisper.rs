@@ -4,9 +4,9 @@
 //! by the energy VAD, then each segment is transcribed on the calling thread.
 
 use crate::stt::{SttEvent, Transcript};
+use crate::stt_queue::{self, PriorityGate, Utterance};
 use crate::vad::{Segmenter, VadConfig};
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState};
@@ -33,10 +33,6 @@ pub struct WhisperEngine {
     threads: i32,
     /// Where the model runs, for the UI ("GPU：…" / "CPU（n 執行緒）").
     backend: String,
-    /// Utterances of the other side ("them") queued or being transcribed.
-    /// The mic worker waits while this is non-zero: the other side's words
-    /// drive auto-answer, so they go first when the machine is busy.
-    pending_priority: AtomicUsize,
     /// Benchmarks only: decode like whisper.cpp's defaults (full 30 s
     /// encoder window, temperature fallback) to measure the speed-up.
     #[doc(hidden)]
@@ -99,7 +95,6 @@ impl WhisperEngine {
             prompt,
             threads,
             backend,
-            pending_priority: AtomicUsize::new(0),
             legacy_params: false,
         })
     }
@@ -233,9 +228,6 @@ pub fn is_hallucination(s: &str) -> bool {
     !n.is_empty() && PHRASES.iter().any(|p| norm(p) == n)
 }
 
-/// Queued utterances are merged into one model run up to this length.
-const MAX_BATCH_SECS: usize = 15;
-
 /// Shown on the transcript while an utterance is being transcribed.
 pub const TRANSCRIBING: &str = "（辨識中…）";
 
@@ -244,122 +236,80 @@ pub const TRANSCRIBING: &str = "（辨識中…）";
 ///
 /// Segmentation runs on its own thread so the audio channel keeps draining
 /// while an utterance is being transcribed; otherwise a slow model would let
-/// the capture side drop audio. Finished utterances queue up without limit.
+/// the capture side drop audio. Finished utterances queue up without limit and
+/// are ordered and batched by [`stt_queue`]: `gate` is shared by the two
+/// workers of one listening session, and the high-priority one goes first.
 pub fn run_blocking(
     engine: &WhisperEngine,
     mut audio: tokio::sync::mpsc::Receiver<Vec<f32>>,
+    gate: &PriorityGate,
     high_priority: bool,
     mut on_event: impl FnMut(SttEvent),
 ) {
     on_event(SttEvent::Connected);
-    let (seg_tx, seg_rx) = std::sync::mpsc::channel::<(Vec<f32>, usize)>();
+    let (seg_tx, seg_rx) = std::sync::mpsc::channel::<Utterance>();
     std::thread::scope(|scope| {
         scope.spawn(move || {
             let mut segmenter = Segmenter::new(VadConfig::default());
             let mut consumed = 0usize;
-            let send = |seg: Vec<f32>, end: usize| {
-                if high_priority {
-                    engine.pending_priority.fetch_add(1, Ordering::SeqCst);
-                }
-                seg_tx.send((seg, end)).is_ok()
-            };
             while let Some(chunk) = audio.blocking_recv() {
                 consumed += chunk.len();
                 for seg in segmenter.push(&chunk) {
-                    if !send(seg, consumed) {
+                    if !stt_queue::enqueue(&seg_tx, gate, high_priority, (seg, consumed)) {
                         return;
                     }
                 }
             }
             if let Some(seg) = segmenter.flush() {
-                send(seg, consumed);
+                stt_queue::enqueue(&seg_tx, gate, high_priority, (seg, consumed));
             }
         });
-        let max_batch = MAX_BATCH_SECS * 16_000;
-        let mut carry: Option<(Vec<f32>, usize)> = None;
         let mut slow_segments = 0u32;
         let mut warned_slow = false;
-        while let Some((mut seg, mut end)) = carry.take().or_else(|| seg_rx.recv().ok()) {
-            let mut merged = 1usize;
-            // Falling behind: transcribe what queued up in one go (one model
-            // run instead of one per pause), up to MAX_BATCH_SECS.
-            while let Ok((next, next_end)) = seg_rx.try_recv() {
-                if seg.len() + GAP_SAMPLES + next.len() <= max_batch {
-                    append(&mut seg, next);
-                    end = next_end;
-                    merged += 1;
+        stt_queue::drain(
+            seg_rx,
+            gate,
+            high_priority,
+            || std::thread::sleep(Duration::from_millis(30)),
+            |seg, end| {
+                let duration = seg.len() as f64 / 16_000.0;
+                let start = end.saturating_sub(seg.len()) as f64 / 16_000.0;
+                // Visible feedback: speech was heard and is being transcribed.
+                on_event(SttEvent::Transcript(Transcript {
+                    text: TRANSCRIBING.into(),
+                    is_final: false,
+                    start,
+                    duration,
+                }));
+                let began = std::time::Instant::now();
+                // A final (even an empty one) replaces the "transcribing" line.
+                let text = match engine.transcribe(&seg) {
+                    Ok(text) => text,
+                    Err(e) => {
+                        on_event(SttEvent::Error(e));
+                        String::new()
+                    }
+                };
+                on_event(SttEvent::Transcript(Transcript {
+                    text,
+                    is_final: true,
+                    start,
+                    duration,
+                }));
+                // Falling behind real time: the transcript would lag more and more.
+                if began.elapsed().as_secs_f64() > duration.max(1.0) * 1.5 {
+                    slow_segments += 1;
                 } else {
-                    carry = Some((next, next_end));
-                    break;
+                    slow_segments = 0;
                 }
-            }
-            if !high_priority {
-                // Let the other side's speech go first. Meanwhile keep only the
-                // latest MAX_BATCH_SECS of our own: old lines are no use live.
-                while engine.pending_priority.load(Ordering::SeqCst) > 0 {
-                    std::thread::sleep(Duration::from_millis(30));
-                    for (next, next_end) in carry.take().into_iter().chain(seg_rx.try_iter()) {
-                        append(&mut seg, next);
-                        end = next_end;
-                    }
-                    if seg.len() > max_batch {
-                        seg.drain(..seg.len() - max_batch);
-                    }
+                if slow_segments >= 2 && !warned_slow {
+                    warned_slow = true;
+                    on_event(SttEvent::Error(slow_warning(engine.on_gpu())));
                 }
-            }
-            let duration = seg.len() as f64 / 16_000.0;
-            let start = end.saturating_sub(seg.len()) as f64 / 16_000.0;
-            // Visible feedback: speech was heard and is being transcribed.
-            on_event(SttEvent::Transcript(Transcript {
-                text: TRANSCRIBING.into(),
-                is_final: false,
-                start,
-                duration,
-            }));
-            let began = std::time::Instant::now();
-            let result = engine.transcribe(&seg);
-            if high_priority {
-                engine.pending_priority.fetch_sub(merged, Ordering::SeqCst);
-            }
-            // A final (even an empty one) replaces the "transcribing" line.
-            let text = match result {
-                Ok(text) => text,
-                Err(e) => {
-                    on_event(SttEvent::Error(e));
-                    String::new()
-                }
-            };
-            on_event(SttEvent::Transcript(Transcript {
-                text,
-                is_final: true,
-                start,
-                duration,
-            }));
-            // Falling behind real time: the transcript would lag more and more.
-            if began.elapsed().as_secs_f64() > duration.max(1.0) * 1.5 {
-                slow_segments += 1;
-            } else {
-                slow_segments = 0;
-            }
-            if slow_segments >= 2 && !warned_slow {
-                warned_slow = true;
-                on_event(SttEvent::Error(slow_warning(engine.on_gpu())));
-            }
-        }
+            },
+        );
     });
-    if high_priority {
-        // Anything still counted (channel closed mid-queue) must not block the mic worker.
-        engine.pending_priority.store(0, Ordering::SeqCst);
-    }
     on_event(SttEvent::Stopped);
-}
-
-/// Silence (0.2 s) between merged utterances.
-const GAP_SAMPLES: usize = 3_200;
-
-fn append(seg: &mut Vec<f32>, next: Vec<f32>) {
-    seg.extend(std::iter::repeat_n(0.0, GAP_SAMPLES));
-    seg.extend(next);
 }
 
 /// Shown once when transcription cannot keep up. Starts with SLOW_PREFIX so

@@ -134,7 +134,11 @@ pub fn start(
                 let reuse = matches!(&*cache, Some((m, lang, g, _))
                     if *m == model && *lang == settings.stt_language && *g == gpu);
                 if !reuse {
-                    *cache = None; // free the old model before loading another
+                    // Drop the cached model before loading another. A worker of
+                    // the previous session that is still transcribing keeps its
+                    // own reference, so both models can briefly share memory /
+                    // VRAM until that worker finishes its current utterance.
+                    *cache = None;
                     let e = overlay_core::whisper::WhisperEngine::load(
                         &models::path_in(models_dir, model),
                         &settings.stt_language,
@@ -158,6 +162,10 @@ pub fn start(
     };
 
     let mut captures = Vec::new();
+    // Shared by this session's two Whisper workers only: a worker of an
+    // earlier session that is still finishing has its own (ADR / F4b.10).
+    #[cfg(feature = "whisper")]
+    let gate = std::sync::Arc::new(overlay_core::stt_queue::PriorityGate::new());
     for speaker in speakers {
         let (tx, rx) = mpsc::channel::<Vec<f32>>(CHANNEL_CAPACITY);
         let err_app = app.clone();
@@ -206,25 +214,28 @@ pub fn start(
             #[cfg(feature = "whisper")]
             Engine::Whisper(engine) => {
                 let engine = engine.clone();
+                let gate = gate.clone();
                 std::thread::Builder::new()
                     .name(format!("whisper-{speaker:?}"))
                     .spawn(move || {
                         let backend = engine.backend().to_string();
                         // The other side's words drive auto-answer: they go first.
                         let high_priority = speaker == Speaker::Them;
-                        overlay_core::whisper::run_blocking(&engine, rx, high_priority, move |e| match e {
-                            // Tell the UI where Whisper runs (GPU name or CPU).
-                            SttEvent::Connected => {
-                                let _ = ev_app.emit(
-                                    "stt-status",
-                                    SttStatusPayload {
-                                        speaker,
-                                        state: "connected",
-                                        message: backend.clone(),
-                                    },
-                                );
+                        overlay_core::whisper::run_blocking(&engine, rx, &gate, high_priority, move |e| {
+                            match e {
+                                // Tell the UI where Whisper runs (GPU name or CPU).
+                                SttEvent::Connected => {
+                                    let _ = ev_app.emit(
+                                        "stt-status",
+                                        SttStatusPayload {
+                                            speaker,
+                                            state: "connected",
+                                            message: backend.clone(),
+                                        },
+                                    );
+                                }
+                                e => emit_event(&ev_app, speaker, e),
                             }
-                            e => emit_event(&ev_app, speaker, e),
                         })
                     })
                     .map_err(|e| e.to_string())?;

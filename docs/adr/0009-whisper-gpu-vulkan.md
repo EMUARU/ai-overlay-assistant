@@ -33,3 +33,10 @@ ADR 0007 的參數調整在 CI 上讓辨識快了 5.1 倍，但使用者的電�
 - 打包工作會靜默安裝真正的安裝檔、確認 `vulkan-1.dll` 在安裝目錄，並執行安裝後的程式做冒煙測試。
 - 建置時間增加（編譯 Vulkan shader）；本機開發沒有 Vulkan SDK 時可不加 `--features vulkan`（只用 CPU）。
 - CI 沒有 GPU，所以「GPU 真的有變快」只能在使用者電腦上人工驗收。
+- 取捨：Windows 會優先載入程式目錄裡的 `vulkan-1.dll`，而不是顯示卡驅動裝在 System32 的（通常較新的）
+  loader；Khronos 建議應用程式不要自帶 loader。我們接受這點，因為不附 loader 時，沒有 Vulkan 驅動的電腦
+  連程式都打不開。更好的做法是 `/DELAYLOAD:vulkan-1.dll`，載入失敗時直接用 CPU、安裝檔不附 DLL；
+  這需要在沒有 GPU 的實機驗證，列為後續改進。
+- loader 以 Apache 2.0 授權，安裝檔附上授權全文（`licenses/vulkan-loader-LICENSE.txt`），冒煙測試會檢查它在安裝目錄裡。
+- 對方優先的排程（`overlay-core::stt_queue`）的計數器屬於每次聆聽，不放在跨聆聽共用的模型上：
+  停止後馬上重新開始時，上一次還在辨識的 worker 結束得晚，也不會影響新的一次（PR 12 審查發現的競態）。

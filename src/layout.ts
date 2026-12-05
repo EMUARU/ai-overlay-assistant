@@ -101,7 +101,10 @@ export class PaneLayout {
       pane.querySelector(".pane-close")?.addEventListener("click", () => this.setVisible(id, false));
       // The whole title bar toggles the pane (its buttons keep their own job).
       pane.querySelector(".pane-head")?.addEventListener("click", (e) => {
-        if ((e.target as HTMLElement).closest("button")) return; // buttons, incl. ▾, do their own job
+        // Buttons (incl. ▾) and the tool area (e.g. "1/3") do their own job;
+        // selecting the title text should not toggle either.
+        if ((e.target as HTMLElement).closest("button, .pane-tools")) return;
+        if (this.doc.getSelection()?.toString()) return;
         this.toggleCollapsed(id);
       });
     }
@@ -190,6 +193,8 @@ export class PaneLayout {
       if (btn) {
         btn.textContent = expanded ? "▾" : "▸";
         btn.title = expanded ? "收合" : "展開";
+        // ▾ is the keyboard path for the same toggle as the title bar.
+        btn.setAttribute("aria-expanded", String(expanded));
       }
       const head = pane.querySelector<HTMLElement>(".pane-head");
       if (head) head.title = expanded ? "點標題列收合" : "點標題列展開";

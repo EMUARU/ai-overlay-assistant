@@ -10,6 +10,7 @@ pub mod models;
 pub mod net;
 pub mod settings;
 pub mod stt;
+pub mod stt_queue;
 pub mod vad;
 pub mod vision;
 #[cfg(feature = "whisper")]

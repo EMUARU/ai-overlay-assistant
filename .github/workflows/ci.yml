@@ -104,34 +104,8 @@ jobs:
           # Bump when native build flags change (cached C++ objects are reused otherwise).
           prefix-key: v2-ggml-vulkan
 
-      - name: Short build path
-        # The Vulkan shader generator is a nested CMake build whose paths pass
-        # cl.exe's length limit under D:\a\<repo>\<repo>\src-tauri\target.
-        # Build through a short junction to the same folder (the cache still
-        # sees src-tauri/target).
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force src-tauri\target | Out-Null
-          New-Item -ItemType Junction -Path C:\t -Target (Resolve-Path src-tauri\target) | Out-Null
-          Add-Content $env:GITHUB_ENV "CARGO_TARGET_DIR=C:\t"
-
-      - name: Install Vulkan SDK (GPU Whisper)
-        uses: jakoch/install-vulkan-sdk-action@v1
-        with:
-          install_runtime: true
-          cache: true
-
-      - name: Find the Vulkan loader
-        shell: pwsh
-        run: |
-          $all = Get-ChildItem -Path $env:VULKAN_SDK -Recurse -Filter vulkan-1.dll -ErrorAction SilentlyContinue
-          $all | ForEach-Object { Write-Host "found: $($_.FullName)" }
-          $dll = @($all | Where-Object { $_.FullName -match '\\runtime\\x64\\' }) + @($all | Where-Object { $_.FullName -match '\\Bin\\' }) |
-            Select-Object -First 1
-          if (-not $dll -and (Test-Path C:\Windows\System32\vulkan-1.dll)) { $dll = Get-Item C:\Windows\System32\vulkan-1.dll }
-          if (-not $dll) { throw "vulkan-1.dll not found under $env:VULKAN_SDK" }
-          Write-Host "Vulkan loader: $($dll.FullName)"
-          Add-Content $env:GITHUB_ENV "VULKAN_LOADER=$($dll.FullName)"
+      - name: Vulkan build setup (short path, SDK, loader)
+        uses: ./.github/actions/vulkan-build
 
       - name: Rust format
         working-directory: src-tauri
@@ -158,34 +132,8 @@ jobs:
           # Bump when native build flags change (cached C++ objects are reused otherwise).
           prefix-key: v2-ggml-vulkan
 
-      - name: Short build path
-        # The Vulkan shader generator is a nested CMake build whose paths pass
-        # cl.exe's length limit under D:\a\<repo>\<repo>\src-tauri\target.
-        # Build through a short junction to the same folder (the cache still
-        # sees src-tauri/target).
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force src-tauri\target | Out-Null
-          New-Item -ItemType Junction -Path C:\t -Target (Resolve-Path src-tauri\target) | Out-Null
-          Add-Content $env:GITHUB_ENV "CARGO_TARGET_DIR=C:\t"
-
-      - name: Install Vulkan SDK (GPU Whisper)
-        uses: jakoch/install-vulkan-sdk-action@v1
-        with:
-          install_runtime: true
-          cache: true
-
-      - name: Find the Vulkan loader
-        shell: pwsh
-        run: |
-          $all = Get-ChildItem -Path $env:VULKAN_SDK -Recurse -Filter vulkan-1.dll -ErrorAction SilentlyContinue
-          $all | ForEach-Object { Write-Host "found: $($_.FullName)" }
-          $dll = @($all | Where-Object { $_.FullName -match '\\runtime\\x64\\' }) + @($all | Where-Object { $_.FullName -match '\\Bin\\' }) |
-            Select-Object -First 1
-          if (-not $dll -and (Test-Path C:\Windows\System32\vulkan-1.dll)) { $dll = Get-Item C:\Windows\System32\vulkan-1.dll }
-          if (-not $dll) { throw "vulkan-1.dll not found under $env:VULKAN_SDK" }
-          Write-Host "Vulkan loader: $($dll.FullName)"
-          Add-Content $env:GITHUB_ENV "VULKAN_LOADER=$($dll.FullName)"
+      - name: Vulkan build setup (short path, SDK, loader)
+        uses: ./.github/actions/vulkan-build
 
       - name: Cache Whisper test assets
         uses: actions/cache@v4
@@ -244,34 +192,8 @@ jobs:
           # Bump when native build flags change (cached C++ objects are reused otherwise).
           prefix-key: v2-ggml-vulkan
 
-      - name: Short build path
-        # The Vulkan shader generator is a nested CMake build whose paths pass
-        # cl.exe's length limit under D:\a\<repo>\<repo>\src-tauri\target.
-        # Build through a short junction to the same folder (the cache still
-        # sees src-tauri/target).
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force src-tauri\target | Out-Null
-          New-Item -ItemType Junction -Path C:\t -Target (Resolve-Path src-tauri\target) | Out-Null
-          Add-Content $env:GITHUB_ENV "CARGO_TARGET_DIR=C:\t"
-
-      - name: Install Vulkan SDK (GPU Whisper)
-        uses: jakoch/install-vulkan-sdk-action@v1
-        with:
-          install_runtime: true
-          cache: true
-
-      - name: Find the Vulkan loader
-        shell: pwsh
-        run: |
-          $all = Get-ChildItem -Path $env:VULKAN_SDK -Recurse -Filter vulkan-1.dll -ErrorAction SilentlyContinue
-          $all | ForEach-Object { Write-Host "found: $($_.FullName)" }
-          $dll = @($all | Where-Object { $_.FullName -match '\\runtime\\x64\\' }) + @($all | Where-Object { $_.FullName -match '\\Bin\\' }) |
-            Select-Object -First 1
-          if (-not $dll -and (Test-Path C:\Windows\System32\vulkan-1.dll)) { $dll = Get-Item C:\Windows\System32\vulkan-1.dll }
-          if (-not $dll) { throw "vulkan-1.dll not found under $env:VULKAN_SDK" }
-          Write-Host "Vulkan loader: $($dll.FullName)"
-          Add-Content $env:GITHUB_ENV "VULKAN_LOADER=$($dll.FullName)"
+      - name: Vulkan build setup (short path, SDK, loader)
+        uses: ./.github/actions/vulkan-build
 
       - name: Install frontend
         run: npm ci
@@ -295,6 +217,7 @@ jobs:
           $i = Start-Process -FilePath $setup.FullName -ArgumentList "/S", "/D=$dir" -PassThru -Wait
           if ($i.ExitCode -ne 0) { throw "installer failed (exit $($i.ExitCode))" }
           if (-not (Test-Path "$dir\vulkan-1.dll")) { Get-ChildItem -Recurse $dir; throw "vulkan-1.dll missing from the installed app" }
+          if (-not (Test-Path "$dir\licenses\vulkan-loader-LICENSE.txt")) { Get-ChildItem -Recurse $dir; throw "Vulkan loader license missing from the installed app" }
           $exe = Get-ChildItem "$dir\*.exe" | Where-Object { $_.Name -notmatch 'uninstall' } | Select-Object -First 1
           Write-Host "Installed: $($exe.FullName)"
           $report = "$env:RUNNER_TEMP\smoke.json"

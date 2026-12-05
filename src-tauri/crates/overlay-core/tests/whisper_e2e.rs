@@ -7,6 +7,7 @@
 
 use overlay_core::dsp::MonoResampler;
 use overlay_core::stt::SttEvent;
+use overlay_core::stt_queue::PriorityGate;
 use overlay_core::whisper::{run_blocking, WhisperEngine};
 
 fn inputs() -> Option<(String, String)> {
@@ -55,7 +56,7 @@ fn pipeline(high_priority: bool) {
 
     let mut text = String::new();
     let mut interim_before_final = 0;
-    run_blocking(&engine, rx, high_priority, |e| match e {
+    run_blocking(&engine, rx, &PriorityGate::new(), high_priority, |e| match e {
         SttEvent::Transcript(t) if t.is_final => {
             text.push_str(&t.text);
             text.push(' ');

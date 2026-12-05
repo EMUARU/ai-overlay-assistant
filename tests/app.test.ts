@@ -547,6 +547,11 @@ describe("App", () => {
     expect($("#code").textContent).toContain("程式碼會顯示在這裡");
     ($('.pane[data-pane="code"] .pane-collapse') as HTMLElement).click();
     expect(code.classList.contains("collapsed")).toBe(true);
+    // The tool area of a title bar ("1/3", gaps between buttons) does not toggle.
+    const answer = $('.pane[data-pane="answer"]');
+    ($("#history-pos") as HTMLElement).click();
+    expect(answer.classList.contains("collapsed")).toBe(false);
+    expect($('.pane[data-pane="answer"] .pane-collapse').getAttribute("aria-expanded")).toBe("true");
   });
 
   it("shows whether Whisper runs on the GPU or the CPU", async () => {
