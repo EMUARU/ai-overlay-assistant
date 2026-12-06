@@ -21,6 +21,7 @@
 - Whisper（特別是 large 模型）不再重複同一句跳針；繁體中文的逐字稿不再混入簡體字；「正在載入 Whisper 模型」等提示在該消失時真的會消失（之前的版本所有提示一出現就關不掉）（#30）。
 
 ### 文件
+- UX 設計第二版：以 0.2.0 的畫面為底，選模式同時決定回答方式與版面，「建議回答」「分析螢幕」合成「回答」，每個功能一鍵且都有快捷鍵，程式碼併入回答，附畫面草圖（#33，等使用者核准）。
 - v0.2.0 收尾：README 安裝改成從 CI 下載（尚未建立 Release）並補上 GPU 版建置指令；CHANGELOG 移除不存在的 tag 連結；SPEC 人工驗收清單補上 GPU、音量與靈敏度、狀態列、Deepgram 模型選單、載入提示；技術亮點的測試數更新（#54）。
 - 授權改為 PolyForm Noncommercial 1.0.0（個人、學習、研究可用，商用需聯絡作者；source-available，不是 OSI 開源），新增 SECURITY.md（私密漏洞回報）、CONTRIBUTING.md、CODE_OF_CONDUCT.md，README 加上授權段落。
 - 混合式敏捷流程：一週一輪的 Sprint（規劃、非同步站會、檢視、回顧）、Fibonacci 估點標籤、GitHub Projects 看板設定與 WIP 上限；Sprint 規劃 / 回顧範本、Sprint 0 回顧紀錄與 Sprint 1 規劃（草已確認）（#44）。
