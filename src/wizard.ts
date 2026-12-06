@@ -49,6 +49,8 @@ export interface WizardHost {
   startListening(): Promise<boolean>;
   stopListening(): Promise<void>;
   isListening(): boolean;
+  /** Show a short info line to the user. */
+  notify(text: string): void;
   /** The wizard closed; `completed` when it wrote `setupCompleted`. */
   closed(completed: boolean): void;
 }
@@ -75,6 +77,12 @@ export class SetupWizard {
   private keepListening = false;
   /** Bumped on every step change so late async results don't touch another step. */
   private visit = 0;
+  /**
+   * Level-test start/stop calls run one after another: opening a device can
+   * take hundreds of ms, and a late start after a stop would leave the mic
+   * captured in the background.
+   */
+  private meterChain: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly doc: Document,
@@ -114,6 +122,11 @@ export class SetupWizard {
 
   async open(): Promise<void> {
     this.opened = true;
+    // The device test and the trial must use the devices picked here, not a running session's.
+    if (this.host.isListening()) {
+      await this.host.stopListening();
+      this.host.notify("已停止聆聽：設定精靈要測試你選的裝置。");
+    }
     this.el("#main-view").hidden = true;
     this.el("#settings-view").hidden = true;
     this.el("header .tools").hidden = true;
@@ -374,30 +387,48 @@ export class SetupWizard {
     this.el<HTMLSelectElement>("#wz-input-device").disabled = !mic;
     this.el('.wz-meter[data-speaker="me"]').hidden = !mic;
     this.heard = { them: false, me: false };
+    clearTimeout(this.silenceTimer);
+    const listening = this.host.isListening();
     for (const speaker of ["them", "me"] as Speaker[]) {
       this.setMeter(speaker, 0);
-      this.el(`.wz-meter[data-speaker="${speaker}"] .hint`).textContent =
-        speaker === "them" ? "播放影片或音樂試試" : "說句話試試";
+      this.el(`.wz-meter[data-speaker="${speaker}"] .hint`).textContent = listening
+        ? "聆聽中無法測試裝置：先停止聆聽"
+        : speaker === "them"
+          ? "播放影片或音樂試試"
+          : "說句話試試";
     }
-    clearTimeout(this.silenceTimer);
+    if (listening) {
+      // Started from the hotkey while the wizard is open: its levels come from the session's devices.
+      await this.queueMeter(() => this.host.backend.stopLevelTest());
+      return;
+    }
     this.silenceTimer = setTimeout(() => this.renderSilence(), SILENCE_MS);
-    try {
-      await this.host.backend.startLevelTest(
-        this.el<HTMLSelectElement>("#wz-output-device").value,
-        mic ? this.el<HTMLSelectElement>("#wz-input-device").value : null,
-      );
-    } catch (e) {
-      this.el('.wz-meter[data-speaker="them"] .hint').textContent = `✗ ${e}`;
-    }
+    const output = this.el<HTMLSelectElement>("#wz-output-device").value;
+    const input = mic ? this.el<HTMLSelectElement>("#wz-input-device").value : null;
+    const visit = this.visit;
+    await this.queueMeter(async () => {
+      if (visit !== this.visit || !this.opened) return; // left the step while waiting
+      try {
+        await this.host.backend.startLevelTest(output, input);
+      } catch (e) {
+        if (visit === this.visit) this.el('.wz-meter[data-speaker="them"] .hint').textContent = `✗ ${e}`;
+      }
+    });
   }
 
   private async stopMeters(): Promise<void> {
     clearTimeout(this.silenceTimer);
-    try {
-      await this.host.backend.stopLevelTest();
-    } catch {
-      // Nothing to stop.
-    }
+    await this.queueMeter(() => this.host.backend.stopLevelTest());
+  }
+
+  private queueMeter(task: () => Promise<void>): Promise<void> {
+    this.meterChain = this.meterChain.then(task).catch(() => {});
+    return this.meterChain;
+  }
+
+  /** Listening turned on or off (e.g. the always-on hotkey) while the wizard is open. */
+  onListening(): void {
+    if (this.opened && this.step === 2) void this.startMeters();
   }
 
   private renderSilence(): void {
@@ -415,7 +446,7 @@ export class SetupWizard {
   }
 
   onAudioLevel(p: AudioLevelPayload): void {
-    if (!this.opened || this.step !== 2) return;
+    if (!this.opened || this.step !== 2 || this.host.isListening()) return;
     this.setMeter(p.speaker, p.level);
     if (p.level >= HEARD_LEVEL && !this.heard[p.speaker]) {
       this.heard[p.speaker] = true;
@@ -438,6 +469,8 @@ export class SetupWizard {
     this.el("#wz-trial").textContent = "停止";
     const visit = this.visit;
     this.keepListening = this.host.isListening();
+    // Already listening (started from the hotkey): restart, so the trial uses the settings picked here.
+    if (this.keepListening) await this.host.stopListening();
     if (!(await this.host.startListening()) || visit !== this.visit) {
       if (visit === this.visit) {
         this.trialRunning = false;

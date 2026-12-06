@@ -169,7 +169,10 @@ export class App {
         }
       },
       isListening: () => this.listening,
+      notify: (text) => this.showBanner(text, "info"),
       closed: (completed) => {
+        // Errors from the wizard's device test are not about a session.
+        if (!this.listening && !this.starting) this.sttState = {};
         if (completed) this.showBanner("設定完成！按「開始聆聽」就可以開始。", "info");
         this.renderStatus();
       },
@@ -239,6 +242,7 @@ export class App {
         this.renderStatus();
         this.renderMeters();
         this.renderTranscript(); // the placeholder text depends on it
+        this.wizard.onListening();
       }),
       b.on<AudioLevelPayload>("audio-level", (p) => {
         this.onAudioLevel(p);

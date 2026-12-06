@@ -342,7 +342,8 @@ fn stop_level_test_inner(state: &AppState) {
 }
 
 /// Setup wizard: show level meters for these devices without transcribing.
-/// Does nothing while listening (the session already reports levels).
+/// Does nothing while listening (the session already reports levels; the
+/// wizard says so instead of showing them).
 #[tauri::command]
 async fn start_level_test(
     app: AppHandle,
@@ -351,12 +352,16 @@ async fn start_level_test(
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        if state.session.lock().map(|s| s.is_some()).unwrap_or(false) {
+        // Held while the devices open, so listening cannot start in between
+        // (start_listening_inner takes this lock first, then `meter`).
+        let session = state.session.lock().map_err(|_| "狀態鎖定失敗")?;
+        if session.is_some() {
             return Ok(());
         }
         stop_level_test_inner(&state);
         let captures = listening::start_meter(&app, &output_device, input_device.as_deref(), &state.tunings)?;
         *state.meter.lock().map_err(|_| "狀態鎖定失敗")? = captures;
+        drop(session);
         Ok(())
     })
     .await

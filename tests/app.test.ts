@@ -1189,6 +1189,64 @@ describe("setup wizard (#13, F9.15, UX §3.3)", () => {
     expect(backend.downloadModel).toHaveBeenCalledWith("base");
   });
 
+  it("opening while listening stops it, so the device test and trial use the wizard's devices (review 🟠1)", async () => {
+    const { app, backend, emit } = await setup();
+    emit("listening", true);
+    await app.wizard.open();
+    expect(backend.stopListening).toHaveBeenCalledOnce();
+    expect($("#banner").textContent).toContain("已停止聆聽");
+  });
+
+  it("step 3 while listening (always-on hotkey) shows no meters from the session's devices", async () => {
+    const { backend, emit } = await setup({ getSettings: fresh() });
+    await click("#wizard-skip");
+    await click("#wizard-skip");
+    await vi.waitFor(() => expect(backend.startLevelTest).toHaveBeenCalledOnce());
+    emit("listening", true);
+    await vi.waitFor(() => expect(backend.stopLevelTest).toHaveBeenCalled());
+    expect($('.wz-meter[data-speaker="them"] .hint').textContent).toContain("聆聽中無法測試裝置");
+    emit("audio-level", { speaker: "them", level: 0.1, threshold: 0 });
+    expect($('.wz-meter[data-speaker="them"] .hint').textContent).not.toContain("有收到聲音");
+    emit("listening", false);
+    await vi.waitFor(() => expect(backend.startLevelTest).toHaveBeenCalledTimes(2));
+  });
+
+  it("a slow device start is stopped after it finishes, not before (review 🟡2)", async () => {
+    const calls: string[] = [];
+    let release = () => {};
+    const { backend } = await setup({
+      getSettings: fresh(),
+      startLevelTest: vi.fn(async (out: string) => {
+        calls.push(`start ${out}`);
+        if (out === "耳機 (USB)") await new Promise<void>((r) => (release = r));
+        calls.push(`started ${out}`);
+      }),
+      stopLevelTest: vi.fn(async () => {
+        calls.push("stop");
+      }),
+    });
+    await click("#wizard-skip");
+    await click("#wizard-skip");
+    await vi.waitFor(() => expect(backend.startLevelTest).toHaveBeenCalledOnce());
+    const output = $("#wz-output-device") as HTMLSelectElement;
+    output.value = "耳機 (USB)";
+    output.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(calls).toContain("start 耳機 (USB)"));
+    $("#wizard-next").click();
+    await flush();
+    expect(calls.at(-1)).toBe("start 耳機 (USB)"); // the stop waits
+    release();
+    await vi.waitFor(() => expect(calls.at(-1)).toBe("stop"));
+    expect(calls.slice(-2)).toEqual(["started 耳機 (USB)", "stop"]);
+  });
+
+  it("device-test errors don't stay on the main screen after the wizard closes (review ⚪4)", async () => {
+    const { app, emit } = await setup({ getSettings: fresh() });
+    emit("stt-status", { speaker: "me", state: "error", message: "麥克風：裝置無法開啟" });
+    await app.wizard.close(false);
+    expect((app as unknown as { sttState: Record<string, unknown> }).sttState).toEqual({});
+  });
+
   it("step 3: live meters without STT, a no-sound hint after 3 s, devices written on 下一步", async () => {
     const { backend, emit } = await setup({ getSettings: fresh() });
     await click("#wizard-skip");
@@ -1268,10 +1326,15 @@ describe("setup wizard (#13, F9.15, UX §3.3)", () => {
       getSettings: fresh(),
       uiState: vi.fn(async () => ({ listening: true, clickThrough: false, settingsBackup: null })),
     });
+    // Opening stopped it once; listening is on again here (as after the always-on hotkey):
+    // the trial restarts it with the wizard's settings and leaves it on.
+    expect(run.backend.stopListening).toHaveBeenCalledTimes(1);
     for (let i = 0; i < 3; i++) await click("#wizard-skip");
     await click("#wz-trial");
+    expect(run.backend.stopListening).toHaveBeenCalledTimes(2);
+    expect(run.backend.startListening).toHaveBeenCalledOnce();
     await click("#wizard-back");
-    expect(run.backend.stopListening).not.toHaveBeenCalled();
+    expect(run.backend.stopListening).toHaveBeenCalledTimes(2);
   });
 
   it("step 5: stealth applies at once, the screenshot test shows a thumbnail, 完成 finishes", async () => {
