@@ -94,7 +94,7 @@ button.small { font-size: 12px; padding: 2px 8px; }
 .pane.collapsed .pane-body { display: none; }
 /* Dim the parts, not the head: opacity on the head would trap the ⋯ menu
    in its own stacking context, under the next pane (PR 60 review). */
-.pane.empty .pane-head > :not(.pane-menu) { opacity: 0.6; }
+.pane.empty .pane-head > * { opacity: 0.6; }
 .pane-title { font-weight: 600; color: var(--fg); opacity: 0.85; }
 .pane-count:not(:empty) {
   display: inline-block; min-width: 1.3em; padding: 0 4px; margin-left: 2px; border-radius: 8px;
@@ -315,7 +315,7 @@ button.menu-btn[aria-expanded="true"], button.menu-btn:hover { background: rgba(
   @keyframes pulse { 50% { opacity: 0.55; } }
 }
 .popover.menu { padding: 4px; gap: 0; width: auto; min-width: 180px; }
-.popover.menu > button, .popover.menu .pm-font {
+.popover.menu > button {
   display: flex; align-items: center; gap: 8px; text-align: left; width: 100%;
   background: transparent; border-color: transparent; padding: 4px 8px; font-size: 12px; box-sizing: border-box;
 }
@@ -324,17 +324,10 @@ button.menu-btn[aria-expanded="true"], button.menu-btn:hover { background: rgba(
 #session-menu { top: 64px; left: 120px; right: auto; }
 .layout-menu { top: 64px; right: 10px; width: 300px; max-height: calc(100% - 80px); overflow-y: auto; }
 .layout-menu hr { width: 100%; border: none; border-top: 1px solid rgba(255, 255, 255, 0.12); margin: 2px 0; }
-.layout-menu label.radio { display: flex; align-items: center; gap: 6px; }
-.layout-menu label.radio .muted { font-size: 11px; }
-.layout-menu .pane-table { border-collapse: collapse; }
-.layout-menu .pane-table th { font-weight: normal; color: var(--muted); text-align: left; padding: 0 8px 2px 0; }
-.layout-menu .pane-table td { padding: 1px 8px 1px 0; }
 .layout-menu label.slider { display: flex; align-items: center; gap: 6px; }
 .layout-menu label.slider input { flex: 1; padding: 0; }
 .layout-menu .font-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .layout-menu .row { display: flex; align-items: center; gap: 6px; }
-.pane-menu { top: 100%; right: 2px; left: auto; z-index: 20; }
-.pane-menu .pm-font button { padding: 1px 8px; }
 .tune-sens-row.inactive { opacity: 0.55; }
 /* Visible bottom-right resize hint (the window edges work too). */
 button.resize-grip {
@@ -343,3 +336,9 @@ button.resize-grip {
 }
 button.resize-grip:hover { opacity: 1; }
 .banner-text { white-space: pre-line; }
+.preset-row { display: flex; gap: 0; }
+.preset-row button { flex: 1; border-radius: 0; padding: 4px 6px; }
+.preset-row button:first-child { border-radius: 6px 0 0 6px; }
+.preset-row button:last-child { border-radius: 0 6px 6px 0; }
+.preset-row button.on { background: rgba(106, 168, 255, 0.35); border-color: rgba(106, 168, 255, 0.6); }
+.pane-close:disabled { opacity: 0.35; cursor: default; }

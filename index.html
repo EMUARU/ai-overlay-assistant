@@ -34,28 +34,20 @@
         <button type="button" role="menuitem" id="btn-clear">🗑 清除對話（不重新聆聽）</button>
       </div>
       <div id="layout-menu" class="popover layout-menu" hidden role="dialog" aria-label="版面">
-        <div class="popover-title">版面預設 <span id="layout-adjusted" class="muted" hidden>（已調整）</span></div>
-        <label class="radio"><input type="radio" name="layout-preset" value="interview" />面試<span class="muted">逐字稿小、回答大</span><kbd>Alt+1</kbd></label>
-        <label class="radio"><input type="radio" name="layout-preset" value="technical" />技術面試<span class="muted">回答與程式碼各半</span><kbd>Alt+2</kbd></label>
-        <label class="radio"><input type="radio" name="layout-preset" value="answerOnly" />只看回答<span class="muted">程式碼放回答裡</span><kbd>Alt+3</kbd></label>
-        <label class="radio"><input type="radio" name="layout-preset" value="custom" />我的版面<span class="muted">你最後調整的樣子</span><kbd>Alt+4</kbd></label>
-        <hr />
-        <table class="pane-table">
-          <thead><tr><th>區塊</th><th>顯示</th><th>展開</th></tr></thead>
-          <tbody>
-            <tr><td>逐字稿</td><td><input type="checkbox" data-pane="transcript" aria-label="顯示逐字稿" /></td><td><input type="checkbox" data-expand="transcript" aria-label="展開逐字稿" /></td></tr>
-            <tr><td>回答</td><td><input type="checkbox" data-pane="answer" aria-label="顯示回答" /></td><td><input type="checkbox" data-expand="answer" aria-label="展開回答" /></td></tr>
-            <tr><td>程式碼</td><td><input type="checkbox" data-pane="code" aria-label="顯示程式碼（隱藏時程式碼顯示在回答裡）" /></td><td><input type="checkbox" data-expand="code" aria-label="展開程式碼" /></td></tr>
-          </tbody>
-        </table>
+        <div class="popover-title">版面 <span id="layout-adjusted" class="muted" hidden>（已調整，存成「我的版面」）</span></div>
+        <div class="preset-row" role="group" aria-label="版面預設">
+          <button type="button" data-preset="interview" title="逐字稿小、回答大（Alt+1）。再按一次恢復原始比例。">面試</button>
+          <button type="button" data-preset="technical" title="回答與程式碼各半（Alt+2）。再按一次恢復原始比例。">技術面試</button>
+          <button type="button" data-preset="answerOnly" title="只看回答，程式碼放回答裡（Alt+3）">只看回答</button>
+          <button type="button" data-preset="custom" title="你最後手動調整的樣子（Alt+4）">我的版面</button>
+        </div>
         <hr />
         <label class="slider">透明度 <input type="range" id="layout-opacity" min="0.3" max="1" step="0.05" /> <output id="layout-opacity-value"></output></label>
         <div class="font-row">字體
-          逐字稿 <button type="button" class="small" data-font="transcriptFontSize" data-step="-1" aria-label="縮小逐字稿字體">A−</button><output id="layout-tfont"></output><button type="button" class="small" data-font="transcriptFontSize" data-step="1" aria-label="放大逐字稿字體">A+</button>
-          回答 <button type="button" class="small" data-font="fontSize" data-step="-1" aria-label="縮小回答字體">A−</button><output id="layout-font"></output><button type="button" class="small" data-font="fontSize" data-step="1" aria-label="放大回答字體">A+</button>
+          <button type="button" class="small" data-font="both" data-step="-1" aria-label="縮小字體">A−</button><output id="layout-font"></output><button type="button" class="small" data-font="both" data-step="1" aria-label="放大字體">A+</button>
+          <span class="muted">逐字稿與回答一起調整</span>
         </div>
         <hr />
-        <div class="row"><button type="button" id="btn-layout-reset" class="small">重設版面</button><span class="muted">恢復目前預設的原始比例</span><kbd>Alt+0</kbd></div>
         <div class="row"><button type="button" id="btn-window-reset" class="small">回到預設位置</button><span class="muted">視窗回到主螢幕左上角、預設大小</span></div>
       </div>
       <div id="banner" class="banner" hidden></div>
@@ -95,14 +87,8 @@
               <button class="pane-collapse pane-btn" title="收合">▾</button>
               <span class="pane-title">逐字稿</span>
               <span class="pane-tools">
-                <button class="pane-more pane-btn" title="更多：收合、字體、只看這個區塊、隱藏" aria-label="更多" aria-haspopup="menu" aria-expanded="false">⋯</button>
+                <button class="pane-close pane-btn" title="隱藏這個區塊（下方「＋ 逐字稿」叫回）" aria-label="隱藏逐字稿">✕</button>
               </span>
-              <div class="pane-menu popover menu" role="menu" hidden>
-                <button type="button" role="menuitem" class="pm-collapse">收合</button>
-                <div class="pm-font">字體 <button type="button" role="menuitem" id="btn-tfont-down" class="small" data-font="transcriptFontSize" data-step="-1" aria-label="縮小字體">A−</button><button type="button" role="menuitem" id="btn-tfont-up" class="small" data-font="transcriptFontSize" data-step="1" aria-label="放大字體">A+</button></div>
-                <button type="button" role="menuitem" class="pm-solo">只看這個區塊</button>
-                <button type="button" role="menuitem" class="pm-hide">隱藏這個區塊</button>
-              </div>
             </div>
             <div id="transcript" class="pane-body transcript" aria-live="polite"></div>
           </div>
@@ -117,14 +103,8 @@
                   <button id="btn-next" class="pane-btn" title="下一個回答" disabled>▶</button>
                 </span>
                 <button id="btn-copy" class="pane-btn" title="複製目前的回答">複製</button>
-                <button class="pane-more pane-btn" title="更多：收合、字體、只看這個區塊、隱藏" aria-label="更多" aria-haspopup="menu" aria-expanded="false">⋯</button>
+                <button class="pane-close pane-btn" title="隱藏這個區塊（下方「＋ 回答」叫回）" aria-label="隱藏回答">✕</button>
               </span>
-              <div class="pane-menu popover menu" role="menu" hidden>
-                <button type="button" role="menuitem" class="pm-collapse">收合</button>
-                <div class="pm-font">字體 <button type="button" role="menuitem" id="btn-font-down" class="small" data-font="fontSize" data-step="-1" aria-label="縮小字體">A−</button><button type="button" role="menuitem" id="btn-font-up" class="small" data-font="fontSize" data-step="1" aria-label="放大字體">A+</button></div>
-                <button type="button" role="menuitem" class="pm-solo">只看這個區塊</button>
-                <button type="button" role="menuitem" class="pm-hide">隱藏這個區塊</button>
-              </div>
             </div>
             <div id="answer" class="pane-body answer markdown"></div>
           </div>
@@ -133,14 +113,8 @@
               <button class="pane-collapse pane-btn" title="收合">▾</button>
               <span class="pane-title">程式碼 <span class="pane-count"></span></span>
               <span class="pane-tools">
-                <button class="pane-more pane-btn" title="更多：收合、字體、只看這個區塊、隱藏" aria-label="更多" aria-haspopup="menu" aria-expanded="false">⋯</button>
+                <button class="pane-close pane-btn" title="隱藏這個區塊（下方「＋ 程式碼」叫回）" aria-label="隱藏程式碼">✕</button>
               </span>
-              <div class="pane-menu popover menu" role="menu" hidden>
-                <button type="button" role="menuitem" class="pm-collapse">收合</button>
-                <div class="pm-font">字體 <button type="button" role="menuitem"  class="small" data-font="fontSize" data-step="-1" aria-label="縮小字體">A−</button><button type="button" role="menuitem"  class="small" data-font="fontSize" data-step="1" aria-label="放大字體">A+</button></div>
-                <button type="button" role="menuitem" class="pm-solo">只看這個區塊</button>
-                <button type="button" role="menuitem" class="pm-hide">隱藏這個區塊</button>
-              </div>
             </div>
             <div id="code" class="pane-body code markdown"></div>
           </div>

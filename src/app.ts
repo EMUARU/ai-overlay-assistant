@@ -279,10 +279,10 @@ export class App {
     const preset = this.el<HTMLSelectElement>("#preset");
     preset.addEventListener("change", () => void this.changeSetting({ promptPreset: preset.value as PromptPreset }));
     this.el("#btn-prev").addEventListener("click", () => this.showHistory(-1));
-    // A− / A+ in the pane ⋯ menus and in the layout menu.
+    // A− / A+ in the layout menu.
     for (const btn of this.doc.querySelectorAll<HTMLElement>("[data-font][data-step]")) {
       btn.addEventListener("click", () =>
-        void this.bumpFont(btn.dataset.font as "fontSize" | "transcriptFontSize", Number(btn.dataset.step)),
+        void this.bumpFont(Number(btn.dataset.step)),
       );
     }
     const onCodeClick = (e: Event) => {
@@ -617,15 +617,16 @@ export class App {
     const opacity = this.el<HTMLInputElement>("#layout-opacity");
     if (this.doc.activeElement !== opacity) opacity.value = String(this.settings.opacity);
     this.el("#layout-opacity-value").textContent = `${Math.round(Number(opacity.value) * 100)}%`;
-    this.el("#layout-tfont").textContent = String(this.settings.transcriptFontSize);
     this.el("#layout-font").textContent = String(this.settings.fontSize);
   }
 
-  private async bumpFont(key: "fontSize" | "transcriptFontSize", step: number): Promise<void> {
-    const [min, max] = key === "fontSize" ? [11, 22] : [10, 22];
-    const size = Math.max(min, Math.min(max, this.settings[key] + step));
-    if (size === this.settings[key]) return;
-    await this.changeSetting({ [key]: size });
+  /** A− / A+ in the layout menu: transcript and answer together (each within its own limits). */
+  private async bumpFont(step: number): Promise<void> {
+    const clamp = (v: number, min: number) => Math.max(min, Math.min(22, v + step));
+    const fontSize = clamp(this.settings.fontSize, 11);
+    const transcriptFontSize = clamp(this.settings.transcriptFontSize, 10);
+    if (fontSize === this.settings.fontSize && transcriptFontSize === this.settings.transcriptFontSize) return;
+    await this.changeSetting({ fontSize, transcriptFontSize });
   }
 
   /** Save one or more settings right away (main-window toggles). */

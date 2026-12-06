@@ -35,7 +35,7 @@ export const PRESET_LABEL: Record<PresetId, string> = {
   answerOnly: "只看回答",
   custom: "我的版面",
 };
-/** In-window shortcut (Alt+n) per preset; Alt+0 resets the layout. */
+/** In-window shortcut (Alt+n) per preset. */
 export const PRESET_KEYS: Record<PresetId, string> = { interview: "1", technical: "2", answerOnly: "3", custom: "4" };
 
 export const PRESETS: Record<Exclude<PresetId, "custom">, LayoutState> = {
@@ -146,8 +146,6 @@ export function resizePair(
 export class PaneLayout {
   state: LayoutState;
   presets: PresetState;
-  /** Layout to go back to after "only this pane" (not saved). */
-  private soloRestore: { id: PaneId; state: LayoutState } | null = null;
   /** The code pane has nothing to show: it shrinks to its title bar. */
   private codeEmpty = true;
   /** The user opened the empty code pane anyway (until it is collapsed again). */
@@ -170,38 +168,12 @@ export class PaneLayout {
     for (const id of PANES) {
       const pane = this.pane(id);
       pane.querySelector(".pane-collapse")?.addEventListener("click", () => this.toggleCollapsed(id));
-      const menu = pane.querySelector<HTMLElement>(".pane-menu");
-      const more = pane.querySelector<HTMLElement>(".pane-more");
-      more?.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const open = !!menu?.hidden;
-        this.closeMenus();
-        if (menu && open) {
-          menu.hidden = false;
-          more.setAttribute("aria-expanded", "true");
-          this.renderPaneMenu(id);
-          menu.querySelector<HTMLElement>("button")?.focus();
-        }
-      });
-      menu?.addEventListener("click", (e) => e.stopPropagation());
-      menu?.addEventListener("keydown", (e) => {
-        if (e.key !== "Escape") return;
-        this.closeMenus();
-        more?.focus();
-      });
-      const act = (sel: string, run: () => void) =>
-        menu?.querySelector(sel)?.addEventListener("click", () => {
-          run();
-          this.closeMenus();
-        });
-      act(".pm-collapse", () => this.toggleCollapsed(id));
-      act(".pm-solo", () => this.toggleSolo(id));
-      act(".pm-hide", () => this.setVisible(id, false));
+      pane.querySelector(".pane-close")?.addEventListener("click", () => this.setVisible(id, false));
       // The whole title bar toggles the pane (its buttons keep their own job).
       pane.querySelector(".pane-head")?.addEventListener("click", (e) => {
-        // Buttons (incl. ▾), the tool area (e.g. "1/3") and the ⋯ menu do
-        // their own job; selecting the title text should not toggle either.
-        if ((e.target as HTMLElement).closest("button, .pane-tools, .pane-menu")) return;
+        // Buttons (▾, ✕) and the tool area (e.g. "1/3") do their own job;
+        // selecting the title text should not toggle either.
+        if ((e.target as HTMLElement).closest("button, .pane-tools")) return;
         if (this.doc.getSelection()?.toString()) return;
         this.toggleCollapsed(id);
       });
@@ -223,35 +195,23 @@ export class PaneLayout {
       btn?.focus();
     });
     this.doc.addEventListener("click", () => this.closeMenus());
-    for (const box of menu.querySelectorAll<HTMLInputElement>("input[data-pane]")) {
-      box.addEventListener("change", () => this.setVisible(box.dataset.pane as PaneId, box.checked));
+    // One click applies a preset; clicking the current one again restores its proportions.
+    for (const b of menu.querySelectorAll<HTMLElement>("[data-preset]")) {
+      b.addEventListener("click", () => this.applyPreset(b.dataset.preset as PresetId));
     }
-    for (const box of menu.querySelectorAll<HTMLInputElement>("input[data-expand]")) {
-      box.addEventListener("change", () => this.setExpanded(box.dataset.expand as PaneId, box.checked));
-    }
-    for (const radio of menu.querySelectorAll<HTMLInputElement>('input[name="layout-preset"]')) {
-      radio.addEventListener("change", () => radio.checked && this.applyPreset(radio.value as PresetId));
-    }
-    menu.querySelector("#btn-layout-reset")?.addEventListener("click", () => this.reset());
     this.render();
   }
 
-  /** Close the layout menu and every pane ⋯ menu. */
+  /** Close the layout menu. */
   closeMenus(): void {
     const menu = this.doc.querySelector<HTMLElement>("#layout-menu");
     if (menu) menu.hidden = true;
     this.doc.querySelector("#btn-layout")?.setAttribute("aria-expanded", "false");
-    for (const m of this.doc.querySelectorAll<HTMLElement>(".pane-menu")) m.hidden = true;
-    for (const b of this.doc.querySelectorAll<HTMLElement>(".pane-more")) b.setAttribute("aria-expanded", "false");
   }
 
-  /** In-window shortcuts: Alt+1…4 choose a preset, Alt+0 resets. */
+  /** In-window shortcuts: Alt+1…4 choose a preset (again = back to its proportions). */
   handleKey(e: KeyboardEvent): boolean {
     if (!e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) return false;
-    if (e.key === "0") {
-      this.reset();
-      return true;
-    }
     const id = PRESET_IDS.find((p) => PRESET_KEYS[p] === e.key);
     if (!id) return false;
     this.applyPreset(id);
@@ -261,41 +221,12 @@ export class PaneLayout {
   applyPreset(id: PresetId): void {
     const target = id === "custom" ? this.presets.custom : PRESETS[id];
     if (!target) return; // no "my layout" yet
-    this.soloRestore = null;
     this.state = clone(target);
     this.presets.preset = id;
     this.presets.adjusted = false;
     this.codeOpenedEmpty = false;
     this.commit(false);
     this.onChange();
-  }
-
-  /** Expanded (true) or collapsed to its title bar (false). */
-  setExpanded(id: PaneId, expanded: boolean): void {
-    if (this.isExpanded(id) !== expanded) this.toggleCollapsed(id);
-  }
-
-  /** "Only this pane": collapse the others; again restores the layout. */
-  toggleSolo(id: PaneId): void {
-    if (this.soloRestore?.id === id) {
-      this.state = this.soloRestore.state;
-      this.soloRestore = null;
-      this.commit();
-      this.onChange();
-      return;
-    }
-    const before = clone(this.soloRestore?.state ?? this.state);
-    for (const p of PANES) if (p !== id) this.state[p].collapsed = true;
-    this.state[id].visible = true;
-    this.state[id].collapsed = false;
-    if (id === "code" && this.codeEmpty) this.codeOpenedEmpty = true;
-    this.commit();
-    this.soloRestore = { id, state: before };
-    this.onChange();
-  }
-
-  isSolo(id: PaneId): boolean {
-    return this.soloRestore?.id === id;
   }
 
   /** Visible and showing its content (not shrunk to the title bar). */
@@ -319,10 +250,8 @@ export class PaneLayout {
   }
 
   setVisible(id: PaneId, visible: boolean): void {
-    if (!visible && PANES.filter((p) => p !== id).every((p) => !this.state[p].visible)) {
-      this.renderMenu(); // keep at least one pane: undo the unchecked box
-      return;
-    }
+    // Keep at least one pane (its ✕ is disabled too).
+    if (!visible && PANES.filter((p) => p !== id).every((p) => !this.state[p].visible)) return;
     this.state[id].visible = visible;
     if (visible) this.state[id].collapsed = false;
     this.commit();
@@ -339,11 +268,6 @@ export class PaneLayout {
     }
     this.state[id].collapsed = !this.state[id].collapsed;
     this.commit();
-  }
-
-  /** Back to the chosen preset's own proportions ("my layout" → 面試). */
-  reset(): void {
-    this.applyPreset(this.presets.preset === "custom" ? "interview" : this.presets.preset);
   }
 
   /** Save and redraw; a manual change (the default) becomes "my layout". */
@@ -412,41 +336,23 @@ export class PaneLayout {
 
   private renderMenu(): void {
     const visibleCount = PANES.filter((id) => this.state[id].visible).length;
-    for (const box of this.doc.querySelectorAll<HTMLInputElement>("#layout-menu input[data-pane]")) {
-      const id = box.dataset.pane as PaneId;
-      box.checked = this.state[id].visible;
+    for (const id of PANES) {
+      const close = this.pane(id).querySelector<HTMLButtonElement>(".pane-close");
+      if (!close) continue;
       // At least one pane stays shown (F9.11).
-      const last = box.checked && visibleCount === 1;
-      box.disabled = last;
-      box.title = last ? "至少要顯示一個區塊" : "";
+      const last = this.state[id].visible && visibleCount === 1;
+      close.disabled = last;
+      close.title = last ? "至少要顯示一個區塊" : `隱藏這個區塊（下方「＋ ${PANE_LABEL[id]}」叫回）`;
     }
-    for (const box of this.doc.querySelectorAll<HTMLInputElement>("#layout-menu input[data-expand]")) {
-      const id = box.dataset.expand as PaneId;
-      box.checked = this.isExpanded(id);
-      box.disabled = !this.state[id].visible;
-    }
-    for (const radio of this.doc.querySelectorAll<HTMLInputElement>('#layout-menu input[name="layout-preset"]')) {
-      const id = radio.value as PresetId;
-      radio.checked = this.presets.preset === id;
-      if (id === "custom") radio.disabled = !this.presets.custom;
+    for (const b of this.doc.querySelectorAll<HTMLButtonElement>("#layout-menu [data-preset]")) {
+      const id = b.dataset.preset as PresetId;
+      const current = this.presets.preset === id;
+      b.classList.toggle("on", current);
+      b.setAttribute("aria-pressed", String(current));
+      if (id === "custom") b.disabled = !this.presets.custom;
     }
     const note = this.doc.querySelector<HTMLElement>("#layout-adjusted");
     if (note) note.hidden = !this.presets.adjusted;
-  }
-
-  private renderPaneMenu(id: PaneId): void {
-    const menu = this.pane(id).querySelector<HTMLElement>(".pane-menu");
-    if (!menu) return;
-    const collapse = menu.querySelector<HTMLElement>(".pm-collapse");
-    if (collapse) collapse.textContent = this.isExpanded(id) ? "收合" : "展開";
-    const solo = menu.querySelector<HTMLElement>(".pm-solo");
-    if (solo) solo.textContent = this.isSolo(id) ? "恢復其他區塊" : "只看這個區塊";
-    const hide = menu.querySelector<HTMLButtonElement>(".pm-hide");
-    if (hide) {
-      const last = PANES.filter((p) => p !== id).every((p) => !this.state[p].visible);
-      hide.disabled = last;
-      hide.title = last ? "至少要顯示一個區塊" : "";
-    }
   }
 
   /** The nearest expanded pane before (dir -1) or after (dir 1) a splitter. */

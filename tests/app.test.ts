@@ -479,21 +479,16 @@ describe("App", () => {
     expect(copied[0].trim()).toBe("int f(void) { return 1; }");
   });
 
-  it("closing the code pane puts code back inline; ▤ brings it back", async () => {
+  it("closing the code pane puts code back inline; ＋ brings it back", async () => {
     const { emit, copied } = await setup({}, ["```py\nprint(1)\n```"]);
     emit("hotkey", "assist");
     await vi.waitFor(() => expect(document.querySelector("#code pre")).not.toBeNull());
-    ($('.pane[data-pane="code"] .pm-hide') as HTMLElement).click();
+    ($('.pane[data-pane="code"] .pane-close') as HTMLElement).click();
     expect($('.pane[data-pane="code"]').hidden).toBe(true);
     await vi.waitFor(() => expect(document.querySelector("#answer pre .copy-code")).not.toBeNull());
     ($("#answer pre .copy-code") as HTMLElement).click();
     await vi.waitFor(() => expect(copied[0]?.trim()).toBe("print(1)"));
-    $("#btn-layout").click();
-    expect($("#layout-menu").hidden).toBe(false);
-    const box = document.querySelector<HTMLInputElement>('#layout-menu input[data-pane="code"]')!;
-    expect(box.checked).toBe(false);
-    box.checked = true;
-    box.dispatchEvent(new Event("change"));
+    ($('#pane-restore .restore-chip[data-pane="code"]') as HTMLElement).click();
     expect($('.pane[data-pane="code"]').hidden).toBe(false);
     await vi.waitFor(() => expect(document.querySelector("#code pre")).not.toBeNull());
   });
@@ -503,7 +498,7 @@ describe("App", () => {
     const transcript = $('.pane[data-pane="transcript"]');
     ($('.pane[data-pane="transcript"] .pane-collapse') as HTMLElement).click();
     expect(transcript.classList.contains("collapsed")).toBe(true);
-    ($('.pane[data-pane="transcript"] .pm-hide') as HTMLElement).click();
+    ($('.pane[data-pane="transcript"] .pane-close') as HTMLElement).click();
     expect(transcript.hidden).toBe(true);
     expect(JSON.parse(localStorage.getItem("paneLayout.v1")!).transcript.visible).toBe(false);
     // A fresh window (same storage) keeps the layout.
@@ -511,10 +506,13 @@ describe("App", () => {
     await setup();
     expect($('.pane[data-pane="transcript"]').hidden).toBe(true);
     // The last visible pane cannot be closed.
-    ($('.pane[data-pane="code"] .pm-hide') as HTMLElement).click();
-    ($('.pane[data-pane="answer"] .pm-hide') as HTMLElement).click();
+    ($('.pane[data-pane="code"] .pane-close') as HTMLElement).click();
+    ($('.pane[data-pane="answer"] .pane-close') as HTMLElement).click();
     expect($('.pane[data-pane="answer"]').hidden).toBe(false);
-    $("#btn-layout-reset").click();
+    expect(($('.pane[data-pane="answer"] .pane-close') as HTMLButtonElement).disabled).toBe(true);
+    // Clicking the current preset again restores it.
+    $("#btn-layout").click();
+    ($('#layout-menu [data-preset="interview"]') as HTMLElement).click();
     expect($('.pane[data-pane="transcript"]').hidden).toBe(false);
     expect(document.querySelectorAll("#panes .pane-splitter")).toHaveLength(2);
   });
@@ -523,7 +521,7 @@ describe("App", () => {
     await setup();
     const transcript = $('.pane[data-pane="transcript"]');
     expect($("#pane-restore").hidden).toBe(true);
-    ($('.pane[data-pane="transcript"] .pm-hide') as HTMLElement).click();
+    ($('.pane[data-pane="transcript"] .pane-close') as HTMLElement).click();
     expect(transcript.hidden).toBe(true);
     const chip = document.querySelector<HTMLElement>('#pane-restore .restore-chip[data-pane="transcript"]')!;
     expect(chip.textContent).toContain("逐字稿");
@@ -705,11 +703,14 @@ describe("App", () => {
     expect(backend.stopListening).toHaveBeenCalled();
   });
 
-  it("transcript A− / A+ change the transcript font size", async () => {
+  it("one A− / A+ pair changes transcript and answer fonts together", async () => {
     const { backend } = await setup();
-    $("#btn-tfont-down").click();
+    ($('#layout-menu [data-font="both"][data-step="-1"]') as HTMLElement).click();
     await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalled());
-    expect((backend.saveSettings as ReturnType<typeof vi.fn>).mock.calls[0][0].transcriptFontSize).toBe(11);
+    const saved = (backend.saveSettings as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(saved.transcriptFontSize).toBe(11);
+    expect(saved.fontSize).toBe(12);
+    expect(document.querySelectorAll("[data-font]")).toHaveLength(2);
   });
 
   it("Deepgram model is a dropdown with a custom option and a language check", async () => {
@@ -751,7 +752,7 @@ describe("App", () => {
 
   it("A− / A+ change the answer font size and save it", async () => {
     const { backend } = await setup();
-    $("#btn-font-up").click();
+    ($('#layout-menu [data-font="both"][data-step="1"]') as HTMLElement).click();
     await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalled());
     expect((backend.saveSettings as ReturnType<typeof vi.fn>).mock.calls[0][0].fontSize).toBe(14);
     await vi.waitFor(() => expect(document.documentElement.style.getPropertyValue("--font-size")).toBe("14px"));
@@ -828,83 +829,65 @@ describe("status line ticker", () => {
 
 describe("unified controls (#33, UX §8)", () => {
   const pane = (id: string) => $(`.pane[data-pane="${id}"]`);
-  const preset = () => document.querySelector<HTMLInputElement>('input[name="layout-preset"]:checked')?.value;
+  const preset = () => document.querySelector<HTMLElement>("#layout-menu [data-preset].on")?.dataset.preset;
+  const presetBtn = (id: string) => $(`#layout-menu [data-preset="${id}"]`) as HTMLButtonElement;
   const key = (k: string, alt = true) =>
     document.dispatchEvent(new KeyboardEvent("keydown", { key: k, altKey: alt, bubbles: true }));
 
-  it("layout presets from the menu and Alt+1…4, Alt+0 resets; manual changes become 我的版面", async () => {
+  it("one-click presets and Alt+1…4; the current preset again resets; manual changes become 我的版面", async () => {
     await setup();
     $("#btn-layout").click();
     expect($("#layout-menu").hidden).toBe(false);
     expect($("#btn-layout").getAttribute("aria-expanded")).toBe("true");
     expect(preset()).toBe("interview");
-    const custom = document.querySelector<HTMLInputElement>('input[name="layout-preset"][value="custom"]')!;
-    expect(custom.disabled).toBe(true); // nothing adjusted yet
+    expect(presetBtn("interview").getAttribute("aria-pressed")).toBe("true");
+    expect(presetBtn("custom").disabled).toBe(true); // nothing adjusted yet
     // 技術面試: transcript collapsed, code shown.
     key("2");
     expect(pane("transcript").classList.contains("collapsed")).toBe(true);
     expect(preset()).toBe("technical");
     // 只看回答: transcript and code hidden.
-    const answerOnly = document.querySelector<HTMLInputElement>('input[name="layout-preset"][value="answerOnly"]')!;
-    answerOnly.checked = true;
-    answerOnly.dispatchEvent(new Event("change"));
+    presetBtn("answerOnly").click();
     expect(pane("transcript").hidden).toBe(true);
     expect(pane("code").hidden).toBe(true);
     expect($("#layout-adjusted").hidden).toBe(true);
     // A manual change marks it adjusted and saves it as "my layout".
-    const show = document.querySelector<HTMLInputElement>('#layout-menu input[data-pane="transcript"]')!;
-    show.checked = true;
-    show.dispatchEvent(new Event("change"));
+    ($('#pane-restore .restore-chip[data-pane="transcript"]') as HTMLElement).click();
     expect($("#layout-adjusted").hidden).toBe(false);
-    expect(custom.disabled).toBe(false);
-    // Alt+0 restores the preset's own proportions.
-    key("0");
+    expect(presetBtn("custom").disabled).toBe(false);
+    // Clicking the current preset again restores its own proportions.
+    presetBtn("answerOnly").click();
     expect(pane("transcript").hidden).toBe(true);
     expect($("#layout-adjusted").hidden).toBe(true);
     // Alt+4 brings back my layout.
     key("4");
     expect(pane("transcript").hidden).toBe(false);
     expect(preset()).toBe("custom");
-    // Without Alt nothing happens.
+    // Without Alt, or Alt+0, nothing happens.
     key("1", false);
+    key("0");
     expect(preset()).toBe("custom");
   });
 
-  it("the last shown pane cannot be hidden from the menu either", async () => {
+  it("the layout menu holds only presets, opacity, one font pair and window reset", async () => {
     await setup();
-    key("3"); // only the answer is shown
-    $("#btn-layout").click();
-    const box = document.querySelector<HTMLInputElement>('#layout-menu input[data-pane="answer"]')!;
-    expect(box.disabled).toBe(true);
-    expect(box.title).toContain("至少");
+    const menu = $("#layout-menu");
+    expect(menu.querySelectorAll("[data-preset]")).toHaveLength(4);
+    expect(menu.querySelectorAll("input[type=checkbox]")).toHaveLength(0);
+    expect(menu.querySelectorAll("button")).toHaveLength(7); // 4 presets, A−, A+, window reset
+    expect(menu.querySelector("#layout-opacity")).not.toBeNull();
   });
 
-  it("each pane has the same ⋯ menu: collapse, fonts, only this pane, hide", async () => {
-    const { backend } = await setup();
-    const more = $('.pane[data-pane="transcript"] .pane-more');
-    const menu = $('.pane[data-pane="transcript"] .pane-menu');
-    more.click();
-    expect(menu.hidden).toBe(false);
-    expect(more.getAttribute("aria-expanded")).toBe("true");
-    expect(menu.querySelector(".pm-collapse")!.textContent).toBe("收合");
-    menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    expect(menu.hidden).toBe(true);
-    // Only this pane: the others collapse; again restores them.
-    more.click();
-    (menu.querySelector(".pm-solo") as HTMLElement).click();
-    expect(pane("answer").classList.contains("collapsed")).toBe(true);
-    expect(pane("transcript").classList.contains("collapsed")).toBe(false);
-    more.click();
-    expect(menu.querySelector(".pm-solo")!.textContent).toBe("恢復其他區塊");
-    (menu.querySelector(".pm-solo") as HTMLElement).click();
-    expect(pane("answer").classList.contains("collapsed")).toBe(false);
-    // Font buttons in the code pane's menu change the answer font.
-    ($('.pane[data-pane="code"] .pm-font [data-step="1"]') as HTMLElement).click();
-    await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalled());
-    expect((backend.saveSettings as ReturnType<typeof vi.fn>).mock.calls[0][0].fontSize).toBe(defaults.fontSize + 1);
-    // Every pane title bar has the same shape: no ✕, a ⋯ at the end.
-    expect(document.querySelectorAll(".pane-head .pane-close")).toHaveLength(0);
-    expect(document.querySelectorAll(".pane-head .pane-more")).toHaveLength(3);
+  it("each pane title bar has one ✕ (no ⋯ menu); the last shown pane cannot be hidden", async () => {
+    await setup();
+    expect(document.querySelectorAll(".pane-head .pane-more, .pane-menu")).toHaveLength(0);
+    expect(document.querySelectorAll(".pane-head .pane-close")).toHaveLength(3);
+    key("3"); // only the answer is shown
+    const close = $('.pane[data-pane="answer"] .pane-close') as HTMLButtonElement;
+    expect(close.disabled).toBe(true);
+    expect(close.title).toContain("至少");
+    close.click();
+    expect(pane("answer").hidden).toBe(false);
   });
 
   it("splitters are keyboard accessible; double-click splits evenly", async () => {
