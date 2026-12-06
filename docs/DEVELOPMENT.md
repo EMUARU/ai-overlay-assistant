@@ -138,6 +138,8 @@ cd src-tauri && cargo fmt --all && cargo clippy --workspace --all-targets -- -D 
 2. 測試：新行為有沒有測試、測試真的會在出錯時失敗嗎。
 3. 安全：金鑰只經過 `secrets.rs`、模型輸出經過 DOMPurify。
 4. 可讀性：命名、註解寫「為什麼」而不是「做什麼」。
+5. CSS 與版面：改到 `hidden` 切換或 `display` 樣式時，確認 CSS 不會蓋過 `hidden`（`styles.css` 有全域 `[hidden] { display: none !important }`，`tests/styles.test.ts` 守住）；jsdom 不套用樣式表，版面位置（sticky、grid、捲動）要在真的瀏覽器裡量（`tests/layout.browser.test.ts`）。來源：Sprint 0 回顧 A1、PR 60 審查。
+6. 數字附出處：文件、PR 描述與作品集裡的每個數字（測試數、速度、比例）附指令輸出、CI 連結或檔案行號，審查時逐一打開核對。來源：Sprint 0 回顧 A3。
 
 **Commit 訊息**：第一行用祈使句簡述（≤ 72 字元），空一行後寫為什麼這樣改。
 
