@@ -1,6 +1,7 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
   DeviceList,
   ModelStatus,
@@ -14,7 +15,8 @@ import type {
 /** Everything the UI needs from the Rust side. Tests pass a fake. */
 export interface Backend {
   getSettings(): Promise<Settings>;
-  saveSettings(settings: Settings): Promise<void>;
+  /** Resolves with a warning when some hotkeys are held by another program (the rest work). */
+  saveSettings(settings: Settings): Promise<string | null | void>;
   secretStatus(): Promise<SecretStatus>;
   setSecret(name: "anthropic" | "deepgram", value: string): Promise<SecretStatus>;
   getAnthropicKey(): Promise<string | null>;
@@ -22,6 +24,11 @@ export interface Backend {
   audioDevices(): Promise<DeviceList>;
   startListening(): Promise<void>;
   stopListening(): Promise<void>;
+  /** Setup wizard: level meters for these devices without speech recognition (null input = no mic). */
+  startLevelTest(outputDevice: string, inputDevice: string | null): Promise<void>;
+  stopLevelTest(): Promise<void>;
+  /** The GPU local Whisper would use; null without one (or in a CPU-only build). */
+  detectGpu(): Promise<string | null>;
   uiState(): Promise<UiState>;
   setClickThrough(enabled: boolean): Promise<void>;
   whisperModels(): Promise<ModelStatus[]>;
@@ -31,6 +38,10 @@ export interface Backend {
   /** Maximize or restore; resolves with the new maximized state. */
   toggleMaximize(): Promise<boolean>;
   quitApp(): Promise<void>;
+  /** Start resizing the window from its bottom-right corner (the ◢ grip). */
+  startResize(): Promise<void>;
+  /** Default size, top-left of the primary monitor. */
+  resetWindow(): Promise<void>;
   appVersion(): Promise<string>;
   frontendReady(): Promise<void>;
   on<T>(event: string, handler: (payload: T) => void): Promise<() => void>;
@@ -46,6 +57,9 @@ export const tauriBackend: Backend = {
   audioDevices: () => invoke("audio_devices"),
   startListening: () => invoke("start_listening"),
   stopListening: () => invoke("stop_listening"),
+  startLevelTest: (outputDevice, inputDevice) => invoke("start_level_test", { outputDevice, inputDevice }),
+  stopLevelTest: () => invoke("stop_level_test"),
+  detectGpu: () => invoke("detect_gpu"),
   uiState: () => invoke("ui_state"),
   setClickThrough: (enabled) => invoke("set_click_through", { enabled }),
   whisperModels: () => invoke("whisper_models"),
@@ -54,6 +68,8 @@ export const tauriBackend: Backend = {
   hideOverlay: () => invoke("hide_overlay"),
   toggleMaximize: () => invoke("toggle_maximize"),
   quitApp: () => invoke("quit_app"),
+  startResize: () => getCurrentWindow().startResizeDragging("SouthEast"),
+  resetWindow: () => invoke("reset_window"),
   appVersion: () => getVersion(),
   frontendReady: () => invoke("frontend_ready"),
   on: (event, handler) => listen(event, (e) => handler(e.payload as never)),

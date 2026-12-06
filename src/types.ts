@@ -5,15 +5,22 @@ export type WhisperModel = "base" | "small" | "large-v3-turbo-q5";
 export type Speaker = "them" | "me";
 
 export type HotkeyAction =
-  | "toggleOverlay"
   | "assist"
-  | "toggleListening"
+  | "summary"
+  | "followup"
+  | "scrollUp"
+  | "scrollDown"
+  | "prevAnswer"
+  | "nextAnswer"
+  | "toggleTranscript"
   | "toggleClickThrough"
   | "clearSession"
   | "moveUp"
   | "moveDown"
   | "moveLeft"
   | "moveRight"
+  | "toggleListening"
+  | "toggleOverlay"
   | "toggleStealth";
 
 export type Hotkeys = Record<HotkeyAction, string>;
@@ -55,6 +62,20 @@ export interface Settings {
   stealth: boolean;
   proxy: string;
   hotkeys: Hotkeys;
+  /** The first-run setup wizard was finished (F9.15). */
+  setupCompleted: boolean;
+  /** Per-action "only while listening" override; missing = the action's default (UX §9.2a). */
+  hotkeysListeningOnly: Partial<Record<HotkeyAction, boolean>>;
+  /** Hotkey scheme of the file (2 = UX §9.2a). */
+  hotkeyScheme: number;
+  /** What the user changed per mode (UX §9.3); keyed by preset id. */
+  modeOverrides: Partial<Record<PromptPreset, ModeOverride>>;
+}
+
+export interface ModeOverride {
+  autoAnswer?: boolean;
+  attachScreen?: boolean;
+  transcriptExpanded?: boolean;
 }
 
 export type PromptPreset = "interview" | "coding" | "sales" | "meeting" | "custom";
@@ -105,6 +126,10 @@ export interface UiState {
   listening: boolean;
   clickThrough: boolean;
   settingsBackup: string | null;
+  /** Hotkeys moved to the Ctrl+Shift+Alt scheme at this start (tell the user once). */
+  hotkeysMigrated?: boolean;
+  /** Hotkeys another program already holds (skipped; the others work). */
+  hotkeyWarning?: string | null;
 }
 
 export interface ModelStatus {
@@ -122,4 +147,4 @@ export interface DownloadProgress {
   total: number | null;
 }
 
-export type Mode = "assist" | "screen" | "summary" | "followup" | "ask";
+export type Mode = "assist" | "summary" | "followup" | "ask";

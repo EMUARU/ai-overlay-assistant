@@ -1,4 +1,5 @@
 // Default settings used by the tests (mirror of Settings::default()).
+import { DEFAULT_HOTKEYS } from "../src/hotkeys";
 import type { Settings } from "../src/types";
 
 export const TEST_SETTINGS: Settings = {
@@ -29,16 +30,9 @@ export const TEST_SETTINGS: Settings = {
   promptPreset: "interview",
   customPrompt: "",
   stealth: true,
-  hotkeys: {
-    toggleOverlay: "Ctrl+Backslash",
-    assist: "Ctrl+Shift+Enter",
-    toggleListening: "Ctrl+Shift+L",
-    toggleClickThrough: "Ctrl+Shift+X",
-    clearSession: "Ctrl+Shift+R",
-    moveUp: "Ctrl+Alt+ArrowUp",
-    moveDown: "Ctrl+Alt+ArrowDown",
-    moveLeft: "Ctrl+Alt+ArrowLeft",
-    moveRight: "Ctrl+Alt+ArrowRight",
-    toggleStealth: "Ctrl+Shift+H",
-  },
+  setupCompleted: false,
+  hotkeys: { ...DEFAULT_HOTKEYS },
+  hotkeysListeningOnly: {},
+  hotkeyScheme: 2,
+  modeOverrides: {},
 };

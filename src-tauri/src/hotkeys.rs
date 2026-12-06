@@ -1,6 +1,6 @@
 //! Global hotkeys from the user's settings.
 
-use overlay_core::settings::{HotkeyAction, Hotkeys};
+use overlay_core::settings::{HotkeyAction, Hotkeys, Settings};
 use std::collections::HashMap;
 use tauri_plugin_global_shortcut::Shortcut;
 
@@ -28,15 +28,132 @@ pub fn parse_all(hotkeys: &Hotkeys) -> Result<Vec<(HotkeyAction, Shortcut)>, Vec
     }
 }
 
+/// The action's name as the settings page shows it (keep in step with
+/// `HOTKEY_LABELS` in src/hotkeys.ts).
+pub fn label(action: HotkeyAction) -> &'static str {
+    match action {
+        HotkeyAction::Assist => "回答",
+        HotkeyAction::Summary => "摘要",
+        HotkeyAction::Followup => "反問",
+        HotkeyAction::ScrollUp => "回答往上捲",
+        HotkeyAction::ScrollDown => "回答往下捲",
+        HotkeyAction::PrevAnswer => "上一則回答",
+        HotkeyAction::NextAnswer => "下一則回答",
+        HotkeyAction::ToggleTranscript => "逐字稿展開 / 收回",
+        HotkeyAction::ToggleClickThrough => "滑鼠穿透",
+        HotkeyAction::ClearSession => "清除",
+        HotkeyAction::MoveUp => "視窗往上移",
+        HotkeyAction::MoveDown => "視窗往下移",
+        HotkeyAction::MoveLeft => "視窗往左移",
+        HotkeyAction::MoveRight => "視窗往右移",
+        HotkeyAction::ToggleListening => "開始 / 停止聆聽",
+        HotkeyAction::ToggleOverlay => "顯示 / 隱藏視窗",
+        HotkeyAction::ToggleStealth => "隱身開 / 關",
+    }
+}
+
+/// The shortcuts to register now: "only while listening" ones only while listening.
+pub fn active(
+    settings: &Settings,
+    parsed: &[(HotkeyAction, Shortcut)],
+    listening: bool,
+) -> Vec<(HotkeyAction, Shortcut)> {
+    parsed
+        .iter()
+        .filter(|(a, _)| listening || !settings.hotkey_listening_only(*a))
+        .copied()
+        .collect()
+}
+
+/// Register each shortcut on its own, so one combo that another program
+/// already holds does not take the others down with it. Returns the
+/// registered shortcut ids and, when some failed, one message naming them.
+pub fn register_each<E: std::fmt::Display>(
+    hotkeys: &Hotkeys,
+    parsed: &[(HotkeyAction, Shortcut)],
+    mut register: impl FnMut(Shortcut) -> Result<(), E>,
+) -> (HashMap<u32, HotkeyAction>, Option<String>) {
+    let mut map = HashMap::new();
+    let mut failed = Vec::new();
+    for (action, shortcut) in parsed {
+        match register(*shortcut) {
+            Ok(()) => {
+                map.insert(shortcut.id(), *action);
+            }
+            Err(_) => {
+                let combo = hotkeys
+                    .entries()
+                    .into_iter()
+                    .find(|(a, _)| a == action)
+                    .map(|(_, c)| c.to_string())
+                    .unwrap_or_default();
+                failed.push(format!("{combo}（{}）", label(*action)));
+            }
+        }
+    }
+    let warning = (!failed.is_empty()).then(|| {
+        format!(
+            "快捷鍵 {} 被其他程式占用，暫時不能用；其他快捷鍵正常。可以到設定 → 快捷鍵換一組，或關掉占用的程式後重開本程式。",
+            failed.join("、")
+        )
+    });
+    (map, warning)
+}
+
 #[cfg(test)]
 #[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
 
     #[test]
+    fn meeting_keys_only_while_listening() {
+        let settings = Settings::default();
+        let parsed = parse_all(&settings.hotkeys).unwrap();
+        let idle: Vec<_> = active(&settings, &parsed, false)
+            .iter()
+            .map(|(a, _)| *a)
+            .collect();
+        assert_eq!(
+            idle,
+            [
+                HotkeyAction::ToggleListening,
+                HotkeyAction::ToggleOverlay,
+                HotkeyAction::ToggleStealth
+            ]
+        );
+        assert_eq!(active(&settings, &parsed, true).len(), parsed.len());
+        let mut always = settings.clone();
+        always.hotkeys_listening_only.insert(HotkeyAction::Assist, false);
+        assert!(active(&always, &parsed, false)
+            .iter()
+            .any(|(a, _)| *a == HotkeyAction::Assist));
+    }
+
+    #[test]
+    fn one_taken_combo_does_not_disable_the_others() {
+        let hotkeys = Hotkeys::default();
+        let parsed = parse_all(&hotkeys).unwrap();
+        let taken: Shortcut = hotkeys.toggle_stealth.parse().unwrap();
+        let (map, warning) = register_each(&hotkeys, &parsed, |s| {
+            if s.id() == taken.id() {
+                Err("already registered")
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(map.len(), parsed.len() - 1);
+        assert!(!map.contains_key(&taken.id()));
+        let w = warning.unwrap();
+        assert!(w.contains("Ctrl+Shift+Alt+P（隱身開 / 關）"), "{w}");
+        let (all, none) = register_each(&hotkeys, &parsed, |_| Ok::<(), &str>(()));
+        assert_eq!(all.len(), parsed.len());
+        assert!(none.is_none());
+    }
+
+    #[test]
     fn default_hotkeys_parse() {
         let parsed = parse_all(&Hotkeys::default()).unwrap();
-        assert_eq!(parsed.len(), 10);
+        assert_eq!(parsed.len(), Hotkeys::default().entries().len());
     }
 
     #[test]
@@ -51,7 +168,7 @@ mod tests {
     #[test]
     fn alias_duplicates_detected() {
         let mut h = Hotkeys::default();
-        h.assist = "Control+\\".into(); // same as Ctrl+Backslash
+        h.assist = "Control+Alt+Shift+KeyS".into(); // same as summary's Ctrl+Shift+Alt+S
         assert!(parse_all(&h).is_err());
     }
 }

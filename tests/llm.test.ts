@@ -31,7 +31,11 @@ const settings: Settings = {
   promptPreset: "interview",
   customPrompt: "",
   stealth: true,
+  setupCompleted: false,
   hotkeys: {} as Settings["hotkeys"],
+  hotkeysListeningOnly: {},
+  hotkeyScheme: 2,
+  modeOverrides: {},
 };
 
 const shot = { mediaType: "image/jpeg" as const, data: "QUJD", width: 10, height: 10 };
@@ -81,7 +85,7 @@ describe("Assistant", () => {
     await assistant.ask({ mode: "ask", question: "再詳細一點", transcript: "t2" }, settings, { onText: () => {} });
     const msgs = requests[1].body.messages;
     expect(msgs).toHaveLength(3);
-    expect(msgs[0]).toEqual({ role: "user", content: "［建議回答］（附截圖）" });
+    expect(msgs[0]).toEqual({ role: "user", content: "［回答］（附截圖）" });
     expect(msgs[1]).toEqual({ role: "assistant", content: "答案1" });
     expect(msgs[2].content[0].text).toContain("再詳細一點");
     expect(JSON.stringify(msgs.slice(0, 2))).not.toContain("QUJD");

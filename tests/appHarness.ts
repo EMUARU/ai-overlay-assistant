@@ -1,0 +1,85 @@
+// Shared App test harness: the real index.html, a fake backend and an
+// assistant whose fetch streams the given chunks.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { vi } from "vitest";
+import type { Backend } from "../src/api";
+import { App } from "../src/app";
+import { AutoAnswerer } from "../src/autoAnswer";
+import { Assistant } from "../src/llm";
+import { fakeFetch, sseResponse, streamBody } from "./helpers";
+
+const html = readFileSync(resolve(__dirname, "../index.html"), "utf8");
+const body = html.slice(html.indexOf("<body>") + 6, html.indexOf("</body>"));
+
+import { TEST_SETTINGS } from "./settings";
+
+/** Set up already, so the wizard does not open in tests about other things. */
+export const defaults = { ...TEST_SETTINGS, setupCompleted: true };
+
+export function fakeBackend(overrides: Partial<Backend> = {}) {
+  const handlers = new Map<string, (p: unknown) => void>();
+  const backend: Backend = {
+    getSettings: vi.fn(async () => structuredClone(defaults)),
+    saveSettings: vi.fn(async () => {}),
+    secretStatus: vi.fn(async () => ({ anthropic: "missing" as const, deepgram: "stored" as const })),
+    setSecret: vi.fn(async () => ({ anthropic: "stored" as const, deepgram: "stored" as const })),
+    getAnthropicKey: vi.fn(async () => "sk-ant-test"),
+    captureScreen: vi.fn(async () => ({ mediaType: "image/jpeg" as const, data: "SU1H", width: 4, height: 3 })),
+    audioDevices: vi.fn(async () => ({
+      outputs: ["喇叭 (Realtek)", "耳機 (USB)"],
+      inputs: ["麥克風 (USB)"],
+      defaultOutput: "喇叭 (Realtek)",
+      defaultInput: "麥克風 (USB)",
+    })),
+    startListening: vi.fn(async () => {}),
+    stopListening: vi.fn(async () => {}),
+    startLevelTest: vi.fn(async () => {}),
+    stopLevelTest: vi.fn(async () => {}),
+    detectGpu: vi.fn(async () => null),
+    uiState: vi.fn(async () => ({ listening: false, clickThrough: false, settingsBackup: null })),
+    setClickThrough: vi.fn(async () => {}),
+    whisperModels: vi.fn(async () => [
+      { id: "small" as const, file: "ggml-small.bin", size: 1, sha256: "x", label: "small", installed: true },
+      { id: "base" as const, file: "ggml-base.bin", size: 1, sha256: "x", label: "base", installed: false },
+    ]),
+    downloadModel: vi.fn(async () => {}),
+    cancelDownload: vi.fn(async () => {}),
+    hideOverlay: vi.fn(async () => {}),
+    toggleMaximize: vi.fn(async () => true),
+    quitApp: vi.fn(async () => {}),
+    startResize: vi.fn(async () => {}),
+    resetWindow: vi.fn(async () => {}),
+    appVersion: vi.fn(async () => "0.2.0"),
+    frontendReady: vi.fn(async () => {}),
+    on: vi.fn(async (event: string, h: (p: never) => void) => {
+      handlers.set(event, h as (p: unknown) => void);
+      return () => handlers.delete(event);
+    }),
+    ...overrides,
+  };
+  const emit = (event: string, payload: unknown) => handlers.get(event)?.(payload);
+  return { backend, emit };
+}
+
+export async function setup(overrides: Partial<Backend> = {}, chunks = ["**建議**：先談專案經驗"]) {
+  document.body.innerHTML = body;
+  const { backend, emit } = fakeBackend(overrides);
+  const f = fakeFetch(() => sseResponse(streamBody(chunks)));
+  const assistant = new Assistant({ getApiKey: () => backend.getAnthropicKey(), fetch: f.fetch });
+  const copied: string[] = [];
+  const app = new App(document, {
+    backend,
+    assistant,
+    schedule: (fn) => fn(),
+    // Zero delay so the auto-answer fires on the next tick in tests.
+    autoAnswerer: (onTrigger) => new AutoAnswerer({ delayMs: 0, cooldownMs: 0, onTrigger }),
+    copyText: async (t) => {
+      copied.push(t);
+    },
+  });
+  await app.init();
+  app.auto.setDelay(0);
+  return { app, backend, emit, requests: f.requests, copied };
+}
+

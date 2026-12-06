@@ -56,6 +56,16 @@ export class TranscriptStore {
     this.lines = [];
   }
 
+  /** Final lines, for undoing a clear. */
+  snapshot(): Line[] {
+    return this.lines.filter((l) => l.isFinal).map((l) => ({ ...l }));
+  }
+
+  /** Put cleared lines back before anything said since. */
+  restore(lines: readonly Line[]): void {
+    this.lines = [...lines.map((l) => ({ ...l })), ...this.lines];
+  }
+
   /**
    * Transcript text for the prompt: the most recent lines that fit in
    * `maxChars`, oldest first, cut at line boundaries.

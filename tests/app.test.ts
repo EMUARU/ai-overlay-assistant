@@ -2,78 +2,10 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Backend } from "../src/api";
 import { acceleratorFromEvent, App, SLOW_PREFIX } from "../src/app";
-import { AutoAnswerer } from "../src/autoAnswer";
-import { Assistant } from "../src/llm";
+import type { Backend } from "../src/api";
 import type { Settings } from "../src/types";
-import { fakeFetch, sseResponse, streamBody } from "./helpers";
-
-const html = readFileSync(resolve(__dirname, "../index.html"), "utf8");
-const body = html.slice(html.indexOf("<body>") + 6, html.indexOf("</body>"));
-
-import { TEST_SETTINGS as defaults } from "./settings";
-
-function fakeBackend(overrides: Partial<Backend> = {}) {
-  const handlers = new Map<string, (p: unknown) => void>();
-  const backend: Backend = {
-    getSettings: vi.fn(async () => structuredClone(defaults)),
-    saveSettings: vi.fn(async () => {}),
-    secretStatus: vi.fn(async () => ({ anthropic: "missing" as const, deepgram: "stored" as const })),
-    setSecret: vi.fn(async () => ({ anthropic: "stored" as const, deepgram: "stored" as const })),
-    getAnthropicKey: vi.fn(async () => "sk-ant-test"),
-    captureScreen: vi.fn(async () => ({ mediaType: "image/jpeg" as const, data: "SU1H", width: 4, height: 3 })),
-    audioDevices: vi.fn(async () => ({
-      outputs: ["喇叭 (Realtek)", "耳機 (USB)"],
-      inputs: ["麥克風 (USB)"],
-      defaultOutput: "喇叭 (Realtek)",
-      defaultInput: "麥克風 (USB)",
-    })),
-    startListening: vi.fn(async () => {}),
-    stopListening: vi.fn(async () => {}),
-    uiState: vi.fn(async () => ({ listening: false, clickThrough: false, settingsBackup: null })),
-    setClickThrough: vi.fn(async () => {}),
-    whisperModels: vi.fn(async () => [
-      { id: "small" as const, file: "ggml-small.bin", size: 1, sha256: "x", label: "small", installed: true },
-      { id: "base" as const, file: "ggml-base.bin", size: 1, sha256: "x", label: "base", installed: false },
-    ]),
-    downloadModel: vi.fn(async () => {}),
-    cancelDownload: vi.fn(async () => {}),
-    hideOverlay: vi.fn(async () => {}),
-    toggleMaximize: vi.fn(async () => true),
-    quitApp: vi.fn(async () => {}),
-    appVersion: vi.fn(async () => "0.2.0"),
-    frontendReady: vi.fn(async () => {}),
-    on: vi.fn(async (event: string, h: (p: never) => void) => {
-      handlers.set(event, h as (p: unknown) => void);
-      return () => handlers.delete(event);
-    }),
-    ...overrides,
-  };
-  const emit = (event: string, payload: unknown) => handlers.get(event)?.(payload);
-  return { backend, emit };
-}
-
-async function setup(overrides: Partial<Backend> = {}, chunks = ["**建議**：先談專案經驗"]) {
-  document.body.innerHTML = body;
-  const { backend, emit } = fakeBackend(overrides);
-  const f = fakeFetch(() => sseResponse(streamBody(chunks)));
-  const assistant = new Assistant({ getApiKey: () => backend.getAnthropicKey(), fetch: f.fetch });
-  const copied: string[] = [];
-  const app = new App(document, {
-    backend,
-    assistant,
-    schedule: (fn) => fn(),
-    // Zero delay so the auto-answer fires on the next tick in tests.
-    autoAnswerer: (onTrigger) => new AutoAnswerer({ delayMs: 0, cooldownMs: 0, onTrigger }),
-    copyText: async (t) => {
-      copied.push(t);
-    },
-  });
-  await app.init();
-  app.auto.setDelay(0);
-  return { app, backend, emit, requests: f.requests, copied };
-}
+import { defaults, setup } from "./appHarness";
 
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel)!;
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -89,7 +21,10 @@ describe("App", () => {
     expect(backend.frontendReady).toHaveBeenCalledOnce();
     expect($("#banner").hidden).toBe(false);
     expect($("#banner").textContent).toContain("Anthropic 金鑰");
-    expect($("#status").textContent).toContain("未聆聽");
+    expect($("#btn-listen").getAttribute("aria-label")).toBe("開始聆聽");
+    expect($("#btn-listen").title).toContain("Ctrl+Shift+Alt+A");
+    expect($("#btn-listen").getAttribute("aria-pressed")).toBe("false");
+    expect($("#notice").hidden).toBe(true); // nothing unusual: no notice line
     expect($("#transcript").textContent).toContain("開始聆聽");
   });
 
@@ -123,30 +58,49 @@ describe("App", () => {
     expect(requests[0].body.messages[0].content[0].type).toBe("text");
   });
 
-  it("screen mode reports a failed screenshot", async () => {
-    const { requests } = await setup({ captureScreen: vi.fn(async () => Promise.reject("no monitor")) });
-    $("#actions [data-mode=screen]").click();
-    await vi.waitFor(() => expect($("#answer .error")?.textContent).toContain("截圖失敗"));
-    expect(requests).toHaveLength(0);
-  });
-
-  it("typed questions are sent and only attach a screenshot when asked", async () => {
+  it("typed questions are sent with the screen when the mode attaches it (default)", async () => {
     const { requests, backend } = await setup();
     ($("#prompt") as HTMLInputElement).value = "什麼是 CAP 定理？";
     $("#ask").dispatchEvent(new Event("submit", { cancelable: true }));
     await vi.waitFor(() => expect(requests).toHaveLength(1));
-    expect(backend.captureScreen).not.toHaveBeenCalled();
-    expect(requests[0].body.messages[0].content[0].text).toContain("什麼是 CAP 定理？");
+    expect(backend.captureScreen).toHaveBeenCalledOnce();
+    expect(requests[0].body.messages[0].content[1].text).toContain("什麼是 CAP 定理？");
     expect(($("#prompt") as HTMLInputElement).value).toBe("");
+    expect(document.querySelector("#attach-screen")).toBeNull(); // no 📷 checkbox any more
+  });
+
+  it("with 附上畫面 off for the mode, 回答, auto answers and typed questions take no screenshot", async () => {
+    const { app, backend, requests, emit } = await setup(
+      { getSettings: vi.fn(async () => ({ ...structuredClone(defaults), modeOverrides: { interview: { attachScreen: false } } })) },
+    );
+    $("#actions [data-mode=assist]").click();
+    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    ($("#prompt") as HTMLInputElement).value = "這題呢？";
+    $("#ask").dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(requests).toHaveLength(2));
+    emit("listening", true);
+    emit("transcript", { speaker: "them", text: "你為什麼想加入我們？", isFinal: true, start: 0, duration: 1 });
+    await vi.waitFor(() => expect(requests).toHaveLength(3));
+    expect(backend.captureScreen).not.toHaveBeenCalled();
+    // Other modes keep their own value.
+    await app.switchMode("coding");
+    $("#actions [data-mode=assist]").click();
+    await vi.waitFor(() => expect(backend.captureScreen).toHaveBeenCalledOnce());
   });
 
   it("listening and click-through events update the status line", async () => {
     const { emit } = await setup();
     emit("listening", true);
-    expect($("#status").textContent).toContain("聆聽中");
+    expect($("#btn-listen").getAttribute("aria-pressed")).toBe("true");
     expect($("#btn-listen").classList.contains("active")).toBe(true);
+    // Nothing unusual: no notice line.
+    expect($("#notice").hidden).toBe(true);
+    emit("stt-status", { speaker: "them", state: "reconnecting", message: "網路中斷" });
+    expect($("#notice").textContent).toContain("重新連線中");
+    expect($("#btn-listen").classList.contains("warn")).toBe(true);
+    emit("stt-status", { speaker: "them", state: "connected", message: "" });
     emit("click-through", true);
-    expect($("#status").textContent).toContain("滑鼠穿透中");
+    expect($("#notice").textContent).toBe("滑鼠穿透中，Ctrl+Shift+Alt+X 關閉");
   });
 
   it("a fatal STT error stops listening and shows why", async () => {
@@ -191,7 +145,7 @@ describe("App", () => {
     emit("transcript", { speaker: "them", text: "hello", isFinal: true, start: 0, duration: 1 });
     $("#btn-clear").click();
     expect(document.querySelectorAll("#transcript .line")).toHaveLength(0);
-    expect($("#answer").textContent).toContain("建議回答");
+    expect($("#answer").textContent).toContain("按「回答」或 Ctrl+Shift+Alt+Enter");
   });
 
   it("settings round trip: fill, edit, save", async () => {
@@ -199,7 +153,7 @@ describe("App", () => {
     $("#btn-settings").click();
     await vi.waitFor(() => expect($("#settings-view").hidden).toBe(false));
     expect($("#main-view").hidden).toBe(true);
-    expect(document.querySelectorAll("#hotkey-fields input")).toHaveLength(10);
+    expect(document.querySelectorAll("#hotkey-fields input:not([type=checkbox])")).toHaveLength(17);
     await vi.waitFor(() => expect($("#app-version").textContent).toBe("版本 0.2.0"));
     await vi.waitFor(() => expect(($("#output-device") as HTMLSelectElement).options.length).toBe(3));
     expect($("#output-device").textContent).toContain("Windows 預設（喇叭 (Realtek)）");
@@ -235,7 +189,8 @@ describe("App", () => {
     expect(saved.promptPreset).toBe("coding");
     expect(saved.customPrompt).toBe("用 Go 回答");
     expect(saved.stealth).toBe(false);
-    expect(saved.hotkeys.toggleOverlay).toBe("Ctrl+Backslash");
+    expect(saved.hotkeys.toggleOverlay).toBe("Ctrl+Shift+Alt+H");
+    expect(saved.hotkeysListeningOnly).toEqual({});
     expect(saved.transcriptContextChars).toBe(6000);
     expect(saved.opacity).toBe(0.85);
     expect(backend.setSecret).toHaveBeenCalledExactlyOnceWith("anthropic", "sk-ant-new");
@@ -262,7 +217,7 @@ describe("App", () => {
     expect(input.value).toBe("Ctrl+Alt+K");
     expect(ev.defaultPrevented).toBe(true);
     $("#btn-reset-hotkeys").click();
-    expect(input.value).toBe("Ctrl+Shift+H");
+    expect(input.value).toBe("Ctrl+Shift+Alt+P");
   });
 
   it("tests the typed key before saving", async () => {
@@ -351,11 +306,17 @@ describe("App", () => {
     $("#btn-stealth").click();
     await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalledTimes(1));
     expect((backend.saveSettings as ReturnType<typeof vi.fn>).mock.calls[0][0].stealth).toBe(false);
-    expect($("#status").textContent).toContain("未隱身");
-    expect($("#btn-stealth").classList.contains("stealth-off")).toBe(true);
-    $("#btn-stealth").click();
+    expect($("#btn-stealth").textContent).toBe("⚠");
+    expect($("#btn-stealth").getAttribute("aria-pressed")).toBe("false");
+    // The notice line warns while visible; a click turns stealth back on.
+    expect($("#notice").hidden).toBe(false);
+    expect($("#notice").dataset.kind).toBe("error");
+    expect($("#notice").textContent).toContain("未隱身：分享畫面時對方看得到");
+    expect($("#notice").textContent).toContain("Ctrl+Shift+Alt+P");
+    $("#notice").click();
     await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalledTimes(2));
-    expect($("#status").textContent).not.toContain("未隱身");
+    expect($("#btn-stealth").textContent).toBe("👁");
+    expect($("#notice").hidden).toBe(true);
   });
 
   it("stealth stays in sync between the header, the open settings form and hotkeys", async () => {
@@ -367,7 +328,7 @@ describe("App", () => {
     // Toggled by the hotkey / tray while the form is open.
     emit("settings-changed", { ...defaults, stealth: false });
     expect(box.checked).toBe(false);
-    expect($("#btn-stealth").textContent).toBe("📷");
+    expect($("#btn-stealth").textContent).toBe("⚠");
     // The checkbox applies at once, without pressing save.
     box.checked = true;
     box.dispatchEvent(new Event("change"));
@@ -380,12 +341,11 @@ describe("App", () => {
     expect((backend.saveSettings as ReturnType<typeof vi.fn>).mock.calls[1][0].stealth).toBe(true);
   });
 
-  it("window controls: minimize hides, maximize toggles, close quits", async () => {
+  it("window controls: minimize hides, close quits; no maximize (UX §9.2)", async () => {
     const { backend } = await setup();
     $("#btn-minimize").click();
     expect(backend.hideOverlay).toHaveBeenCalledOnce();
-    $("#btn-maximize").click();
-    await vi.waitFor(() => expect($("#btn-maximize").title).toBe("還原視窗大小"));
+    expect(document.querySelector("#btn-maximize")).toBeNull();
     $("#btn-close").click();
     expect(backend.quitApp).toHaveBeenCalledOnce();
   });
@@ -399,7 +359,7 @@ describe("App", () => {
     await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalled());
     emit("hotkey", "assist");
     await vi.waitFor(() => expect(requests).toHaveLength(1));
-    expect(requests[0].body.system[0].text).toContain("**參考程式碼**");
+    expect(requests[0].body.system[0].text).toContain("### 程式碼");
   });
 
   it("shows audio meters and connection state while listening", async () => {
@@ -441,100 +401,15 @@ describe("App", () => {
 
   it("the ⚡ button toggles auto-answer and saves it", async () => {
     const { backend } = await setup();
-    expect($("#status").textContent).toContain("自動回答");
+    expect($("#btn-auto").getAttribute("aria-label")).toBe("自動回答：開");
+    expect($("#btn-auto").getAttribute("aria-pressed")).toBe("true");
     $("#btn-auto").click();
     await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalled());
     const saved = (backend.saveSettings as ReturnType<typeof vi.fn>).mock.calls[0][0] as Settings;
     expect(saved.autoAnswer).toBe(false);
-    expect($("#status").textContent).not.toContain("自動回答");
-  });
-
-  it("code blocks move to the code pane with a copy button and a link from the answer", async () => {
-    const { emit, copied } = await setup({}, ["**思路**：位元運算\n\n```c\nint f(void) { return 1; }\n```\n\n**複雜度**：O(1)"]);
-    const codePane = $('.pane[data-pane="code"]');
-    expect(codePane.classList.contains("collapsed")).toBe(true); // nothing to show yet
-    emit("hotkey", "assist");
-    await vi.waitFor(() => expect(document.querySelector("#code .code-block pre")).not.toBeNull());
-    expect(codePane.classList.contains("collapsed")).toBe(false);
-    expect(codePane.querySelector(".pane-count")?.textContent).toBe("1");
-    expect($("#code .code-head").textContent).toContain("c");
-    expect(document.querySelector("#answer pre")).toBeNull();
-    expect($("#answer .code-ref").textContent).toContain("程式碼 #1");
-    expect($("#answer").textContent).toContain("複雜度");
-    ($("#code .copy-code") as HTMLElement).click();
-    await vi.waitFor(() => expect(copied).toHaveLength(1));
-    expect(copied[0].trim()).toBe("int f(void) { return 1; }");
-  });
-
-  it("closing the code pane puts code back inline; ▤ brings it back", async () => {
-    const { emit, copied } = await setup({}, ["```py\nprint(1)\n```"]);
-    emit("hotkey", "assist");
-    await vi.waitFor(() => expect(document.querySelector("#code pre")).not.toBeNull());
-    ($('.pane[data-pane="code"] .pane-close') as HTMLElement).click();
-    expect($('.pane[data-pane="code"]').hidden).toBe(true);
-    await vi.waitFor(() => expect(document.querySelector("#answer pre .copy-code")).not.toBeNull());
-    ($("#answer pre .copy-code") as HTMLElement).click();
-    await vi.waitFor(() => expect(copied[0]?.trim()).toBe("print(1)"));
-    $("#btn-layout").click();
-    expect($("#layout-menu").hidden).toBe(false);
-    const box = document.querySelector<HTMLInputElement>('#layout-menu input[data-pane="code"]')!;
-    expect(box.checked).toBe(false);
-    box.checked = true;
-    box.dispatchEvent(new Event("change"));
-    expect($('.pane[data-pane="code"]').hidden).toBe(false);
-    await vi.waitFor(() => expect(document.querySelector("#code pre")).not.toBeNull());
-  });
-
-  it("panes can be closed, collapsed and are remembered", async () => {
-    await setup();
-    const transcript = $('.pane[data-pane="transcript"]');
-    ($('.pane[data-pane="transcript"] .pane-collapse') as HTMLElement).click();
-    expect(transcript.classList.contains("collapsed")).toBe(true);
-    ($('.pane[data-pane="transcript"] .pane-close') as HTMLElement).click();
-    expect(transcript.hidden).toBe(true);
-    expect(JSON.parse(localStorage.getItem("paneLayout.v1")!).transcript.visible).toBe(false);
-    // A fresh window (same storage) keeps the layout.
-    document.body.innerHTML = "";
-    await setup();
-    expect($('.pane[data-pane="transcript"]').hidden).toBe(true);
-    // The last visible pane cannot be closed.
-    ($('.pane[data-pane="code"] .pane-close') as HTMLElement).click();
-    ($('.pane[data-pane="answer"] .pane-close') as HTMLElement).click();
-    expect($('.pane[data-pane="answer"]').hidden).toBe(false);
-    $("#btn-layout-reset").click();
-    expect($('.pane[data-pane="transcript"]').hidden).toBe(false);
-    expect(document.querySelectorAll("#panes .pane-splitter")).toHaveLength(2);
-  });
-
-  it("closed panes come back from a + button under the panes; title bars toggle", async () => {
-    await setup();
-    const transcript = $('.pane[data-pane="transcript"]');
-    expect($("#pane-restore").hidden).toBe(true);
-    ($('.pane[data-pane="transcript"] .pane-close') as HTMLElement).click();
-    expect(transcript.hidden).toBe(true);
-    const chip = document.querySelector<HTMLElement>('#pane-restore .restore-chip[data-pane="transcript"]')!;
-    expect(chip.textContent).toContain("逐字稿");
-    chip.click();
-    expect(transcript.hidden).toBe(false);
-    expect($("#pane-restore").hidden).toBe(true);
-    // Clicking anywhere on the title bar collapses / expands.
-    ($('.pane[data-pane="transcript"] .pane-title') as HTMLElement).click();
-    expect(transcript.classList.contains("collapsed")).toBe(true);
-    ($('.pane[data-pane="transcript"] .pane-head') as HTMLElement).click();
-    expect(transcript.classList.contains("collapsed")).toBe(false);
-    // The empty code pane opens too (to show its hint) and closes again.
-    const code = $('.pane[data-pane="code"]');
-    expect(code.classList.contains("collapsed")).toBe(true);
-    ($('.pane[data-pane="code"] .pane-head') as HTMLElement).click();
-    expect(code.classList.contains("collapsed")).toBe(false);
-    expect($("#code").textContent).toContain("程式碼會顯示在這裡");
-    ($('.pane[data-pane="code"] .pane-collapse') as HTMLElement).click();
-    expect(code.classList.contains("collapsed")).toBe(true);
-    // The tool area of a title bar ("1/3", gaps between buttons) does not toggle.
-    const answer = $('.pane[data-pane="answer"]');
-    ($("#history-pos") as HTMLElement).click();
-    expect(answer.classList.contains("collapsed")).toBe(false);
-    expect($('.pane[data-pane="answer"] .pane-collapse').getAttribute("aria-expanded")).toBe("true");
+    expect(saved.modeOverrides.interview?.autoAnswer).toBe(false); // remembered for this mode
+    expect($("#btn-auto").getAttribute("aria-label")).toBe("自動回答：關");
+    expect($("#btn-auto").getAttribute("aria-pressed")).toBe("false");
   });
 
   it("tunes mic gain and sensitivity live from the meter", async () => {
@@ -578,7 +453,7 @@ describe("App", () => {
     expect(pop.hidden).toBe(true);
   });
 
-  it("the status line follows the engine and opens settings", async () => {
+  it("the status line (on the settings page) follows the engine", async () => {
     const { emit, backend } = await setup();
     const line = $("#status-line");
     expect(line.textContent).toContain("Deepgram nova-3 · 未聆聽");
@@ -601,8 +476,7 @@ describe("App", () => {
     emit("listening", true);
     expect(line.textContent).toContain("Whisper small · GPU");
     expect(line.dataset.state).toBe("ready");
-    line.click();
-    await vi.waitFor(() => expect($("#settings-view").hidden).toBe(false));
+    expect(line.closest("#settings-view")).not.toBeNull(); // moved off the meeting screen (UX §9.5)
   });
 
   it("a hotkey start shows the loading state and banner; a failed start clears them", async () => {
@@ -647,6 +521,8 @@ describe("App", () => {
     const { emit, backend } = await setup();
     (backend.saveSettings as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("麥克風增益必須介於 0.5 與 8 倍之間"));
     emit("listening", true);
+    $("#btn-settings").click();
+    await vi.waitFor(() => expect($("#settings-view").hidden).toBe(false));
     ($('.meter[data-speaker="them"] .tune') as HTMLElement).click();
     const pop = $("#tune-popover");
     const gain = pop.querySelector<HTMLInputElement>(".tune-gain")!;
@@ -692,13 +568,6 @@ describe("App", () => {
     expect(backend.stopListening).toHaveBeenCalled();
   });
 
-  it("transcript A− / A+ change the transcript font size", async () => {
-    const { backend } = await setup();
-    $("#btn-tfont-down").click();
-    await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalled());
-    expect((backend.saveSettings as ReturnType<typeof vi.fn>).mock.calls[0][0].transcriptFontSize).toBe(11);
-  });
-
   it("Deepgram model is a dropdown with a custom option and a language check", async () => {
     const { backend } = await setup({
       getSettings: vi.fn(async () => ({ ...defaults, sttEngine: "deepgram" as const, deepgramModel: "nova-3-general" })),
@@ -734,14 +603,6 @@ describe("App", () => {
     form.dispatchEvent(new Event("submit", { cancelable: true }));
     await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalled());
     expect((backend.saveSettings as ReturnType<typeof vi.fn>).mock.calls[0][0].deepgramModel).toBe("nova-2");
-  });
-
-  it("A− / A+ change the answer font size and save it", async () => {
-    const { backend } = await setup();
-    $("#btn-font-up").click();
-    await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalled());
-    expect((backend.saveSettings as ReturnType<typeof vi.fn>).mock.calls[0][0].fontSize).toBe(14);
-    await vi.waitFor(() => expect(document.documentElement.style.getPropertyValue("--font-size")).toBe("14px"));
   });
 
   it("copies the answer and exports the session", async () => {
@@ -811,4 +672,720 @@ describe("status line ticker", () => {
       vi.useRealTimers();
     }
   });
+});
+
+describe("unified controls (#33, UX §8)", () => {
+  const pane = (id: string) => $(`.pane[data-pane="${id}"]`);
+  const preset = () => document.querySelector<HTMLElement>("#layout-menu [data-preset].on")?.dataset.preset;
+  const presetBtn = (id: string) => $(`#layout-menu [data-preset="${id}"]`) as HTMLButtonElement;
+  const key = (k: string, alt = true) =>
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: k, altKey: alt, bubbles: true }));
+
+  it("🎙 off and on again restarts listening and keeps the transcript; 🗑 clears with undo", async () => {
+    const { backend, emit } = await setup();
+    emit("listening", true);
+    emit("transcript", { speaker: "them", text: "請自我介紹", isFinal: true, start: 0, duration: 1 });
+    $("#btn-listen").click();
+    await flush();
+    emit("listening", false);
+    $("#btn-listen").click();
+    await flush();
+    expect(backend.stopListening).toHaveBeenCalledTimes(1);
+    expect(backend.startListening).toHaveBeenCalledTimes(1);
+    expect($("#transcript").textContent).toContain("請自我介紹");
+    expect(document.querySelector("#btn-restart")).toBeNull(); // no ↻ button (UX §9.5)
+
+    $("#btn-clear").click();
+    expect($("#transcript").textContent).not.toContain("請自我介紹");
+    expect($("#banner").textContent).toContain("已清除對話");
+    const undo = [...document.querySelectorAll<HTMLButtonElement>("#banner button")].find((b) => b.textContent === "復原")!;
+    undo.click();
+    expect($("#transcript").textContent).toContain("請自我介紹");
+
+    // The clear hotkey only clears; it no longer restarts listening.
+    emit("hotkey", "clearSession");
+    expect($("#transcript").textContent).not.toContain("請自我介紹");
+    await flush();
+    expect(backend.startListening).toHaveBeenCalledTimes(1);
+  });
+;
+
+  it("the 🎚 panel says sensitivity is Whisper-only while Deepgram is the engine", async () => {
+    const { emit, backend } = await setup();
+    emit("listening", true);
+    ($('.tune[data-speaker="them"]') as HTMLElement).click();
+    expect($("#tune-popover .tune-whisper-only").hidden).toBe(false);
+    (backend.getSettings as ReturnType<typeof vi.fn>).mockResolvedValue({ ...defaults, sttEngine: "whisper" });
+    emit("settings-changed", { ...defaults, sttEngine: "whisper" });
+    ($('.tune[data-speaker="them"]') as HTMLElement).click(); // close
+    ($('.tune[data-speaker="them"]') as HTMLElement).click(); // reopen
+    expect($("#tune-popover .tune-whisper-only").hidden).toBe(true);
+  });
+});
+
+describe("hotkeys another program holds (PR 60 user report)", () => {
+  it("shows which hotkeys are taken at startup", async () => {
+    const warning = "快捷鍵 Ctrl+Alt+R（重新開始聆聽）被其他程式占用，暫時不能用；其他快捷鍵正常。可以到設定 → 快捷鍵換一組。";
+    await setup({
+      uiState: vi.fn(async () => ({ listening: false, clickThrough: false, settingsBackup: null, hotkeyWarning: warning })),
+      secretStatus: vi.fn(async () => ({ anthropic: "stored" as const, deepgram: "stored" as const })),
+    });
+    expect($("#banner").hidden).toBe(false);
+    expect($("#banner").textContent).toContain("Ctrl+Alt+R（重新開始聆聽）");
+  });
+
+  it("keeps the hotkey warning next to the other startup notices", async () => {
+    await setup({
+      uiState: vi.fn(async () => ({ listening: false, clickThrough: false, settingsBackup: "C:\\x.bak", hotkeyWarning: "快捷鍵 Ctrl+Alt+R 被其他程式占用" })),
+    });
+    const text = $("#banner").textContent!;
+    expect(text).toContain("設定檔損毀");
+    expect(text).toContain("Ctrl+Alt+R");
+    expect(text).toContain("尚未設定 Anthropic 金鑰");
+    expect($("#banner").classList.contains("error")).toBe(true);
+  });
+
+  it("shows the warning save_settings returns after the settings form closes", async () => {
+    const warning = "快捷鍵 Ctrl+Alt+R（重新開始聆聽）被其他程式占用";
+    const { app } = await setup({
+      saveSettings: vi.fn(async () => warning),
+      uiState: vi.fn(async () => ({ listening: true, clickThrough: false, settingsBackup: null })),
+    });
+    await app.openSettings();
+    expect(await app.saveSettings()).toBe(true);
+    expect($("#banner").hidden).toBe(false);
+    expect($("#banner").textContent).toContain("Ctrl+Alt+R");
+    expect($("#banner").textContent).not.toContain("下次開始聆聽");
+  });
+});
+
+describe("what the AI saw (F9.17, user report: 分析螢幕 ignored the code)", () => {
+  it("🖼 shows the screenshot sent with the answer, per history entry", async () => {
+    const { requests } = await setup();
+    expect($("#btn-shot").hidden).toBe(true);
+    $("#actions [data-mode=assist]").click();
+    await vi.waitFor(() => expect($("#answer").innerHTML).toContain("<strong>"));
+    expect(requests).toHaveLength(1);
+    expect($("#btn-shot").hidden).toBe(false);
+    expect($("#shot-preview").hidden).toBe(true);
+    $("#btn-shot").click();
+    expect($("#shot-preview").hidden).toBe(false);
+    expect(($("#shot-preview") as HTMLImageElement).src).toBe("data:image/jpeg;base64,SU1H");
+    $("#shot-preview").click();
+    expect($("#shot-preview").hidden).toBe(true);
+    // An answer without a screenshot (摘要) has no 🖼; going back shows it again.
+    $("#actions [data-mode=summary]").click();
+    $("#ask").dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(requests).toHaveLength(2));
+    await vi.waitFor(() => expect($("#history-pos").textContent).toBe("2/2"));
+    expect($("#btn-shot").hidden).toBe(true);
+    $("#btn-prev").click();
+    expect($("#btn-shot").hidden).toBe(false);
+  });
+});
+
+describe("meeting screen (UX §9.2)", () => {
+  it("one header row of icons, one row of one-click actions, no layout controls", async () => {
+    await setup();
+    const header = [...document.querySelectorAll("header button")].map((b) => b.textContent);
+    expect(header).toEqual(["🎙", "⚡", "👁", "⚙", "—", "✕"]);
+    const actions = [...document.querySelectorAll("#actions button")].map((b) => b.textContent);
+    expect(actions).toEqual(["回答", "摘要", "反問", "⬇", "🗑"]);
+    expect(($("#preset") as HTMLSelectElement).options[1].textContent).toBe("技術面試");
+    for (const gone of ["#controls", "#btn-layout", "#layout-menu", "#session-menu", "#code", "[data-mode=screen]", "#meters #btn-listen", "#attach-screen"]) {
+      expect(document.querySelector(`#main-view ${gone}, header ${gone}`), gone).toBeNull();
+    }
+    // Meters and the status line live on the settings page now.
+    expect($("#meters").closest("#settings-view")).not.toBeNull();
+    // Buttons say their hotkey on hover.
+    expect($("#actions [data-mode=assist]").title).toContain("Ctrl+Shift+Alt+Enter");
+    expect($("#actions [data-mode=summary]").title).toContain("Ctrl+Shift+Alt+S");
+    expect($("#actions [data-mode=followup]").title).toContain("Ctrl+Shift+Alt+Q");
+    expect($("#btn-prev").title).toContain("Ctrl+Shift+Alt+,");
+  });
+
+  it("every in-meeting hotkey does its action without focus", async () => {
+    const { emit, requests } = await setup(undefined, ["第一則"]);
+    emit("hotkey", "summary");
+    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0].body.messages[0].content.at(-1).text).toContain("待辦事項");
+    emit("hotkey", "followup");
+    await vi.waitFor(() => expect(requests).toHaveLength(2));
+    expect(requests[1].body.messages.at(-1).content.at(-1).text).toContain("問對方");
+    await vi.waitFor(() => expect($("#history-pos").textContent).toBe("2/2"));
+    emit("hotkey", "prevAnswer");
+    expect($("#history-pos").textContent).toBe("1/2");
+    emit("hotkey", "nextAnswer");
+    expect($("#history-pos").textContent).toBe("2/2");
+    const box = $("#answer");
+    box.scrollTop = 0;
+    emit("hotkey", "scrollDown");
+    emit("hotkey", "scrollUp"); // jsdom has no layout; checks they do not throw
+    expect($("#transcript-pane").classList.contains("expanded")).toBe(false);
+    emit("hotkey", "toggleTranscript");
+    expect($("#transcript-pane").classList.contains("expanded")).toBe(true);
+  });
+
+  it("the transcript shows 1–2 lines and expands; remembered per mode (一般會議 starts expanded)", async () => {
+    const { app, backend } = await setup();
+    const pane = $("#transcript-pane");
+    expect(pane.classList.contains("expanded")).toBe(false);
+    $("#btn-transcript").click();
+    expect(pane.classList.contains("expanded")).toBe(true);
+    expect($("#btn-transcript").getAttribute("aria-expanded")).toBe("true");
+    await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalled());
+    expect(app.settings.modeOverrides.interview?.transcriptExpanded).toBe(true);
+    await app.switchMode("meeting");
+    expect(pane.classList.contains("expanded")).toBe(true); // meeting default
+    expect(app.settings.autoAnswer).toBe(false); // meeting default: auto answer off
+    $("#btn-transcript").click();
+    await app.switchMode("coding");
+    expect(pane.classList.contains("expanded")).toBe(false);
+    expect(app.settings.autoAnswer).toBe(true);
+    await app.switchMode("meeting");
+    expect(pane.classList.contains("expanded")).toBe(false); // the user's choice for meeting
+    await app.switchMode("interview");
+    expect(pane.classList.contains("expanded")).toBe(true);
+  });
+
+  it("a quick second press of the transcript key flips it back before the first save returns", async () => {
+    let release!: () => void;
+    const { emit } = await setup({ saveSettings: vi.fn(() => new Promise<void>((r) => (release = r))) });
+    emit("hotkey", "toggleTranscript");
+    emit("hotkey", "toggleTranscript");
+    expect($("#transcript-pane").classList.contains("expanded")).toBe(false);
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    release();
+  });
+
+  it("the settings page has the per-mode switches; 自動回答 off in one mode stays in that mode", async () => {
+    const { app } = await setup();
+    $("#btn-settings").click();
+    await vi.waitFor(() => expect($("#settings-view").hidden).toBe(false));
+    const field = (n: string) => ($("#settings-form") as HTMLFormElement).elements.namedItem(n) as HTMLInputElement;
+    expect(field("attachScreen").checked).toBe(true);
+    field("attachScreen").checked = false;
+    field("attachScreen").dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(app.settings.modeOverrides.interview?.attachScreen).toBe(false));
+    const preset = $("#settings-preset") as HTMLSelectElement;
+    preset.value = "sales";
+    preset.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(app.settings.promptPreset).toBe("sales"));
+    expect(field("attachScreen").checked).toBe(true);
+    expect(($("#preset") as HTMLSelectElement).value).toBe("sales");
+  });
+
+  it("tells the user once that the hotkeys moved", async () => {
+    await setup({
+      uiState: vi.fn(async () => ({ listening: false, clickThrough: false, settingsBackup: null, hotkeysMigrated: true })),
+    });
+    expect($("#banner").textContent).toContain("快捷鍵改成 Ctrl+Shift+Alt + 字母，設定頁可以改回來");
+  });
+});
+
+describe("hotkey settings (UX §9.2a)", () => {
+  async function openHotkeys() {
+    const ctx = await setup();
+    $("#btn-settings").click();
+    await vi.waitFor(() => expect($("#settings-view").hidden).toBe(false));
+    const row = (a: string) => document.querySelector<HTMLElement>(`.hotkey-row[data-action="${a}"]`)!;
+    const input = (a: string) => row(a).querySelector<HTMLInputElement>("input:not([type=checkbox])")!;
+    const scope = (a: string) => row(a).querySelector<HTMLInputElement>("input[type=checkbox]")!;
+    return { ...ctx, row, input, scope };
+  }
+
+  it("each key has 只在聆聽中; 開始 / 停止聆聽 is always on", async () => {
+    const { scope, backend } = await openHotkeys();
+    expect(scope("assist").checked).toBe(true);
+    expect(scope("toggleStealth").checked).toBe(false);
+    expect(scope("toggleListening").checked).toBe(false);
+    expect(scope("toggleListening").disabled).toBe(true);
+    scope("toggleStealth").checked = true;
+    scope("assist").checked = false;
+    ($("#settings-form") as HTMLFormElement).dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalled());
+    const saved = (backend.saveSettings as ReturnType<typeof vi.fn>).mock.calls[0][0] as Settings;
+    expect(saved.hotkeysListeningOnly).toEqual({ toggleStealth: true, assist: false });
+  });
+
+  it("marks duplicates red and known conflicts yellow, live", async () => {
+    const { row, input } = await openHotkeys();
+    expect(document.querySelectorAll(".hotkey-row.dup")).toHaveLength(0);
+    // The arrow keys are a known JetBrains / Teams conflict out of the box.
+    expect(row("moveUp").classList.contains("conflict")).toBe(true);
+    expect(row("moveUp").textContent).toContain("Teams");
+    input("summary").value = "Ctrl+Shift+Alt+Q";
+    input("summary").dispatchEvent(new Event("input"));
+    expect(row("summary").classList.contains("dup")).toBe(true);
+    expect(row("summary").textContent).toContain("和「反問」重複");
+    expect(row("followup").classList.contains("dup")).toBe(true);
+    input("summary").value = "Ctrl+Shift+Alt+L";
+    input("summary").dispatchEvent(new Event("input"));
+    expect(row("summary").classList.contains("dup")).toBe(false);
+    expect(row("summary").classList.contains("conflict")).toBe(true);
+    expect(row("summary").textContent).toContain("VS Code");
+  });
+});
+
+describe("answers with code (UX §9.2b, §9.2c)", () => {
+  const coding = [
+    "### 思路\n**用雜湊表記住看過的數，一次掃描。**\n- 先查再存\n\n",
+    "### 程式碼\n```python\ndef two_sum(nums, t):\n    seen = {}\n```\n\n",
+    "### 複雜度\n時間 O(n)、空間 O(n)\n\n### 測試\n- [3,3], 6 → [0,1]（重複值）\n",
+  ];
+
+  const codingMode = { getSettings: vi.fn(async () => ({ ...structuredClone(defaults), promptPreset: "coding" as const })) };
+  const labels = () => [...document.querySelectorAll("#answer .sec-label")].map((l) => l.textContent);
+
+  it("splits a coding answer into 思路 / 程式碼 / 複雜度 / 測試 with code inline and a copy button", async () => {
+    const { copied } = await setup(codingMode, coding);
+    $("#actions [data-mode=assist]").click();
+    await vi.waitFor(() => expect(labels()).toEqual(["思路", "程式碼", "複雜度", "測試"]));
+    // The pinned line is a direct child of .coding, so it sticks for the whole answer.
+    const pin = $("#answer .coding > .pin");
+    expect(pin.querySelector(".say")!.textContent).toBe("用雜湊表記住看過的數，一次掃描。");
+    expect(pin.textContent).not.toContain("先查再存"); // only the bold line
+    expect($("#answer .sec-approach").textContent).toContain("先查再存");
+    expect(document.querySelectorAll("#answer .pin")).toHaveLength(1);
+    const copy = $("#answer .sec-code pre .copy-code");
+    copy.click();
+    await vi.waitFor(() => expect(copied.at(-1)).toContain("def two_sum"));
+  });
+
+  it("accepts English headings", async () => {
+    await setup(codingMode, ["## Approach\n**Hash map.**\n\n## Code\n```js\nf()\n```\n\n## Complexity\nO(n)\n\n## Tests\n- [] → []\n"]);
+    $("#actions [data-mode=assist]").click();
+    await vi.waitFor(() => expect(labels()).toEqual(["思路", "程式碼", "複雜度", "測試"]));
+  });
+
+  it("falls back to Markdown when the first line is not a heading", async () => {
+    await setup(codingMode, ["**結論先講**：這是概念題。\n", "### 思路\n不會變成分區\n"]);
+    $("#actions [data-mode=assist]").click();
+    await vi.waitFor(() => expect($("#answer").textContent).toContain("不會變成分區"));
+    expect(document.querySelector("#answer .coding")).toBeNull();
+    expect($("#answer h3").textContent).toBe("思路");
+  });
+
+  it("waits for the first full line before choosing, then never reflows", async () => {
+    const { app } = await setup(codingMode, ["### 思", "路\n**一句話**\n", "\n### 程式碼\n```py\nx\n```\n"]);
+    const layouts: (string | null)[] = [];
+    const render = (app as unknown as { renderAnswer: () => void }).renderAnswer.bind(app);
+    (app as unknown as { renderAnswer: () => void }).renderAnswer = () => {
+      render();
+      layouts.push(document.querySelector("#answer .coding") ? "sections" : "markdown");
+    };
+    $("#actions [data-mode=assist]").click();
+    await vi.waitFor(() => expect(labels()).toEqual(["思路", "程式碼"]));
+    // Half a heading shows as plain text; from the first full line on it is sections only.
+    expect(layouts[0]).toBe("markdown");
+    const first = layouts.indexOf("sections");
+    expect(layouts.slice(first).every((l) => l === "sections")).toBe(true);
+  });
+
+  it("a fix shows removed and added lines and copies only the new ones", async () => {
+    const { copied } = await setup(codingMode, [
+      "### 問題\n**第 4 行先存再查，[3,3] 會回傳 [0,0]。**\n\n### 改成（取代第 4–5 行）\n```diff\n-    seen[n] = i\n-    if t - n in seen:\n+    if t - n in seen:\n+        return [seen[t - n], i]\n+    seen[n] = i\n```\n",
+    ]);
+    $("#actions [data-mode=assist]").click();
+    await vi.waitFor(() => expect(document.querySelectorAll("#answer .diff-add")).toHaveLength(3));
+    expect(document.querySelectorAll("#answer .diff-del")).toHaveLength(2);
+    expect($("#answer .sec-fix .sec-label").textContent).toBe("改成（取代第 4–5 行）");
+    const copy = $("#answer .sec-fix .copy-code");
+    expect(copy.textContent).toBe("複製新的行");
+    copy.click();
+    await vi.waitFor(() => expect(copied.at(-1)).toBe("    if t - n in seen:\n        return [seen[t - n], i]\n    seen[n] = i"));
+  });
+
+  it("the section layout is only for technical-interview answers and questions", async () => {
+    const { app, requests } = await setup(undefined, ["### 問題\n**客戶的問題是價格。**\n"]);
+    $("#actions [data-mode=assist]").click();
+    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    await vi.waitFor(() => expect($("#answer h3")?.textContent).toBe("問題"));
+    expect(document.querySelector("#answer .coding")).toBeNull();
+    // 摘要 in the coding mode stays Markdown too.
+    await app.switchMode("coding");
+    $("#actions [data-mode=summary]").click();
+    await vi.waitFor(() => expect(requests).toHaveLength(2));
+    await vi.waitFor(() => expect($("#answer h3")?.textContent).toBe("問題"));
+    expect(document.querySelector("#answer .coding")).toBeNull();
+    // 回答 in the coding mode uses it, and going back in history keeps each answer's own layout.
+    $("#actions [data-mode=assist]").click();
+    await vi.waitFor(() => expect(document.querySelector("#answer .coding")).not.toBeNull());
+    $("#btn-prev").click();
+    expect(document.querySelector("#answer .coding")).toBeNull();
+  });
+
+  it("a diff without +/- lines copies the whole block", async () => {
+    const { copied } = await setup(codingMode, ["### 改成\n```diff\nfoo()\n```\n"]);
+    $("#actions [data-mode=assist]").click();
+    await vi.waitFor(() => expect(document.querySelector("#answer .copy-code")).not.toBeNull());
+    $("#answer .copy-code").click();
+    await vi.waitFor(() => expect(copied.at(-1)).toBe("foo()"));
+  });
+
+  it("code in an ordinary answer stays inline with its own copy button", async () => {
+    await setup(undefined, ["**用 RAII。**\n\n```cpp\nstd::lock_guard g(m);\n```\n"]);
+    $("#actions [data-mode=assist]").click();
+    await vi.waitFor(() => expect(document.querySelectorAll("#answer pre .copy-code")).toHaveLength(1));
+    expect($("#answer pre .copy-code").textContent).toBe("複製");
+  });
+});
+
+describe("notice line (UX §9.2 item 2, §9.5)", () => {
+  it("a microphone that never picked anything up shows a notice that opens the tuning panel", async () => {
+    const { app, emit } = await setup({ getSettings: vi.fn(async () => ({ ...structuredClone(defaults), captureMic: true })) });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      emit("listening", true);
+      emit("audio-level", { speaker: "me", level: 0.0005, threshold: 0 });
+      expect($("#notice").hidden).toBe(true);
+      vi.advanceTimersByTime(App.LOW_MIC_MS + 1000);
+      emit("audio-level", { speaker: "me", level: 0.0005, threshold: 0 });
+      expect($("#notice").textContent).toBe("麥克風收音很小，點這裡調整");
+    } finally {
+      vi.useRealTimers();
+    }
+    $("#notice").click();
+    await vi.waitFor(() => expect($("#settings-view").hidden).toBe(false));
+    expect($("#tune-popover").hidden).toBe(false);
+    expect($("#tune-popover .tune-title").textContent).toContain("麥克風");
+    expect(app.listening).toBe(true);
+  });
+
+  it("a noise-suppressed mic that went quiet after the user spoke is not flagged (review 🟡5)", async () => {
+    const { emit } = await setup({ getSettings: vi.fn(async () => ({ ...structuredClone(defaults), captureMic: true })) });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      emit("listening", true);
+      emit("audio-level", { speaker: "me", level: 0.02, threshold: 0 }); // the user said something once
+      emit("transcript", { speaker: "me", text: "好", isFinal: true, start: 0, duration: 1 });
+      vi.advanceTimersByTime(App.LOW_MIC_MS * 3); // then only the other side talks
+      emit("transcript", { speaker: "them", text: "很長的題目", isFinal: true, start: 1, duration: 1 });
+      emit("audio-level", { speaker: "me", level: 0, threshold: 0 });
+      expect($("#notice").hidden).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("no transcript while there is sound: offers to listen again, keeping the transcript", async () => {
+    const { emit, backend } = await setup();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      emit("listening", true);
+      emit("transcript", { speaker: "them", text: "第一句", isFinal: true, start: 0, duration: 1 });
+      vi.advanceTimersByTime(App.STALL_MS + 1000);
+      emit("audio-level", { speaker: "them", level: 0.2, threshold: 0 });
+      expect($("#notice").textContent).toBe("辨識好像停住了，點這裡重新聽（逐字稿會保留）");
+    } finally {
+      vi.useRealTimers();
+    }
+    $("#notice").click();
+    await vi.waitFor(() => expect(backend.startListening).toHaveBeenCalled());
+    expect(backend.stopListening).toHaveBeenCalled();
+    expect($("#transcript").textContent).toContain("第一句");
+    emit("transcript", { speaker: "them", text: "第二句", isFinal: true, start: 1, duration: 1 });
+    expect($("#notice").hidden).toBe(true);
+  });
+
+  it("silence is not a stall", async () => {
+    const { emit } = await setup();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      emit("listening", true);
+      vi.advanceTimersByTime(App.STALL_MS * 3);
+      emit("audio-level", { speaker: "them", level: 0.0001, threshold: 0 });
+      expect($("#notice").hidden).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("setup wizard (#13, F9.15, UX §3.3)", () => {
+  const fresh = (patch: Partial<Settings> = {}) => vi.fn(async () => ({ ...structuredClone(defaults), setupCompleted: false, ...patch }));
+  const saves = (backend: Backend) => (backend.saveSettings as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0] as Settings);
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  const click = async (sel: string) => {
+    $(sel).click();
+    await flush();
+    await flush();
+  };
+
+  it("opens on first run without a key, in place of the main view", async () => {
+    const { app } = await setup({ getSettings: fresh() });
+    expect(app.wizard.isOpen).toBe(true);
+    expect($("#wizard-view").hidden).toBe(false);
+    expect($("#main-view").hidden).toBe(true);
+    expect($("header .tools").hidden).toBe(true);
+    expect($("#wizard-count").textContent).toBe("1 / 5");
+    expect($("#wizard-back").hidden).toBe(true);
+    expect($("#banner").textContent).not.toContain("尚未設定 Anthropic 金鑰");
+  });
+
+  it("does not open for a user who has a key (stored or env) or finished it", async () => {
+    for (const anthropic of ["stored", "env"] as const) {
+      const { app } = await setup({
+        getSettings: fresh(),
+        secretStatus: vi.fn(async () => ({ anthropic, deepgram: "missing" as const })),
+      });
+      expect(app.wizard.isOpen).toBe(false);
+      expect($("#main-view").hidden).toBe(false);
+    }
+    const { app } = await setup({ getSettings: fresh({ setupCompleted: true }) });
+    expect(app.wizard.isOpen).toBe(false);
+    expect($("#banner").textContent).toContain("尚未設定 Anthropic 金鑰");
+  });
+
+  it("step 1: 下一步 stores the typed key, 略過 writes nothing", async () => {
+    const { backend } = await setup({ getSettings: fresh() });
+    await click("#wizard-skip");
+    expect(backend.setSecret).not.toHaveBeenCalled();
+    expect($("#wizard-count").textContent).toBe("2 / 5");
+    await click("#wizard-back");
+    ($("#wz-key-anthropic") as HTMLInputElement).value = " sk-ant-new ";
+    await click("#wizard-next");
+    expect(backend.setSecret).toHaveBeenCalledWith("anthropic", "sk-ant-new");
+    expect(saves(backend)).toEqual([]);
+  });
+
+  it("step 1: 測試 checks the typed key without spending tokens", async () => {
+    await setup({ getSettings: fresh() });
+    ($("#wz-key-anthropic") as HTMLInputElement).value = "sk-ant-typed";
+    // The fake fetch answers the models lookup with a streaming body, which the SDK rejects:
+    // the result line must still say whether it worked.
+    await click("#wz-test-key");
+    await vi.waitFor(() => expect($("#wz-test-status").textContent).toMatch(/^[✓✗]/));
+  });
+
+  it("step 2: suggests a model from the GPU and writes engine + model + Deepgram key", async () => {
+    const { backend } = await setup({
+      getSettings: fresh({ whisperModel: "large-v3-turbo-q5" }),
+      detectGpu: vi.fn(async () => "NVIDIA GeForce RTX 3060"),
+    });
+    await click("#wizard-skip");
+    expect($("#wz-gpu").textContent).toContain("RTX 3060");
+    expect($("#wz-gpu").textContent).toContain("small");
+    // The large model is not downloaded, so the suggestion is preselected.
+    expect(($("#wz-whisper-model") as HTMLSelectElement).value).toBe("small");
+    expect($("#wz-download").hidden).toBe(true); // small is installed
+    const whisper = document.querySelector<HTMLInputElement>('input[name="wz-engine"][value="whisper"]')!;
+    whisper.checked = true;
+    whisper.dispatchEvent(new Event("change"));
+    ($("#wz-key-deepgram") as HTMLInputElement).value = "dg-key";
+    await click("#wizard-next");
+    expect(backend.setSecret).toHaveBeenCalledWith("deepgram", "dg-key");
+    expect(saves(backend).at(-1)).toMatchObject({ sttEngine: "whisper", whisperModel: "small" });
+    expect($("#wizard-count").textContent).toBe("3 / 5");
+  });
+
+  it("step 2: without a GPU suggests base and offers its download", async () => {
+    const { backend } = await setup({ getSettings: fresh({ whisperModel: "large-v3-turbo-q5" }) });
+    await click("#wizard-skip");
+    expect($("#wz-gpu").textContent).toContain("base");
+    expect(($("#wz-whisper-model") as HTMLSelectElement).value).toBe("base");
+    expect($("#wz-download").hidden).toBe(false);
+    await click("#wz-download");
+    expect(backend.downloadModel).toHaveBeenCalledWith("base");
+  });
+
+  it("opening while listening stops it, so the device test and trial use the wizard's devices (review 🟠1)", async () => {
+    const { app, backend, emit } = await setup();
+    emit("listening", true);
+    await app.wizard.open();
+    expect(backend.stopListening).toHaveBeenCalledOnce();
+    expect($("#banner").textContent).toContain("已停止聆聽");
+  });
+
+  it("step 3 while listening (always-on hotkey) shows no meters from the session's devices", async () => {
+    const { backend, emit } = await setup({ getSettings: fresh() });
+    await click("#wizard-skip");
+    await click("#wizard-skip");
+    await vi.waitFor(() => expect(backend.startLevelTest).toHaveBeenCalledOnce());
+    emit("listening", true);
+    await vi.waitFor(() => expect(backend.stopLevelTest).toHaveBeenCalled());
+    expect($('.wz-meter[data-speaker="them"] .hint').textContent).toContain("聆聽中無法測試裝置");
+    emit("audio-level", { speaker: "them", level: 0.1, threshold: 0 });
+    expect($('.wz-meter[data-speaker="them"] .hint').textContent).not.toContain("有收到聲音");
+    emit("listening", false);
+    await vi.waitFor(() => expect(backend.startLevelTest).toHaveBeenCalledTimes(2));
+  });
+
+  it("a slow device start is stopped after it finishes, not before (review 🟡2)", async () => {
+    const calls: string[] = [];
+    let release = () => {};
+    const { backend } = await setup({
+      getSettings: fresh(),
+      startLevelTest: vi.fn(async (out: string) => {
+        calls.push(`start ${out}`);
+        if (out === "耳機 (USB)") await new Promise<void>((r) => (release = r));
+        calls.push(`started ${out}`);
+      }),
+      stopLevelTest: vi.fn(async () => {
+        calls.push("stop");
+      }),
+    });
+    await click("#wizard-skip");
+    await click("#wizard-skip");
+    await vi.waitFor(() => expect(backend.startLevelTest).toHaveBeenCalledOnce());
+    const output = $("#wz-output-device") as HTMLSelectElement;
+    output.value = "耳機 (USB)";
+    output.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(calls).toContain("start 耳機 (USB)"));
+    $("#wizard-next").click();
+    await flush();
+    expect(calls.at(-1)).toBe("start 耳機 (USB)"); // the stop waits
+    release();
+    await vi.waitFor(() => expect(calls.at(-1)).toBe("stop"));
+    expect(calls.slice(-2)).toEqual(["started 耳機 (USB)", "stop"]);
+  });
+
+  it("device-test errors don't stay on the main screen after the wizard closes (review ⚪4)", async () => {
+    const { app, emit } = await setup({ getSettings: fresh() });
+    emit("stt-status", { speaker: "me", state: "error", message: "麥克風：裝置無法開啟" });
+    await app.wizard.close(false);
+    expect((app as unknown as { sttState: Record<string, unknown> }).sttState).toEqual({});
+  });
+
+  it("step 3: live meters without STT, a no-sound hint after 3 s, devices written on 下一步", async () => {
+    const { backend, emit } = await setup({ getSettings: fresh() });
+    await click("#wizard-skip");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      $("#wizard-skip").click();
+      await vi.waitFor(() => expect(backend.startLevelTest).toHaveBeenCalledWith("", null));
+      expect(backend.startListening).not.toHaveBeenCalled();
+      expect($('.wz-meter[data-speaker="me"]').hidden).toBe(true);
+      // Turning on the mic restarts the test with both devices.
+      const output = $("#wz-output-device") as HTMLSelectElement;
+      output.value = "耳機 (USB)";
+      ($("#wz-capture-mic") as HTMLInputElement).checked = true;
+      $("#wz-capture-mic").dispatchEvent(new Event("change"));
+      await vi.waitFor(() => expect(backend.startLevelTest).toHaveBeenLastCalledWith("耳機 (USB)", ""));
+      emit("audio-level", { speaker: "them", level: 0.1, threshold: 0 });
+      expect($('.wz-meter[data-speaker="them"] .hint').textContent).toContain("有收到聲音");
+      expect(($('.wz-meter[data-speaker="them"] .fill') as HTMLElement).style.width).not.toBe("0%");
+      await vi.advanceTimersByTimeAsync(3000);
+      expect($('.wz-meter[data-speaker="them"] .hint').textContent).toContain("有收到聲音");
+      expect($('.wz-meter[data-speaker="me"] .hint').textContent).toContain("沒收到聲音");
+    } finally {
+      vi.useRealTimers();
+    }
+    await click("#wizard-next");
+    expect(backend.stopLevelTest).toHaveBeenCalled();
+    expect(saves(backend).at(-1)).toMatchObject({ outputDevice: "耳機 (USB)", captureMic: true, inputDevice: "" });
+  });
+
+  it("step 4: a 10-second trial shows the transcript, stops by itself and never auto-answers", async () => {
+    const { app, backend, emit, requests } = await setup({ getSettings: fresh() });
+    for (let i = 0; i < 3; i++) await click("#wizard-skip");
+    expect($("#wizard-count").textContent).toBe("4 / 5");
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      $("#wz-trial").click();
+      await vi.waitFor(() => expect(backend.startListening).toHaveBeenCalled());
+      emit("listening", true);
+      emit("transcript", { speaker: "them", text: "請自我介紹一下？", isFinal: true, start: 0, duration: 1 });
+      expect($("#wz-trial-lines").textContent).toContain("請自我介紹一下");
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(backend.stopListening).toHaveBeenCalled();
+      expect($("#wz-trial-result").textContent).toContain("✓");
+      expect($("#wz-trial-fail").hidden).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+    await flush();
+    expect(requests).toHaveLength(0);
+    expect(app.wizard.step).toBe(3);
+  });
+
+  it("step 4: no text offers going back to the device step", async () => {
+    const { backend } = await setup({ getSettings: fresh() });
+    for (let i = 0; i < 3; i++) await click("#wizard-skip");
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      $("#wz-trial").click();
+      await vi.waitFor(() => expect(backend.startListening).toHaveBeenCalled());
+      await vi.advanceTimersByTimeAsync(10_000);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect($("#wz-trial-result").textContent).toContain("✗");
+    await click("#wz-trial-back");
+    expect($("#wizard-count").textContent).toBe("3 / 5");
+  });
+
+  it("step 4: leaving mid-trial stops listening, but not a session that was already running", async () => {
+    const { backend } = await setup({ getSettings: fresh() });
+    for (let i = 0; i < 3; i++) await click("#wizard-skip");
+    await click("#wz-trial");
+    await click("#wizard-back");
+    expect(backend.stopListening).toHaveBeenCalledTimes(1);
+
+    const run = await setup({
+      getSettings: fresh(),
+      uiState: vi.fn(async () => ({ listening: true, clickThrough: false, settingsBackup: null })),
+    });
+    // Opening stopped it once; listening is on again here (as after the always-on hotkey):
+    // the trial restarts it with the wizard's settings and leaves it on.
+    expect(run.backend.stopListening).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 3; i++) await click("#wizard-skip");
+    await click("#wz-trial");
+    expect(run.backend.stopListening).toHaveBeenCalledTimes(2);
+    expect(run.backend.startListening).toHaveBeenCalledOnce();
+    await click("#wizard-back");
+    expect(run.backend.stopListening).toHaveBeenCalledTimes(2);
+  });
+
+  it("step 5: stealth applies at once, the screenshot test shows a thumbnail, 完成 finishes", async () => {
+    const { app, backend } = await setup({ getSettings: fresh() });
+    for (let i = 0; i < 4; i++) await click("#wizard-skip");
+    expect($("#wizard-next").textContent).toBe("完成");
+    const box = $("#wz-stealth") as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    box.checked = false;
+    box.dispatchEvent(new Event("change"));
+    await flush();
+    expect(saves(backend).at(-1)).toMatchObject({ stealth: false });
+    await click("#wz-shot");
+    expect(($("#wz-shot-img") as HTMLImageElement).src).toBe("data:image/jpeg;base64,SU1H");
+    expect($("#wz-shot-status").textContent).toContain("隱身關閉中");
+    await click("#wizard-next");
+    expect(saves(backend).at(-1)).toMatchObject({ stealth: false, setupCompleted: true });
+    expect(app.wizard.isOpen).toBe(false);
+    expect($("#main-view").hidden).toBe(false);
+    expect($("header .tools").hidden).toBe(false);
+  });
+
+  it("skipping every step writes only setupCompleted", async () => {
+    const { backend } = await setup({ getSettings: fresh() });
+    for (let i = 0; i < 5; i++) await click("#wizard-skip");
+    expect(backend.setSecret).not.toHaveBeenCalled();
+    expect(saves(backend)).toEqual([{ ...defaults, setupCompleted: true }]);
+  });
+
+  it("closing early writes nothing; settings can run it again", async () => {
+    const { app, backend } = await setup({ getSettings: fresh() });
+    await click("#wizard-close");
+    expect(app.wizard.isOpen).toBe(false);
+    expect(saves(backend)).toEqual([]);
+    await app.openSettings();
+    await click("#btn-run-wizard");
+    expect(app.wizard.isOpen).toBe(true);
+    expect($("#settings-view").hidden).toBe(true);
+    expect($("#wizard-count").textContent).toBe("1 / 5");
+  });
+
+  it("main-view hotkeys do nothing while the wizard is open", async () => {
+    const { app, backend, emit } = await setup({ getSettings: fresh() });
+    emit("hotkey", "assist");
+    emit("hotkey", "toggleTranscript");
+    await flush();
+    expect(backend.saveSettings).not.toHaveBeenCalled();
+    expect($("#transcript-pane").classList.contains("expanded")).toBe(false);
+    await app.wizard.close(false);
+    emit("hotkey", "toggleTranscript");
+    expect($("#transcript-pane").classList.contains("expanded")).toBe(true);
+  });
+
 });
