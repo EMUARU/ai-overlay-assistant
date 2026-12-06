@@ -59,7 +59,7 @@ graph LR
     pr["prompt.ts<br/>系統提示詞、每輪內容"]
     llm["llm.ts<br/>@anthropic-ai/sdk 串流"]
     md["markdown.ts<br/>marked + DOMPurify"]
-    lay["layout.ts<br/>區塊版面（localStorage）"]
+    lay["modes.ts / hotkeys.ts / codingLayout.ts<br/>模式設定、快捷鍵檢查、程式題排版"]
     api["api.ts<br/>Backend 介面（invoke / listen）"]
   end
   subgraph rust["Tauri 程序（Rust）"]
@@ -163,7 +163,7 @@ sequenceDiagram
   AA->>AA: 等停頓（預設 1.2 s）<br/>對方繼續說 → 重新計時；我開始說 → 取消
   AA->>APP: 觸發（冷卻 5 s）
   APP->>R: 擷取畫面
-  R-->>APP: JPEG（長邊 ≤ 1568 px）
+  R-->>APP: JPEG（長邊 ≤ 2576 px、≤ 4784 視覺 token）
   APP->>P: 最近逐字稿 + 背景資料 + 偵測到的問題 + 截圖 + 情境
   P-->>APP: system + messages
   APP->>C: messages.stream（預設 claude-opus-5-5，effort low）
@@ -225,7 +225,7 @@ graph LR
 | #14 聰明自動回答 | 擴充 `autoAnswer.ts`：寒暄 / 收音確認排除、多句問題合併、「我再補充」延後；`tests/fixtures/questions.json` | 不變（仍是本機規則）。若要加 LLM 二次判斷 → 每次觸發多一次 Claude 呼叫 | 加 LLM 判斷才需要 |
 | #15 對話記憶 | `src/memory.ts`：本場問答摘要（字數上限）；`prompt.ts` 帶入 | 每次請求多帶摘要文字；只在記憶體，「清除」重置 | 否 |
 | #16 匯入 PDF | `overlay-core` 新模組（PDF / TXT / MD 文字抽取）+ 一個命令 | 檔案只在本機讀取，抽出的文字存進背景資料設定 | 是：PDF 函式庫選擇（Rust 端 vs. 前端 pdf.js；授權、體積、安全性） |
-| #17 精簡模式 | `layout.ts` 加模式；`lib.rs` 調整視窗大小；新快捷鍵 | 無 | 否 |
+| #17 精簡模式 | `app.ts` / `styles.css` 加模式；`lib.rs` 調整視窗大小；新快捷鍵 | 無 | 否 |
 | #18 會後報告 | `prompt.ts` 新模式（報告提示詞）；`app.ts` 顯示與匯出 | 整場逐字稿一次送 Claude（使用者按下才送） | 否 |
 | #19 模擬面試 | `src/mockInterview.ts`（出題 → 聽我回答 → 評分狀態機） | 模擬模式下自動回答關閉；只用麥克風逐字稿 | 否 |
 | #20 即時翻譯 | `src/translate.ts`（節流佇列，只送「對方」定稿句） | 每句定稿多一次 Claude 呼叫（節流、可關） | 是：用 Claude 或 STT 供應商的翻譯（PRD Q3） |
@@ -257,7 +257,7 @@ graph LR
 | 品質屬性 | 目標 | 架構上怎麼達成 | 怎麼驗證 |
 |---|---|---|---|
 | 隱私 / 隱身 | 分享螢幕看不到視窗 | `WDA_EXCLUDEFROMCAPTURE`，每次顯示重套；工具視窗不進工作列（ADR 0002） | 冒煙測試截圖對照；實機驗收 |
-| 延遲 | SPEC N1 | 串流 STT；停頓計時在前端本機；effort low；截圖縮到 1568 px | 實機量測（測試策略 §5.1） |
+| 延遲 | SPEC N1 | 串流 STT；停頓計時在前端本機；effort low；截圖不超過 2576 px / 4784 token | 實機量測（測試策略 §5.1） |
 | 可靠度 | 斷線不需手動處理 | Deepgram 退避重連 + KeepAlive；裝置消失時退回預設裝置 | 模擬伺服器斷線測試 |
 | 安全 | 金鑰不外洩、模型輸出不能執行 | 認證管理員；CSP；DOMPurify | [威脅模型](THREAT-MODEL.md) |
 | 可測試性 | 邏輯可在 CI 跑 | `overlay-core` + 純 TS 模組；`Backend` 介面可替換 | CI 測試數量與覆蓋率（#27） |

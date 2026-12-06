@@ -9,112 +9,81 @@
     <div id="panel">
       <header data-tauri-drag-region>
         <span class="title" data-tauri-drag-region>AI Overlay</span>
-        <span id="status" class="status" data-tauri-drag-region></span>
         <span class="tools">
-          <button id="btn-listen" class="icon" title="開始 / 停止聆聽（Ctrl+Shift+L）">🎙</button>
-          <button id="btn-auto" class="icon" title="自動回答：對方問完問題時自動回答">⚡</button>
-          <button id="btn-stealth" class="icon" title="隱身模式（Ctrl+Shift+H）">👁</button>
-          <button id="btn-layout" class="icon" title="版面：選擇要顯示的區塊">▤</button>
-          <button id="btn-settings" class="icon" title="設定">⚙</button>
+          <button id="btn-listen" class="icon" aria-pressed="false">🎙</button>
+          <button id="btn-auto" class="icon" aria-pressed="false">⚡</button>
+          <button id="btn-stealth" class="icon" aria-pressed="true">👁</button>
+          <button id="btn-settings" class="icon" title="設定" aria-label="設定">⚙</button>
         </span>
         <span class="window-controls">
-          <button id="btn-minimize" class="win" title="最小化到系統匣（Ctrl+\ 或點系統匣圖示叫回）">—</button>
-          <button id="btn-maximize" class="win" title="最大化">□</button>
-          <button id="btn-close" class="win close" title="結束程式">✕</button>
+          <button id="btn-minimize" class="win" title="縮到系統匣（點系統匣圖示叫回）" aria-label="縮到系統匣">—</button>
+          <button id="btn-close" class="win close" title="結束程式" aria-label="結束程式">✕</button>
         </span>
       </header>
-      <div id="layout-menu" class="popover" hidden>
-        <div class="popover-title">顯示的區塊</div>
-        <label class="check"><input type="checkbox" data-pane="transcript" />逐字稿</label>
-        <label class="check"><input type="checkbox" data-pane="answer" />回答</label>
-        <label class="check"><input type="checkbox" data-pane="code" />程式碼（關閉時程式碼顯示在回答裡）</label>
-        <div class="muted">點區塊標題列收合 / 展開；拖曳區塊之間的分隔線調整高度。關閉的區塊會在下方出現「＋」按鈕，點一下叫回。</div>
-        <button type="button" id="btn-layout-reset" class="small">恢復預設版面</button>
-      </div>
+      <button type="button" id="notice" class="notice" role="status" hidden></button>
       <div id="banner" class="banner" hidden></div>
 
       <section id="main-view" class="view">
-        <button type="button" id="status-line" class="status-line" data-state="idle"></button>
-        <div id="meters" class="meters" hidden>
-          <div class="meter" data-speaker="them" title="系統聲音（對方）的音量；有聲音時會跳動">
-            <span class="who them">對方</span><span class="bar"><span class="fill"></span><span class="threshold" title="語音偵測門檻：音量超過這條線才算說話（本機 Whisper）"></span></span><button type="button" class="tune pane-btn" data-speaker="them" title="調整系統聲音（對方）的音量與靈敏度" aria-label="調整系統聲音（對方）的音量與靈敏度">🎚</button><span class="state"></span>
-          </div>
-          <div class="meter" data-speaker="me" title="麥克風（我）的音量">
-            <span class="who me">我</span><span class="bar"><span class="fill"></span><span class="threshold" title="語音偵測門檻：音量超過這條線才算說話（本機 Whisper）"></span></span><button type="button" class="tune pane-btn" data-speaker="me" title="調整麥克風（我）的音量與靈敏度" aria-label="調整麥克風（我）的音量與靈敏度">🎚</button><span class="state"></span>
-          </div>
-        </div>
-        <div id="tune-popover" class="popover tune-popover" hidden role="dialog" aria-label="音量與靈敏度">
-          <div class="tune-title"></div>
-          <label>音量（增益）<output class="tune-gain-value"></output>
-            <input type="range" class="tune-gain" min="0.5" max="8" step="0.1" />
-          </label>
-          <label>語音偵測靈敏度 <output class="tune-sens-value"></output>
-            <input type="range" class="tune-sens" min="1" max="10" step="1" />
-          </label>
-          <div class="muted tune-hint">說話時音量條要越過白線；收不到音就調高音量，雜音被當成說話就調低靈敏度。立即生效。</div>
-          <div class="row"><button type="button" class="small tune-reset">恢復預設</button></div>
-        </div>
         <div id="actions" class="actions">
-          <select id="preset" title="回答情境：決定 AI 的回答方式"></select>
-          <button data-mode="assist" class="primary" title="根據逐字稿和目前畫面給建議（Ctrl+Shift+Enter）">建議回答</button>
-          <button data-mode="screen" title="看目前螢幕上的題目、程式碼或文件來回答">分析螢幕</button>
-          <button data-mode="summary" title="整理目前為止的重點與待辦">摘要</button>
-          <button data-mode="followup" title="建議你可以反問的問題">追問</button>
+          <select id="preset" title="模式：決定 AI 的回答方式、逐字稿大小、自動回答與附畫面" aria-label="模式"></select>
+          <button data-mode="assist" class="primary">回答</button>
+          <button data-mode="summary">摘要</button>
+          <button data-mode="followup">反問</button>
           <span class="spacer"></span>
-          <button id="btn-export" class="icon" title="匯出：把逐字稿與所有回答複製成 Markdown">⤓</button>
-          <button id="btn-clear" class="icon" title="清除逐字稿與對話（Ctrl+Shift+R）">🗑</button>
+          <button id="btn-export" class="icon" title="匯出：把逐字稿與所有回答複製成 Markdown" aria-label="匯出">⬇</button>
+          <button id="btn-clear" class="icon" aria-label="清除">🗑</button>
         </div>
-        <div id="panes" class="panes">
-          <div class="pane" data-pane="transcript">
-            <div class="pane-head">
-              <button class="pane-collapse pane-btn" title="收合">▾</button>
-              <span class="pane-title">逐字稿</span>
-              <span class="pane-tools">
-                <button id="btn-tfont-down" class="pane-btn" title="縮小逐字稿字體">A−</button>
-                <button id="btn-tfont-up" class="pane-btn" title="放大逐字稿字體">A+</button>
-                <button class="pane-close pane-btn" title="關閉（下方的 ＋ 按鈕或標題列 ▤ 可叫回）">✕</button>
-              </span>
-            </div>
-            <div id="transcript" class="pane-body transcript" aria-live="polite"></div>
-          </div>
-          <div class="pane" data-pane="answer">
-            <div class="pane-head">
-              <button class="pane-collapse pane-btn" title="收合">▾</button>
-              <span class="pane-title">回答</span>
-              <span class="pane-tools">
-                <span class="history">
-                  <button id="btn-prev" class="pane-btn" title="上一個回答" disabled>◀</button>
-                  <span id="history-pos" class="muted"></span>
-                  <button id="btn-next" class="pane-btn" title="下一個回答" disabled>▶</button>
-                </span>
-                <button id="btn-copy" class="pane-btn" title="複製目前的回答">複製</button>
-                <button id="btn-font-down" class="pane-btn" title="縮小回答與程式碼字體">A−</button>
-                <button id="btn-font-up" class="pane-btn" title="放大回答與程式碼字體">A+</button>
-                <button class="pane-close pane-btn" title="關閉（下方的 ＋ 按鈕或標題列 ▤ 可叫回）">✕</button>
-              </span>
-            </div>
-            <div id="answer" class="pane-body answer markdown"></div>
-          </div>
-          <div class="pane" data-pane="code">
-            <div class="pane-head">
-              <button class="pane-collapse pane-btn" title="收合">▾</button>
-              <span class="pane-title">程式碼 <span class="pane-count"></span></span>
-              <span class="pane-tools">
-                <button class="pane-close pane-btn" title="關閉：程式碼改為顯示在回答裡（下方的 ＋ 按鈕或標題列 ▤ 可叫回）">✕</button>
-              </span>
-            </div>
-            <div id="code" class="pane-body code markdown"></div>
-          </div>
+        <div id="transcript-pane" class="pane transcript-pane">
+          <button type="button" id="btn-transcript" class="pane-head" aria-expanded="false" aria-controls="transcript"><span class="caret" aria-hidden="true">▸</span><span class="pane-title">逐字稿</span></button>
+          <div id="transcript" class="pane-body transcript" aria-live="polite"></div>
         </div>
-        <div id="pane-restore" class="pane-restore" hidden></div>
+        <div id="answer-pane" class="pane answer-pane">
+          <div class="pane-head">
+            <span class="pane-title">回答</span>
+            <span class="pane-tools">
+              <span class="history">
+                <button id="btn-prev" class="pane-btn" disabled aria-label="上一則回答">◀</button>
+                <span id="history-pos" class="muted"></span>
+                <button id="btn-next" class="pane-btn" disabled aria-label="下一則回答">▶</button>
+              </span>
+              <button id="btn-shot" class="pane-btn" title="看 AI 收到的畫面（確認題目有沒有截到）" aria-label="看 AI 收到的畫面" aria-expanded="false" hidden>🖼</button>
+              <button id="btn-copy" class="pane-btn" title="複製目前的回答">複製</button>
+            </span>
+          </div>
+          <img id="shot-preview" class="shot-preview" alt="這則回答附上的畫面（點一下收起）" hidden />
+          <div id="answer" class="pane-body answer markdown"></div>
+        </div>
         <form id="ask">
           <input id="prompt" placeholder="輸入問題，Enter 送出" autocomplete="off" />
-          <label class="chip" title="勾選後，你打的問題會連同目前螢幕畫面一起送給 AI（例如畫面上有題目時問「這題怎麼解？」）。建議回答、分析螢幕本來就會附上畫面。"><input type="checkbox" id="attach-screen" />📷 附上畫面</label>
           <button type="button" id="btn-stop" hidden>停止</button>
         </form>
+        <button type="button" id="resize-grip" class="resize-grip" title="拖曳調整視窗大小" aria-label="調整視窗大小">◢</button>
       </section>
 
       <section id="settings-view" class="view settings" hidden>
+        <div id="live-status" class="live-status">
+          <button type="button" id="status-line" class="status-line" data-state="idle"></button>
+          <div id="meters" class="meters" hidden>
+            <div class="meter" data-speaker="them" title="系統聲音（對方）的音量；有聲音時會跳動">
+              <span class="who them">對方</span><span class="bar"><span class="fill"></span><span class="threshold" title="語音偵測門檻：音量超過這條線才算說話（本機 Whisper）"></span></span><button type="button" class="tune pane-btn" data-speaker="them" title="調整系統聲音（對方）的音量與靈敏度" aria-label="調整系統聲音（對方）的音量與靈敏度">🎚</button><span class="state"></span>
+            </div>
+            <div class="meter" data-speaker="me" title="麥克風（我）的音量">
+              <span class="who me">我</span><span class="bar"><span class="fill"></span><span class="threshold" title="語音偵測門檻：音量超過這條線才算說話（本機 Whisper）"></span></span><button type="button" class="tune pane-btn" data-speaker="me" title="調整麥克風（我）的音量與靈敏度" aria-label="調整麥克風（我）的音量與靈敏度">🎚</button><span class="state"></span>
+            </div>
+          </div>
+          <div id="tune-popover" class="popover tune-popover" hidden role="dialog" aria-label="音量與靈敏度">
+            <div class="tune-title"></div>
+            <label>音量（增益）<output class="tune-gain-value"></output>
+              <input type="range" class="tune-gain" min="0.5" max="8" step="0.1" />
+            </label>
+            <label class="tune-sens-row">語音偵測靈敏度 <output class="tune-sens-value"></output>
+              <input type="range" class="tune-sens" min="1" max="10" step="1" />
+            </label>
+            <div class="muted tune-whisper-only" hidden>目前用 Deepgram：靈敏度只對本機 Whisper 有效，音量（增益）兩種都有效。</div>
+            <div class="muted tune-hint">說話時音量條要越過白線；收不到音就調高音量，雜音被當成說話就調低靈敏度。立即生效。</div>
+            <div class="row"><button type="button" class="small tune-reset">恢復預設</button></div>
+          </div>
+        </div>
         <form id="settings-form">
           <details open>
             <summary>金鑰（存在 Windows 認證管理員）</summary>
@@ -140,11 +109,12 @@
 
           <details open>
             <summary>AI 回答方式</summary>
-            <label>回答情境
+            <label>模式（和主畫面左上的下拉是同一個，立即生效）
               <select name="promptPreset" id="settings-preset"></select>
             </label>
             <p id="preset-description" class="muted"></p>
-            <label>自訂指示（會加在情境之後；選「自訂」時只用這段）
+            <label class="check"><input type="checkbox" name="attachScreen" />這個模式附上畫面：回答、自動回答、輸入框的問題都會附上截圖（立即生效）</label>
+            <label>自訂指示（會加在模式之後；選「自訂…」時只用這段）
               <textarea name="customPrompt" rows="4" placeholder="例如：回答要附一個我做過的專案當例子；數字用阿拉伯數字；先講結論。"></textarea>
             </label>
             <label>背景資料（履歷、職缺說明、會議議程）
@@ -170,7 +140,7 @@
 
           <details open>
             <summary>自動回答</summary>
-            <label class="check"><input type="checkbox" name="autoAnswer" />對方問完問題時自動截圖並回答（立即生效，和標題列 ⚡ 同一個開關）</label>
+            <label class="check"><input type="checkbox" name="autoAnswer" />這個模式自動回答：對方問完問題時自動回答（立即生效，和標題列 ⚡ 同一個開關；每個模式各自記住）</label>
             <label>問題結束後等待多久才回答（毫秒，越短越快、越長越不會打斷對方）
               <input type="number" name="autoAnswerDelayMs" min="300" max="5000" step="100" />
             </label>
@@ -199,7 +169,7 @@
             </label>
             <div class="row">
               <button type="button" id="btn-refresh-devices" class="small">重新整理裝置</button>
-              <span class="muted">開始聆聽後，主畫面上方的音量條會跳動，表示有收到聲音。</span>
+              <span class="muted">開始聆聽後，這一頁最上方的音量條會跳動，表示有收到聲音。</span>
             </div>
             <label>引擎
               <select name="sttEngine">
@@ -236,17 +206,17 @@
           <details open>
             <summary>隱身與外觀</summary>
             <label class="check"><input type="checkbox" name="stealth" />隱身模式：截圖、螢幕分享、錄影都看不到這個視窗（立即生效）</label>
-            <p class="muted">和標題列 👁 按鈕、Ctrl+Shift+H、系統匣選單是同一個開關。要自己截圖或錄影示範時暫時關掉，用完再打開。</p>
+            <p class="muted">和標題列 👁 按鈕、快捷鍵、系統匣選單是同一個開關。要自己截圖或錄影示範時暫時關掉，用完再打開。</p>
             <label>透明度 <span id="opacity-value"></span>
               <input type="range" name="opacity" min="0.3" max="1" step="0.05" />
             </label>
-            <label>回答字體大小（px，主畫面 A− / A+ 也能調） <input type="number" name="fontSize" min="11" max="22" step="1" /></label>
+            <label>回答字體大小（px，主畫面 Ctrl+滾輪也能調） <input type="number" name="fontSize" min="11" max="22" step="1" /></label>
             <label>逐字稿字體大小（px） <input type="number" name="transcriptFontSize" min="10" max="22" step="1" /></label>
           </details>
 
           <details>
             <summary>快捷鍵</summary>
-            <p class="muted">點一下欄位，直接按下想要的組合鍵（例如 Ctrl+Shift+H）就會自動填入；也可以手動輸入。</p>
+            <p class="muted">點一下欄位，直接按下想要的組合鍵就會自動填入；也可以手動輸入。勾「只在聆聽中」的鍵在停止聆聽時會還給其他程式。紅色 = 和其他動作重複（不能儲存）；黃色 = 和常用工具的預設鍵相同（可以儲存）。</p>
             <div id="hotkey-fields" class="hotkeys"></div>
             <div class="row"><button type="button" id="btn-reset-hotkeys" class="small">恢復預設快捷鍵</button></div>
           </details>

@@ -130,13 +130,17 @@ pub fn spawn(app: AppHandle, report: PathBuf) {
         std::thread::sleep(Duration::from_millis(200));
 
         let settings = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
-        let registered = crate::hotkeys::parse_all(&settings.hotkeys)
+        // Not listening: only the always-on keys are registered (UX §9.2a).
+        let (registered, expected) = crate::hotkeys::parse_all(&settings.hotkeys)
             .map(|list| {
-                list.iter()
+                let active = crate::hotkeys::active(&settings, &list, false);
+                let n = active
+                    .iter()
                     .filter(|(_, s)| app.global_shortcut().is_registered(*s))
-                    .count()
+                    .count();
+                (n, active.len())
             })
-            .unwrap_or(0);
+            .unwrap_or((0, 1));
 
         // Informational only: CI machines may have no monitor or audio device.
         let screen = match crate::screen::capture_at(100, 100) {
@@ -149,12 +153,8 @@ pub fn spawn(app: AppHandle, report: PathBuf) {
         let (visible, affinity, tool_window) = window_state(&app);
         let excluded = affinity == Some(EXCLUDE_FROM_CAPTURE);
         let exclusion_ok = exclusion.as_ref().map(|e| e.verified).unwrap_or(false);
-        let passed = frontend_ready
-            && visible
-            && excluded
-            && tool_window
-            && registered == crate::settings::Hotkeys::default().entries().len()
-            && exclusion_ok;
+        let passed =
+            frontend_ready && visible && excluded && tool_window && registered == expected && exclusion_ok;
         let body = json!({
             "passed": passed,
             "frontendReady": frontend_ready,

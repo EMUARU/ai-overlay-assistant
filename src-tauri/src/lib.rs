@@ -8,6 +8,7 @@ mod smoke;
 use overlay_core::models;
 use overlay_core::settings::{self, HotkeyAction, Settings, WhisperModel};
 use overlay_core::vision::EncodedImage;
+use overlay_core::window_state;
 use secrets::{SecretName, SecretSource};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -16,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 const WINDOW: &str = "overlay";
@@ -25,6 +26,10 @@ const MOVE_STEP: i32 = 60;
 pub struct AppState {
     settings: Mutex<Settings>,
     settings_path: PathBuf,
+    /// Last window position and size (window_state, UX §8.8).
+    window_path: PathBuf,
+    /// Bumped on every move / resize; a save runs once it stays put.
+    window_moves: Arc<std::sync::atomic::AtomicU64>,
     models_dir: PathBuf,
     /// Shortcut id -> action, for the global shortcut handler.
     shortcuts: Mutex<HashMap<u32, HotkeyAction>>,
@@ -36,8 +41,12 @@ pub struct AppState {
     download_cancel: Arc<AtomicBool>,
     downloading: AtomicBool,
     pub(crate) frontend_ready: AtomicBool,
+    /// Hotkeys another program holds (they are skipped), for the UI.
+    hotkey_warning: Mutex<Option<String>>,
     /// Set when the settings file was corrupt and moved aside at startup.
     settings_backup: Mutex<Option<PathBuf>>,
+    /// Hotkeys moved to the UX §9.2a scheme at this start (shown once).
+    hotkeys_migrated: bool,
     /// Tray menu checkbox mirroring the stealth setting.
     stealth_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
 }
@@ -183,6 +192,75 @@ fn move_overlay(app: &AppHandle, dx: i32, dy: i32) {
     }
 }
 
+fn monitor_rect(r: &tauri::PhysicalRect<i32, u32>) -> window_state::Rect {
+    window_state::Rect {
+        x: r.position.x,
+        y: r.position.y,
+        width: r.size.width,
+        height: r.size.height,
+    }
+}
+
+/// Open where the window was last time, if a monitor still shows it.
+fn restore_window_placement(app: &AppHandle, win: &WebviewWindow) {
+    let saved = window_state::load(&app.state::<AppState>().window_path);
+    place_window(win, saved);
+}
+
+fn place_window(win: &WebviewWindow, saved: Option<window_state::Rect>) {
+    let Ok(Some(primary)) = win.primary_monitor() else {
+        return;
+    };
+    let areas: Vec<window_state::Rect> = win
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| monitor_rect(m.work_area()))
+        .collect();
+    let rect = window_state::place(
+        saved,
+        &areas,
+        &monitor_rect(primary.work_area()),
+        primary.scale_factor(),
+    );
+    // Position first: moving onto a monitor with another DPI rescales the
+    // window, which would undo a size set before the move.
+    let _ = win.set_position(PhysicalPosition::new(rect.x, rect.y));
+    let _ = win.set_size(PhysicalSize::new(rect.width, rect.height));
+}
+
+/// Save once the window has stayed put for 500 ms (trailing debounce, so the
+/// final position of a drag is the one saved).
+fn schedule_window_save(app: &AppHandle) {
+    let moves = app.state::<AppState>().window_moves.clone();
+    let mine = moves.fetch_add(1, Ordering::SeqCst) + 1;
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        if moves.load(Ordering::SeqCst) == mine {
+            save_window_placement(&app);
+        }
+    });
+}
+
+/// Save the current position and size (not while maximized or minimized).
+fn save_window_placement(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let Ok(win) = overlay(app) else { return };
+    if win.is_maximized().unwrap_or(false) || win.is_minimized().unwrap_or(false) {
+        return;
+    }
+    if let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) {
+        let rect = window_state::Rect {
+            x: pos.x,
+            y: pos.y,
+            width: size.width,
+            height: size.height,
+        };
+        let _ = window_state::save(&state.window_path, &rect);
+    }
+}
+
 fn apply_click_through(app: &AppHandle, enabled: bool) -> Result<(), String> {
     let win = overlay(app)?;
     win.set_ignore_cursor_events(enabled).map_err(|e| e.to_string())?;
@@ -218,6 +296,12 @@ fn start_listening_inner(app: &AppHandle) -> Result<(), String> {
             return Err(e);
         }
     }
+    drop(session);
+    // Meeting hotkeys exist only while listening (UX §9.2a).
+    // Meeting keys are registered only now: a taken one is reported now (F2.6).
+    if let Ok(Some(warning)) = register_hotkeys(app, &settings, true) {
+        let _ = app.emit("app-error", warning);
+    }
     let _ = app.emit("listening", true);
     Ok(())
 }
@@ -228,8 +312,19 @@ fn stop_listening_inner(app: &AppHandle) {
     if old.is_some() {
         // Dropping joins the capture threads; engines finish asynchronously.
         drop(old);
+        if let Ok(settings) = state.settings.lock().map(|s| s.clone()) {
+            let _ = register_hotkeys(app, &settings, false);
+        }
+        // Its hotkey is gone now, so click-through must not stay on (UX §9.2a).
+        if state.click_through.load(Ordering::SeqCst) {
+            let _ = apply_click_through(app, false);
+        }
         let _ = app.emit("listening", false);
     }
+}
+
+fn is_listening(state: &AppState) -> bool {
+    state.session.lock().map(|s| s.is_some()).unwrap_or(false)
 }
 
 fn toggle_listening(app: &AppHandle) {
@@ -259,11 +354,17 @@ fn toggle_listening(app: &AppHandle) {
 fn on_hotkey(app: &AppHandle, action: HotkeyAction) {
     match action {
         HotkeyAction::ToggleOverlay => toggle_overlay(app),
-        HotkeyAction::Assist => {
+        HotkeyAction::Assist | HotkeyAction::Summary | HotkeyAction::Followup => {
             show_overlay(app, false);
             let _ = app.emit("hotkey", action);
         }
-        HotkeyAction::ClearSession => {
+        // Handled by the UI, which works without focus (UX §9.2a).
+        HotkeyAction::ClearSession
+        | HotkeyAction::ScrollUp
+        | HotkeyAction::ScrollDown
+        | HotkeyAction::PrevAnswer
+        | HotkeyAction::NextAnswer
+        | HotkeyAction::ToggleTranscript => {
             let _ = app.emit("hotkey", action);
         }
         HotkeyAction::ToggleListening => toggle_listening(app),
@@ -279,30 +380,20 @@ fn on_hotkey(app: &AppHandle, action: HotkeyAction) {
     }
 }
 
-/// Replace all registered hotkeys. On failure the previous set is restored.
-fn register_hotkeys(
-    app: &AppHandle,
-    new: &settings::Hotkeys,
-    old: Option<&settings::Hotkeys>,
-) -> Result<(), String> {
-    let parsed = hotkeys::parse_all(new).map_err(|e| e.join("；"))?;
+/// Register the hotkeys for the current state: "only while listening" keys
+/// only while listening (UX §9.2a), so other programs get them back.
+/// Err only when they don't parse; a combo another program holds is skipped
+/// (the rest still work) and reported in the Ok value.
+fn register_hotkeys(app: &AppHandle, settings: &Settings, listening: bool) -> Result<Option<String>, String> {
+    let parsed = hotkeys::parse_all(&settings.hotkeys).map_err(|e| e.join("；"))?;
+    let active = hotkeys::active(settings, &parsed, listening);
     let gs = app.global_shortcut();
     let state = app.state::<AppState>();
     let _ = gs.unregister_all();
-    let mut map = HashMap::new();
-    for (action, shortcut) in &parsed {
-        if let Err(e) = gs.register(*shortcut) {
-            let _ = gs.unregister_all();
-            let msg = format!("快捷鍵 {action:?} 註冊失敗（可能被其他程式占用）：{e}");
-            if let Some(old) = old {
-                let _ = register_hotkeys(app, old, None);
-            }
-            return Err(msg);
-        }
-        map.insert(shortcut.id(), *action);
-    }
+    let (map, warning) = hotkeys::register_each(&settings.hotkeys, &active, |s| gs.register(s));
     *state.shortcuts.lock().map_err(|_| "狀態鎖定失敗")? = map;
-    Ok(())
+    *state.hotkey_warning.lock().map_err(|_| "狀態鎖定失敗")? = warning.clone();
+    Ok(warning)
 }
 
 // ---- commands ------------------------------------------------------------------
@@ -313,19 +404,26 @@ fn get_settings(state: State<AppState>) -> Result<Settings, String> {
 }
 
 #[tauri::command]
-fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> Result<(), String> {
+/// Ok carries a warning when some new hotkeys are held by another program.
+fn save_settings(
+    app: AppHandle,
+    state: State<AppState>,
+    settings: Settings,
+) -> Result<Option<String>, String> {
     settings.validate().map_err(|e| e.join("；"))?;
     hotkeys::parse_all(&settings.hotkeys).map_err(|e| e.join("；"))?;
     let old = state.settings.lock().map_err(|_| "狀態鎖定失敗")?.clone();
-    if old.hotkeys != settings.hotkeys {
-        register_hotkeys(&app, &settings.hotkeys, Some(&old.hotkeys))?;
-    }
-    if let Err(e) = settings::save(&state.settings_path, &settings) {
-        if old.hotkeys != settings.hotkeys {
-            let _ = register_hotkeys(&app, &old.hotkeys, None);
-        }
-        return Err(e.to_string());
-    }
+    settings::save(&state.settings_path, &settings).map_err(|e| e.to_string())?;
+    // Parsing was checked above, so only a taken combo can be reported. The UI
+    // shows it from the return value (an event would be cleared by the form).
+    let warning =
+        if old.hotkeys != settings.hotkeys || old.hotkeys_listening_only != settings.hotkeys_listening_only {
+            register_hotkeys(&app, &settings, is_listening(&state))
+                .ok()
+                .flatten()
+        } else {
+            None
+        };
     *state.settings.lock().map_err(|_| "狀態鎖定失敗")? = settings.clone();
     // Gain and sensitivity apply at once, also to a running session.
     state.tunings.apply(&settings);
@@ -333,7 +431,7 @@ fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> 
         apply_stealth(&app, settings.stealth);
     }
     let _ = app.emit("settings-changed", settings);
-    Ok(())
+    Ok(warning)
 }
 
 #[derive(Serialize)]
@@ -399,6 +497,8 @@ struct UiState {
     listening: bool,
     click_through: bool,
     settings_backup: Option<String>,
+    hotkey_warning: Option<String>,
+    hotkeys_migrated: bool,
 }
 
 #[tauri::command]
@@ -411,6 +511,8 @@ fn ui_state(state: State<AppState>) -> UiState {
             .lock()
             .ok()
             .and_then(|b| b.as_ref().map(|p| p.display().to_string())),
+        hotkey_warning: state.hotkey_warning.lock().ok().and_then(|w| w.clone()),
+        hotkeys_migrated: state.hotkeys_migrated,
     }
 }
 
@@ -505,8 +607,21 @@ fn toggle_maximize(app: AppHandle) -> Result<bool, String> {
     Ok(!maximized)
 }
 
+/// Back to the default size at the top-left of the primary monitor.
+#[tauri::command]
+fn reset_window(app: AppHandle) -> Result<(), String> {
+    let win = overlay(&app)?;
+    if win.is_maximized().unwrap_or(false) {
+        win.unmaximize().map_err(|e| e.to_string())?;
+    }
+    place_window(&win, None);
+    save_window_placement(&app);
+    Ok(())
+}
+
 #[tauri::command]
 fn quit_app(app: AppHandle) {
+    save_window_placement(&app);
     stop_listening_inner(&app);
     app.exit(0);
 }
@@ -583,12 +698,20 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             let settings_path = config_dir.join("settings.json");
             let loaded = settings::load(&settings_path);
-            let hotkeys = loaded.settings.hotkeys.clone();
+            if loaded.hotkeys_migrated {
+                // Save now so the one-time notice is not shown again next start.
+                if let Err(e) = settings::save(&settings_path, &loaded.settings) {
+                    eprintln!("could not save migrated hotkeys: {e}");
+                }
+            }
+            let startup_settings = loaded.settings.clone();
             let tunings = listening::Tunings::default();
             tunings.apply(&loaded.settings);
             app.manage(AppState {
                 settings: Mutex::new(loaded.settings),
                 settings_path,
+                window_path: config_dir.join("window.json"),
+                window_moves: Arc::new(std::sync::atomic::AtomicU64::new(0)),
                 models_dir: data_dir.join("models"),
                 shortcuts: Mutex::new(HashMap::new()),
                 session: Mutex::new(None),
@@ -598,7 +721,9 @@ pub fn run() {
                 download_cancel: Arc::new(AtomicBool::new(false)),
                 downloading: AtomicBool::new(false),
                 frontend_ready: AtomicBool::new(false),
+                hotkey_warning: Mutex::new(None),
                 settings_backup: Mutex::new(loaded.backup),
+                hotkeys_migrated: loaded.hotkeys_migrated,
                 stealth_item: Mutex::new(None),
             });
 
@@ -627,15 +752,21 @@ pub fn run() {
                     builder = builder.proxy_url(url);
                 }
             }
-            builder.build()?;
+            let win = builder.build()?;
+            restore_window_placement(app.handle(), &win);
+            let save_handle = app.handle().clone();
+            win.on_window_event(move |e| {
+                if matches!(e, tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_)) {
+                    schedule_window_save(&save_handle);
+                }
+            });
 
             let handle = app.handle().clone();
-            if let Err(e) = register_hotkeys(&handle, &hotkeys, None) {
-                // Fall back to defaults so the app stays controllable.
-                let fallback = settings::Hotkeys::default();
-                if register_hotkeys(&handle, &fallback, None).is_ok() {
-                    eprintln!("hotkeys from settings failed ({e}); using defaults");
-                }
+            // A taken combo is kept in `hotkey_warning` and shown once the UI is up.
+            if let Err(e) = register_hotkeys(&handle, &startup_settings, false) {
+                // Unparsable (hand-edited file): fall back to the defaults.
+                eprintln!("hotkeys from settings failed ({e}); using defaults");
+                let _ = register_hotkeys(&handle, &Settings::default(), false);
             }
 
             // contentProtected is on in tauri.conf.json (so the window is never
@@ -669,9 +800,16 @@ pub fn run() {
             cancel_download,
             hide_overlay,
             toggle_maximize,
+            reset_window,
             quit_app,
             frontend_ready
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // Every way out (✕, tray "結束", Alt+F4) saves where the window was.
+            if let tauri::RunEvent::ExitRequested { .. } = event {
+                save_window_placement(app);
+            }
+        });
 }
