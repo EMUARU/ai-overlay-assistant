@@ -17,7 +17,9 @@ index.html, src/              frontend (Vite + TS, no framework)
   status.ts                   one-line summary of engine / model / state
   deepgram.ts                 Deepgram model catalog + language check (mirror of settings.rs)
   tuning.ts                   gain / sensitivity helpers (mirror of tuning.rs)
-  layout.ts                   resizable / collapsible / closable panes (localStorage)
+  modes.ts                    per-mode switches (auto answer, screen, transcript) over mode defaults
+  hotkeys.ts                  hotkey names, defaults, conflict / duplicate checks (mirror of settings.rs)
+  codingLayout.ts             technical-interview answer sections (approach / code / complexity / tests)
   markdown.ts                 marked + DOMPurify (model output is untrusted)
   api.ts                      Backend interface over Tauri invoke/listen (faked in tests)
 tests/                        vitest (jsdom for DOM tests)
@@ -35,6 +37,7 @@ src-tauri/
     models.rs                 Whisper model catalog + SHA-256 verified downloader
     settings.rs               Settings model, validation, atomic load/save
     vision.rs                 screenshot resize to Claude vision limits + JPEG
+    window_state.rs           remember window position / size, re-place on a monitor that still exists
   src/                        Tauri app (thin glue, Windows-only device code behind cfg(windows))
     lib.rs                    state, commands, hotkeys, tray, window behaviour
     audio.rs                  cpal capture: WASAPI loopback (system audio) and mic

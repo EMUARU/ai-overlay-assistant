@@ -84,6 +84,16 @@ export class Assistant {
     this.history = [];
   }
 
+  /** History, for undoing a clear. */
+  snapshot(): Anthropic.Beta.BetaMessageParam[] {
+    return [...this.history];
+  }
+
+  /** Put cleared history back before any turns since (whole turns only). */
+  restore(history: readonly Anthropic.Beta.BetaMessageParam[]): void {
+    this.history = [...history, ...this.history];
+  }
+
   private newClient(key: string): Anthropic {
     return new Anthropic({
       apiKey: key,
