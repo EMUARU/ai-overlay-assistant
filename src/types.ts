@@ -106,6 +106,8 @@ export interface UiState {
   listening: boolean;
   clickThrough: boolean;
   settingsBackup: string | null;
+  /** Hotkeys another program already holds (skipped; the others work). */
+  hotkeyWarning?: string | null;
 }
 
 export interface ModelStatus {

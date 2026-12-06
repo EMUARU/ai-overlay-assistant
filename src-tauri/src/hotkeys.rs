@@ -28,10 +28,83 @@ pub fn parse_all(hotkeys: &Hotkeys) -> Result<Vec<(HotkeyAction, Shortcut)>, Vec
     }
 }
 
+/// The action's name as the settings page shows it.
+pub fn label(action: HotkeyAction) -> &'static str {
+    match action {
+        HotkeyAction::ToggleOverlay => "顯示 / 隱藏",
+        HotkeyAction::Assist => "建議回答",
+        HotkeyAction::ToggleListening => "開始 / 停止聆聽",
+        HotkeyAction::ToggleClickThrough => "滑鼠穿透",
+        HotkeyAction::ClearSession => "清除對話並重新開始",
+        HotkeyAction::MoveUp => "往上移",
+        HotkeyAction::MoveDown => "往下移",
+        HotkeyAction::MoveLeft => "往左移",
+        HotkeyAction::MoveRight => "往右移",
+        HotkeyAction::ToggleStealth => "隱身模式開 / 關",
+        HotkeyAction::RestartListening => "重新開始聆聽",
+    }
+}
+
+/// Register each shortcut on its own, so one combo that another program
+/// already holds does not take the others down with it. Returns the
+/// registered shortcut ids and, when some failed, one message naming them.
+pub fn register_each<E: std::fmt::Display>(
+    hotkeys: &Hotkeys,
+    parsed: &[(HotkeyAction, Shortcut)],
+    mut register: impl FnMut(Shortcut) -> Result<(), E>,
+) -> (HashMap<u32, HotkeyAction>, Option<String>) {
+    let mut map = HashMap::new();
+    let mut failed = Vec::new();
+    for (action, shortcut) in parsed {
+        match register(*shortcut) {
+            Ok(()) => {
+                map.insert(shortcut.id(), *action);
+            }
+            Err(_) => {
+                let combo = hotkeys
+                    .entries()
+                    .into_iter()
+                    .find(|(a, _)| a == action)
+                    .map(|(_, c)| c.to_string())
+                    .unwrap_or_default();
+                failed.push(format!("{combo}（{}）", label(*action)));
+            }
+        }
+    }
+    let warning = (!failed.is_empty()).then(|| {
+        format!(
+            "快捷鍵 {} 被其他程式占用，暫時不能用；其他快捷鍵正常。可以到設定 → 快捷鍵換一組。",
+            failed.join("、")
+        )
+    });
+    (map, warning)
+}
+
 #[cfg(test)]
 #[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_taken_combo_does_not_disable_the_others() {
+        let hotkeys = Hotkeys::default();
+        let parsed = parse_all(&hotkeys).unwrap();
+        let taken: Shortcut = hotkeys.restart_listening.parse().unwrap();
+        let (map, warning) = register_each(&hotkeys, &parsed, |s| {
+            if s.id() == taken.id() {
+                Err("already registered")
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(map.len(), parsed.len() - 1);
+        assert!(!map.contains_key(&taken.id()));
+        let w = warning.unwrap();
+        assert!(w.contains("Ctrl+Alt+R（重新開始聆聽）"), "{w}");
+        let (all, none) = register_each(&hotkeys, &parsed, |_| Ok::<(), &str>(()));
+        assert_eq!(all.len(), parsed.len());
+        assert!(none.is_none());
+    }
 
     #[test]
     fn default_hotkeys_parse() {

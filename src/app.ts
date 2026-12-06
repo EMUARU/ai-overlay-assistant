@@ -240,6 +240,7 @@ export class App {
       }),
     ]);
 
+    if (ui.hotkeyWarning) this.showBanner(ui.hotkeyWarning, "error");
     if (ui.settingsBackup) {
       this.showBanner(`設定檔損毀，已備份到 ${ui.settingsBackup} 並改用預設值。`, "error");
     }

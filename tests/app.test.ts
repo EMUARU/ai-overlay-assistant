@@ -1018,3 +1018,15 @@ describe("unified controls (#33, UX §8)", () => {
     expect($("#tune-popover .tune-whisper-only").hidden).toBe(true);
   });
 });
+
+describe("hotkeys another program holds (PR 60 user report)", () => {
+  it("shows which hotkeys are taken at startup", async () => {
+    const warning = "快捷鍵 Ctrl+Alt+R（重新開始聆聽）被其他程式占用，暫時不能用；其他快捷鍵正常。可以到設定 → 快捷鍵換一組。";
+    await setup({
+      uiState: vi.fn(async () => ({ listening: false, clickThrough: false, settingsBackup: null, hotkeyWarning: warning })),
+      secretStatus: vi.fn(async () => ({ anthropic: "stored" as const, deepgram: "stored" as const })),
+    });
+    expect($("#banner").hidden).toBe(false);
+    expect($("#banner").textContent).toContain("Ctrl+Alt+R（重新開始聆聽）");
+  });
+});

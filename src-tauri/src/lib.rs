@@ -41,6 +41,8 @@ pub struct AppState {
     download_cancel: Arc<AtomicBool>,
     downloading: AtomicBool,
     pub(crate) frontend_ready: AtomicBool,
+    /// Hotkeys another program holds (they are skipped), for the UI.
+    hotkey_warning: Mutex<Option<String>>,
     /// Set when the settings file was corrupt and moved aside at startup.
     settings_backup: Mutex<Option<PathBuf>>,
     /// Tray menu checkbox mirroring the stealth setting.
@@ -354,29 +356,17 @@ fn on_hotkey(app: &AppHandle, action: HotkeyAction) {
 }
 
 /// Replace all registered hotkeys. On failure the previous set is restored.
-fn register_hotkeys(
-    app: &AppHandle,
-    new: &settings::Hotkeys,
-    old: Option<&settings::Hotkeys>,
-) -> Result<(), String> {
+/// Register the hotkeys. Err only when they don't parse; a combo another
+/// program holds is skipped (the rest still work) and reported in the Ok value.
+fn register_hotkeys(app: &AppHandle, new: &settings::Hotkeys) -> Result<Option<String>, String> {
     let parsed = hotkeys::parse_all(new).map_err(|e| e.join("；"))?;
     let gs = app.global_shortcut();
     let state = app.state::<AppState>();
     let _ = gs.unregister_all();
-    let mut map = HashMap::new();
-    for (action, shortcut) in &parsed {
-        if let Err(e) = gs.register(*shortcut) {
-            let _ = gs.unregister_all();
-            let msg = format!("快捷鍵 {action:?} 註冊失敗（可能被其他程式占用）：{e}");
-            if let Some(old) = old {
-                let _ = register_hotkeys(app, old, None);
-            }
-            return Err(msg);
-        }
-        map.insert(shortcut.id(), *action);
-    }
+    let (map, warning) = hotkeys::register_each(new, &parsed, |s| gs.register(s));
     *state.shortcuts.lock().map_err(|_| "狀態鎖定失敗")? = map;
-    Ok(())
+    *state.hotkey_warning.lock().map_err(|_| "狀態鎖定失敗")? = warning.clone();
+    Ok(warning)
 }
 
 // ---- commands ------------------------------------------------------------------
@@ -391,14 +381,12 @@ fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> 
     settings.validate().map_err(|e| e.join("；"))?;
     hotkeys::parse_all(&settings.hotkeys).map_err(|e| e.join("；"))?;
     let old = state.settings.lock().map_err(|_| "狀態鎖定失敗")?.clone();
+    settings::save(&state.settings_path, &settings).map_err(|e| e.to_string())?;
     if old.hotkeys != settings.hotkeys {
-        register_hotkeys(&app, &settings.hotkeys, Some(&old.hotkeys))?;
-    }
-    if let Err(e) = settings::save(&state.settings_path, &settings) {
-        if old.hotkeys != settings.hotkeys {
-            let _ = register_hotkeys(&app, &old.hotkeys, None);
+        // Parsing was checked above, so only a taken combo can be reported.
+        if let Ok(Some(warning)) = register_hotkeys(&app, &settings.hotkeys) {
+            let _ = app.emit("app-error", warning);
         }
-        return Err(e.to_string());
     }
     *state.settings.lock().map_err(|_| "狀態鎖定失敗")? = settings.clone();
     // Gain and sensitivity apply at once, also to a running session.
@@ -473,6 +461,7 @@ struct UiState {
     listening: bool,
     click_through: bool,
     settings_backup: Option<String>,
+    hotkey_warning: Option<String>,
 }
 
 #[tauri::command]
@@ -485,6 +474,7 @@ fn ui_state(state: State<AppState>) -> UiState {
             .lock()
             .ok()
             .and_then(|b| b.as_ref().map(|p| p.display().to_string())),
+        hotkey_warning: state.hotkey_warning.lock().ok().and_then(|w| w.clone()),
     }
 }
 
@@ -687,6 +677,7 @@ pub fn run() {
                 download_cancel: Arc::new(AtomicBool::new(false)),
                 downloading: AtomicBool::new(false),
                 frontend_ready: AtomicBool::new(false),
+                hotkey_warning: Mutex::new(None),
                 settings_backup: Mutex::new(loaded.backup),
                 stealth_item: Mutex::new(None),
             });
@@ -726,12 +717,11 @@ pub fn run() {
             });
 
             let handle = app.handle().clone();
-            if let Err(e) = register_hotkeys(&handle, &hotkeys, None) {
-                // Fall back to defaults so the app stays controllable.
-                let fallback = settings::Hotkeys::default();
-                if register_hotkeys(&handle, &fallback, None).is_ok() {
-                    eprintln!("hotkeys from settings failed ({e}); using defaults");
-                }
+            // A taken combo is kept in `hotkey_warning` and shown once the UI is up.
+            if let Err(e) = register_hotkeys(&handle, &hotkeys) {
+                // Unparsable (hand-edited file): fall back to the defaults.
+                eprintln!("hotkeys from settings failed ({e}); using defaults");
+                let _ = register_hotkeys(&handle, &settings::Hotkeys::default());
             }
 
             // contentProtected is on in tauri.conf.json (so the window is never
