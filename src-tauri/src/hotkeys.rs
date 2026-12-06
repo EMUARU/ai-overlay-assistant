@@ -49,6 +49,8 @@ pub fn label(action: HotkeyAction) -> &'static str {
         HotkeyAction::ToggleListening => "開始 / 停止聆聽",
         HotkeyAction::ToggleOverlay => "顯示 / 隱藏視窗",
         HotkeyAction::ToggleStealth => "隱身開 / 關",
+        HotkeyAction::Shorter => "上一個回答改短",
+        HotkeyAction::Longer => "上一個回答展開",
     }
 }
 

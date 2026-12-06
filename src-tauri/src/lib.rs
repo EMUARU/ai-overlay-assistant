@@ -418,7 +418,11 @@ fn toggle_listening(app: &AppHandle) {
 fn on_hotkey(app: &AppHandle, action: HotkeyAction) {
     match action {
         HotkeyAction::ToggleOverlay => toggle_overlay(app),
-        HotkeyAction::Assist | HotkeyAction::Summary | HotkeyAction::Followup => {
+        HotkeyAction::Assist
+        | HotkeyAction::Summary
+        | HotkeyAction::Followup
+        | HotkeyAction::Shorter
+        | HotkeyAction::Longer => {
             show_overlay(app, false);
             let _ = app.emit("hotkey", action);
         }

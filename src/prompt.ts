@@ -1,5 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import type { Mode, PromptPreset, Screenshot, Settings } from "./types";
+import { modeState } from "./modes";
+import type { AnswerLength, Mode, PromptPreset, Screenshot, Settings } from "./types";
 
 export const MODE_LABEL: Record<Mode, string> = {
   assist: "回答",
@@ -17,7 +18,13 @@ const MODE_TASK: Record<Exclude<Mode, "ask">, string> = {
     "3. 逐字稿裡沒有新的問題、只有畫面上的題目時，就解畫面上的題目：空的函式本體、TODO 或註解寫著題目，就寫出完整可執行的程式碼；" +
       "畫面上已經有使用者寫好的程式，就指出哪裡錯並只給要改的行。",
   ].join("\n"),
-  summary: "整理到目前為止的對話重點：討論了什麼、做了哪些決定、待辦事項（誰、做什麼、何時）。",
+  // #65: what I may have missed first, then the whole meeting; to-dos last (replaces #23).
+  summary: [
+    "整理對話給我：",
+    "1. **最近幾分鐘**（我可能沒聽到的部分）：2–3 點，最新的在最後。",
+    "2. **整場重點**：討論了什麼、做了哪些決定。",
+    "3. **待辦事項**（誰、做什麼、何時）放在最後；沒有就省略這一段。",
+  ].join("\n"),
   followup: "建議我接下來可以問對方的 3 個好問題，每個附一句為什麼要問。",
 };
 
@@ -107,9 +114,34 @@ export const PRESETS: Record<PromptPreset, PresetInfo> = {
   },
 };
 
+/** Extra rule per answer length (#65); standard keeps the mode's format as written. */
+export const LENGTH_RULE: Record<AnswerLength, string> = {
+  short:
+    "回答長度：短。只寫第一行（可以直接說出口的一句）加最多 2 個條列，總長 60 字內；程式題照樣給完整可執行的程式碼，但說明壓到最少。",
+  standard: "",
+  long: "回答長度：長。在原本的格式之後展開：步驟、具體例子、取捨或替代做法，總長 400 字內；第一行仍然是可以直接說出口的答案。",
+};
+
+/** Typed in the question box: rewrite the last answer instead of asking (#65). */
+const SHORTER_TYPED = /^(再)?(短|簡短|精簡|簡單)一?點[。！!]?$|^shorter$/i;
+const LONGER_TYPED = /^(再)?(詳細|長|展開|多說)一?點[。！!]?$|^(展開|more detail|longer)$/i;
+
+export function rewriteRequest(typed: string): "shorter" | "longer" | null {
+  const t = typed.trim();
+  if (SHORTER_TYPED.test(t)) return "shorter";
+  if (LONGER_TYPED.test(t)) return "longer";
+  return null;
+}
+
+/** The question sent to rewrite the last answer (same question, same screenshot). */
+export const REWRITE_TASK: Record<"shorter" | "longer", string> = {
+  shorter: "把你上一個回答改短：同一題、同樣的格式，只留第一行可以直接說出口的一句和最關鍵的 1–2 點，總長 60 字內。不要說「好的」或解釋你改了什麼。",
+  longer: "把你上一個回答展開：同一題、同樣的格式，第一行不變，再補上步驟、具體例子與取捨，總長 400 字內。不要說「好的」或解釋你改了什麼。",
+};
+
 /** Stable system prompt: same bytes for a whole session, so it can be cached. */
 export function buildSystemPrompt(
-  s: Pick<Settings, "answerLanguage" | "userContext" | "promptPreset" | "customPrompt">,
+  s: Pick<Settings, "answerLanguage" | "userContext" | "promptPreset" | "customPrompt"> & Partial<Pick<Settings, "modeOverrides">>,
 ): string {
   const preset = PRESETS[s.promptPreset] ?? PRESETS.interview;
   const parts = [
@@ -128,6 +160,8 @@ export function buildSystemPrompt(
     "",
     preset.instructions || GENERAL_FORMAT,
   ];
+  const length = LENGTH_RULE[modeState({ promptPreset: s.promptPreset, modeOverrides: s.modeOverrides ?? {} }).answerLength];
+  if (length) parts.push("", length);
   const custom = s.customPrompt.trim();
   if (custom) {
     parts.push(

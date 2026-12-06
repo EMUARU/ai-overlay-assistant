@@ -164,7 +164,7 @@ describe("App", () => {
     $("#btn-settings").click();
     await vi.waitFor(() => expect($("#settings-view").hidden).toBe(false));
     expect($("#main-view").hidden).toBe(true);
-    expect(document.querySelectorAll("#hotkey-fields input:not([type=checkbox])")).toHaveLength(17);
+    expect(document.querySelectorAll("#hotkey-fields input:not([type=checkbox])")).toHaveLength(19);
     await vi.waitFor(() => expect($("#app-version").textContent).toBe("版本 0.2.0"));
     await vi.waitFor(() => expect(($("#output-device") as HTMLSelectElement).options.length).toBe(3));
     expect($("#output-device").textContent).toContain("Windows 預設（喇叭 (Realtek)）");
@@ -1429,6 +1429,57 @@ describe("latency diagnostics (#36)", () => {
   it("the meeting screen shows no latency numbers (UX rule: no metrics in the meeting UI)", async () => {
     await setup();
     expect($("#main-view").textContent).not.toMatch(/p50|延遲|秒/);
+  });
+});
+
+describe("shorter / longer and answer length (#65)", () => {
+  it("the shorter key rewrites the answer on screen with the same screenshot, no new capture", async () => {
+    const { emit, backend, requests } = await setup();
+    emit("transcript", { speaker: "them", text: "介紹一下你自己", isFinal: true, start: 0, duration: 1 });
+    emit("hotkey", "assist");
+    await vi.waitFor(() => expect($("#btn-stop").hidden).toBe(true));
+    expect(backend.captureScreen).toHaveBeenCalledOnce();
+    emit("hotkey", "shorter");
+    await vi.waitFor(() => expect(requests).toHaveLength(2));
+    await vi.waitFor(() => expect($("#btn-stop").hidden).toBe(true));
+    expect(backend.captureScreen).toHaveBeenCalledOnce(); // reused, not captured again
+    const msgs = requests[1].body.messages;
+    expect(msgs[0].content).toBe("［回答］對方：介紹一下你自己（附截圖）"); // the question being rewritten
+    const now = msgs.at(-1).content;
+    expect(now[0].source.data).toBe("SU1H");
+    expect(now.at(-1).text).toContain("把你上一個回答改短");
+    expect($("#history-pos").title).toContain("改短");
+  });
+
+  it("typing 詳細一點 expands the last answer; with no answer yet it is just a question", async () => {
+    const { requests } = await setup();
+    const ask = async (q: string) => {
+      ($("#prompt") as HTMLInputElement).value = q;
+      $("#ask").dispatchEvent(new Event("submit", { cancelable: true }));
+    };
+    await ask("詳細一點");
+    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0].body.messages.at(-1).content.at(-1).text).toContain("<task>\n詳細一點");
+    await vi.waitFor(() => expect($("#btn-stop").hidden).toBe(true));
+    await ask("詳細一點");
+    await vi.waitFor(() => expect(requests).toHaveLength(2));
+    expect(requests[1].body.messages.at(-1).content.at(-1).text).toContain("把你上一個回答展開");
+  });
+
+  it("the length setting is saved for the current mode and changes the prompt", async () => {
+    const { app, backend, requests } = await setup();
+    await app.openSettings();
+    const sel = document.querySelector<HTMLSelectElement>('select[name="answerLength"]')!;
+    expect(sel.value).toBe("standard");
+    sel.value = "short";
+    sel.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalled());
+    const saved = (backend.saveSettings as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0] as Settings;
+    expect(saved.modeOverrides.interview).toEqual({ answerLength: "short" });
+    app.closeSettings();
+    $("#actions [data-mode=assist]").click();
+    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0].body.system[0].text).toContain("回答長度：短");
   });
 });
 

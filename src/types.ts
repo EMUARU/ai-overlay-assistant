@@ -21,7 +21,9 @@ export type HotkeyAction =
   | "moveRight"
   | "toggleListening"
   | "toggleOverlay"
-  | "toggleStealth";
+  | "toggleStealth"
+  | "shorter"
+  | "longer";
 
 export type Hotkeys = Record<HotkeyAction, string>;
 
@@ -72,7 +74,11 @@ export interface Settings {
   modeOverrides: Partial<Record<PromptPreset, ModeOverride>>;
 }
 
+/** Answer length per mode (#65): standard = the format as written. */
+export type AnswerLength = "short" | "standard" | "long";
+
 export interface ModeOverride {
+  answerLength?: AnswerLength;
   autoAnswer?: boolean;
   attachScreen?: boolean;
   transcriptExpanded?: boolean;

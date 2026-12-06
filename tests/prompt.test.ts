@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answerGist, ASKED_CHARS, buildSystemPrompt, buildUserContent, historyText, MEMORY_DIGEST_CHARS, memoryDigest, PRESETS } from "../src/prompt";
+import { LENGTH_RULE, REWRITE_TASK, rewriteRequest, answerGist, ASKED_CHARS, buildSystemPrompt, buildUserContent, historyText, MEMORY_DIGEST_CHARS, memoryDigest, PRESETS } from "../src/prompt";
 
 const base = { answerLanguage: "繁體中文", userContext: "", promptPreset: "interview" as const, customPrompt: "" };
 
@@ -162,3 +162,42 @@ describe("whole-session memory (#15)", () => {
     expect(buildSystemPrompt({ answerLanguage: "繁體中文", userContext: "", promptPreset: "interview", customPrompt: "" })).toContain("要和之前的回答一致");
   });
 });
+
+describe("answer length (#65)", () => {
+  const base = { answerLanguage: "繁體中文", userContext: "", customPrompt: "" };
+  it("each mode remembers its own length; standard adds nothing", () => {
+    for (const preset of ["interview", "coding", "sales", "meeting", "custom"] as const) {
+      const std = buildSystemPrompt({ ...base, promptPreset: preset, modeOverrides: {} });
+      expect(std).not.toContain("回答長度：");
+      const short = buildSystemPrompt({ ...base, promptPreset: preset, modeOverrides: { [preset]: { answerLength: "short" } } });
+      expect(short).toContain(LENGTH_RULE.short);
+      expect(short).toContain("60 字內");
+      const long = buildSystemPrompt({ ...base, promptPreset: preset, modeOverrides: { [preset]: { answerLength: "long" } } });
+      expect(long).toContain("400 字內");
+      // Another mode's choice doesn't leak in.
+      const other = buildSystemPrompt({ ...base, promptPreset: preset, modeOverrides: { [preset === "coding" ? "sales" : "coding"]: { answerLength: "long" } } });
+      expect(other).not.toContain("回答長度：");
+    }
+    // Short still gives working code in the technical-interview mode.
+    expect(LENGTH_RULE.short).toContain("完整可執行的程式碼");
+  });
+
+  it("typed 短一點 / 詳細一點 are rewrite requests; real questions are not", () => {
+    for (const t of ["短一點", "再短一點", "簡短一點", "精簡點", "Shorter"]) expect(rewriteRequest(t), t).toBe("shorter");
+    for (const t of ["詳細一點", "再詳細一點", "展開", "長一點", "more detail"]) expect(rewriteRequest(t), t).toBe("longer");
+    for (const t of ["短期目標是什麼？", "詳細說明 CAP 定理", "怎麼展開這個專案"]) expect(rewriteRequest(t), t).toBeNull();
+    expect(REWRITE_TASK.shorter).toContain("同一題");
+    expect(REWRITE_TASK.longer).toContain("第一行不變");
+  });
+
+  it("摘要 starts with the last few minutes and ends with to-dos", () => {
+    const text = (buildUserContent({ mode: "summary", transcript: "x" }).at(-1) as { text: string }).text;
+    const recent = text.indexOf("最近幾分鐘");
+    const whole = text.indexOf("整場重點");
+    const todo = text.indexOf("待辦事項");
+    expect(recent).toBeGreaterThan(0);
+    expect(recent).toBeLessThan(whole);
+    expect(whole).toBeLessThan(todo);
+  });
+});
+

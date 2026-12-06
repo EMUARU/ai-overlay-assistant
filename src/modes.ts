@@ -2,9 +2,10 @@
 // switches (auto answer, screenshots, transcript size). Mirrors
 // `mode_defaults` in overlay-core settings.rs.
 
-import type { ModeOverride, PromptPreset, Settings } from "./types";
+import type { AnswerLength, ModeOverride, PromptPreset, Settings } from "./types";
 
 export interface ModeState {
+  answerLength: AnswerLength;
   autoAnswer: boolean;
   attachScreen: boolean;
   transcriptExpanded: boolean;
@@ -12,8 +13,8 @@ export interface ModeState {
 
 export function modeDefaults(preset: PromptPreset): ModeState {
   return preset === "meeting"
-    ? { autoAnswer: false, attachScreen: true, transcriptExpanded: true }
-    : { autoAnswer: true, attachScreen: true, transcriptExpanded: false };
+    ? { answerLength: "standard", autoAnswer: false, attachScreen: true, transcriptExpanded: true }
+    : { answerLength: "standard", autoAnswer: true, attachScreen: true, transcriptExpanded: false };
 }
 
 /** The current mode's switches: the user's overrides over the mode's defaults. */
@@ -21,6 +22,7 @@ export function modeState(s: Pick<Settings, "promptPreset" | "modeOverrides">, p
   const d = modeDefaults(preset);
   const o: ModeOverride = s.modeOverrides?.[preset] ?? {};
   return {
+    answerLength: o.answerLength ?? d.answerLength,
     autoAnswer: o.autoAnswer ?? d.autoAnswer,
     attachScreen: o.attachScreen ?? d.attachScreen,
     transcriptExpanded: o.transcriptExpanded ?? d.transcriptExpanded,

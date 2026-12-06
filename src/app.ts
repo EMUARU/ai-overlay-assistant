@@ -8,7 +8,7 @@ import { Assistant } from "./llm";
 import { SetupWizard, shouldAutoOpen } from "./wizard";
 import { renderMarkdown } from "./markdown";
 import { modeState, overridePatch, switchModePatch } from "./modes";
-import { MODE_LABEL, PRESETS } from "./prompt";
+import { MODE_LABEL, PRESETS, REWRITE_TASK, rewriteRequest } from "./prompt";
 import { summarize } from "./status";
 import { SPEAKER_LABEL, TranscriptStore } from "./transcript";
 import {
@@ -21,6 +21,7 @@ import {
   tuningPatch,
 } from "./tuning";
 import type {
+  AnswerLength,
   AudioLevelPayload,
   DeviceList,
   DownloadProgress,
@@ -333,7 +334,9 @@ export class App {
       const q = input.value.trim();
       if (!q) return;
       input.value = "";
-      void this.run("ask", q);
+      const rewrite = rewriteRequest(q);
+      if (rewrite && this.log.length) void this.rewrite(rewrite);
+      else void this.run("ask", q);
     });
     this.el("#btn-listen").addEventListener("click", () => void this.toggleListening());
     this.el("#btn-settings").addEventListener("click", () => void this.openSettings());
@@ -405,6 +408,10 @@ export class App {
     // always shows the same state (one source of truth: this.settings).
     const stealthBox = this.field("stealth");
     stealthBox.addEventListener("change", () => void this.changeSetting({ stealth: stealthBox.checked }));
+    const length = form.elements.namedItem("answerLength") as HTMLSelectElement;
+    length.addEventListener("change", () =>
+      void this.changeSetting((s) => overridePatch(s, { answerLength: length.value as AnswerLength })),
+    );
     for (const name of ["autoAnswer", "attachScreen"] as const) {
       const box = this.field(name);
       box.addEventListener("change", () => void this.changeSetting((s) => overridePatch(s, { [name]: box.checked })));
@@ -546,6 +553,10 @@ export class App {
       case "summary":
       case "followup":
         void this.run(a);
+        break;
+      case "shorter":
+      case "longer":
+        void this.rewrite(a);
         break;
       case "clearSession":
         this.clearSession();
@@ -747,6 +758,7 @@ export class App {
     this.field("stealth").checked = s.stealth;
     this.field("autoAnswer").checked = s.autoAnswer;
     this.field("attachScreen").checked = modeState(s).attachScreen;
+    this.field("answerLength").value = modeState(s).answerLength;
     this.field("promptPreset").value = s.promptPreset;
     this.field("fontSize").value = String(s.fontSize);
     this.field("micGain").value = String(s.micGain);
@@ -1376,8 +1388,27 @@ export class App {
     }
   }
 
+  /**
+   * Rewrite the answer on screen shorter / longer (#65): same question, same
+   * screenshot (no new capture); the previous answer is in the conversation.
+   */
+  async rewrite(direction: "shorter" | "longer"): Promise<void> {
+    const entry = this.log[this.viewIndex ?? this.log.length - 1];
+    if (!entry) return;
+    await this.run("ask", REWRITE_TASK[direction], false, {
+      screenshot: entry.screenshot ?? null,
+      label: direction === "shorter" ? "改短" : "展開",
+      coding: entry.coding,
+    });
+  }
+
   /** Run one AI request and stream it into the answer box. */
-  async run(mode: Mode, question?: string, auto = false): Promise<void> {
+  async run(
+    mode: Mode,
+    question?: string,
+    auto = false,
+    reuse?: { screenshot: Screenshot | null; label: string; coding: boolean },
+  ): Promise<void> {
     if (!auto) this.auto.cancel(); // a manual request wins over a pending auto answer
     const gen = ++this.runGen;
     const current = () => gen === this.runGen;
@@ -1389,9 +1420,9 @@ export class App {
     this.answerText = "";
     this.answerComplete = false;
     this.answerLayout = null;
-    this.answerCoding = this.settings.promptPreset === "coding" && (mode === "assist" || mode === "ask");
+    this.answerCoding = reuse ? reuse.coding : this.settings.promptPreset === "coding" && (mode === "assist" || mode === "ask");
     const box = this.el("#answer");
-    const label = auto ? "自動回答" : MODE_LABEL[mode];
+    const label = reuse?.label ?? (auto ? "自動回答" : MODE_LABEL[mode]);
     // Answers stay anchored at the top: the first lines are the ones to say.
     box.scrollTop = 0;
     box.innerHTML = `<div class="placeholder">${label}：思考中…</div>`;
@@ -1399,7 +1430,7 @@ export class App {
     const lat = this.latency.start(auto ? "auto" : "manual");
     this.latencyRun = lat;
     try {
-      const screenshot = await this.screenshotFor(mode);
+      const screenshot = reuse ? reuse.screenshot : await this.screenshotFor(mode);
       if (!current()) return; // a newer run (or stop) arrived while capturing
       this.showShotButton(screenshot);
       const transcript = this.store.recentText(this.settings.transcriptContextChars);
@@ -1417,7 +1448,7 @@ export class App {
       this.answerComplete = true;
       if (result.notice) this.answerText += `\n\n> ⚠ ${result.notice}`;
       if (!this.answerText.trim()) this.answerText = "（沒有回答內容）";
-      else this.log.push({ time: new Date(), label: question ? `${label}｜${question}` : label, answer: this.answerText, screenshot, coding: this.answerCoding });
+      else this.log.push({ time: new Date(), label: question && !reuse ? `${label}｜${question}` : label, answer: this.answerText, screenshot, coding: this.answerCoding });
       this.renderHistoryNav();
       this.renderAnswer();
       this.setBusy(false);
@@ -1571,6 +1602,7 @@ export class App {
     this.applyOpacity(s.opacity);
 
     this.field("attachScreen").checked = modeState(s).attachScreen;
+    this.field("answerLength").value = modeState(s).answerLength;
     this.fillHotkeys(s);
     (this.el<HTMLInputElement>("#key-anthropic")).value = "";
     (this.el<HTMLInputElement>("#key-deepgram")).value = "";
