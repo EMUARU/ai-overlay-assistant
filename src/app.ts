@@ -125,6 +125,8 @@ interface LogEntry {
   time: Date;
   label: string;
   answer: string;
+  /** The screenshot sent with this answer, so the user can see what the AI saw. */
+  screenshot: Screenshot | null;
 }
 
 export class App {
@@ -304,6 +306,8 @@ export class App {
     this.layout.bind();
     this.bindTuning();
     this.el("#btn-next").addEventListener("click", () => this.showHistory(1));
+    this.el("#btn-shot").addEventListener("click", () => this.toggleShotPreview());
+    this.el("#shot-preview").addEventListener("click", () => this.toggleShotPreview());
     this.el("#btn-stop").addEventListener("click", () => this.stopRun());
     this.el<HTMLFormElement>("#ask").addEventListener("submit", (e) => {
       e.preventDefault();
@@ -860,6 +864,7 @@ export class App {
     const next = Math.max(0, Math.min(last, current + step));
     this.viewIndex = next === last ? null : next;
     this.answerText = this.log[next].answer;
+    this.showShotButton(this.log[next].screenshot);
     this.el("#answer").scrollTop = 0;
     this.renderAnswer();
     this.renderHistoryNav();
@@ -873,6 +878,23 @@ export class App {
     this.el("#history-pos").textContent = n > 1 ? `${i + 1}/${n}` : "";
     const entry = this.log[i];
     this.el("#history-pos").title = entry ? `${entry.time.toLocaleTimeString()} ${entry.label}` : "";
+  }
+
+  /** 🖼 in the answer title bar: the screenshot that went with the answer shown (F9.17). */
+  private showShotButton(shot: Screenshot | null): void {
+    const btn = this.el<HTMLButtonElement>("#btn-shot");
+    const img = this.el<HTMLImageElement>("#shot-preview");
+    btn.hidden = !shot;
+    img.hidden = true;
+    btn.setAttribute("aria-expanded", "false");
+    if (shot) img.src = `data:${shot.mediaType};base64,${shot.data}`;
+    else img.removeAttribute("src");
+  }
+
+  private toggleShotPreview(): void {
+    const img = this.el<HTMLImageElement>("#shot-preview");
+    img.hidden = !img.hidden;
+    this.el("#btn-shot").setAttribute("aria-expanded", String(!img.hidden));
   }
 
   private onAutoTrigger(question: string): void {
@@ -1180,6 +1202,7 @@ export class App {
     try {
       const screenshot = await this.screenshotFor(mode);
       if (!current()) return; // a newer run (or stop) arrived while capturing
+      this.showShotButton(screenshot);
       const transcript = this.store.recentText(this.settings.transcriptContextChars);
       const result = await this.assistant.ask({ mode, question, transcript, screenshot }, this.settings, {
         onText: (delta) => {
@@ -1192,7 +1215,7 @@ export class App {
       this.answerText = result.text;
       if (result.notice) this.answerText += `\n\n> ⚠ ${result.notice}`;
       if (!this.answerText.trim()) this.answerText = "（沒有回答內容）";
-      else this.log.push({ time: new Date(), label: question ? `${label}｜${question}` : label, answer: this.answerText });
+      else this.log.push({ time: new Date(), label: question ? `${label}｜${question}` : label, answer: this.answerText, screenshot });
       this.renderHistoryNav();
       this.renderAnswer();
       this.setBusy(false);

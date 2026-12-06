@@ -102,10 +102,12 @@
                   <span id="history-pos" class="muted"></span>
                   <button id="btn-next" class="pane-btn" title="下一個回答" disabled>▶</button>
                 </span>
+                <button id="btn-shot" class="pane-btn" title="看 AI 收到的截圖（確認題目有沒有截到）" aria-label="看 AI 收到的截圖" aria-expanded="false" hidden>🖼</button>
                 <button id="btn-copy" class="pane-btn" title="複製目前的回答">複製</button>
                 <button class="pane-close pane-btn" title="隱藏這個區塊（下方「＋ 回答」叫回）" aria-label="隱藏回答">✕</button>
               </span>
             </div>
+            <img id="shot-preview" class="shot-preview" alt="這個回答附上的截圖（點一下收起）" hidden />
             <div id="answer" class="pane-body answer markdown"></div>
           </div>
           <div class="pane" data-pane="code">

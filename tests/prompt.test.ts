@@ -77,3 +77,11 @@ describe("buildUserContent", () => {
     expect(historyText({ mode: "ask", question: "為什麼？", transcript: "x" })).toBe("［提問］為什麼？");
   });
 });
+
+describe("screenshots of the overlay itself (user report)", () => {
+  it("tells the model to ignore the AI Overlay window and to finish unfinished code", () => {
+    const sys = buildSystemPrompt({ answerLanguage: "繁體中文", userContext: "", promptPreset: "coding", customPrompt: "" });
+    expect(sys).toContain("AI Overlay");
+    expect(sys).toContain("不要沿用前面回答");
+  });
+});

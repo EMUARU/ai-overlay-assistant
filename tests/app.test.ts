@@ -1037,3 +1037,28 @@ describe("hotkeys another program holds (PR 60 user report)", () => {
     expect($("#banner").textContent).not.toContain("下次開始聆聽");
   });
 });
+
+describe("what the AI saw (F9.17, user report: 分析螢幕 ignored the code)", () => {
+  it("🖼 shows the screenshot sent with the answer, per history entry", async () => {
+    const { requests } = await setup();
+    expect($("#btn-shot").hidden).toBe(true);
+    $("#actions [data-mode=screen]").click();
+    await vi.waitFor(() => expect($("#answer").innerHTML).toContain("<strong>"));
+    expect(requests).toHaveLength(1);
+    expect($("#btn-shot").hidden).toBe(false);
+    expect($("#shot-preview").hidden).toBe(true);
+    $("#btn-shot").click();
+    expect($("#shot-preview").hidden).toBe(false);
+    expect(($("#shot-preview") as HTMLImageElement).src).toBe("data:image/jpeg;base64,SU1H");
+    $("#shot-preview").click();
+    expect($("#shot-preview").hidden).toBe(true);
+    // A typed question without 📷 has no screenshot: no 🖼; going back shows it again.
+    ($("#prompt") as HTMLInputElement).value = "什麼是 RAII？";
+    $("#ask").dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(requests).toHaveLength(2));
+    await vi.waitFor(() => expect($("#history-pos").textContent).toBe("2/2"));
+    expect($("#btn-shot").hidden).toBe(true);
+    $("#btn-prev").click();
+    expect($("#btn-shot").hidden).toBe(false);
+  });
+});

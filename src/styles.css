@@ -342,3 +342,4 @@ button.resize-grip:hover { opacity: 1; }
 .preset-row button:last-child { border-radius: 0 6px 6px 0; }
 .preset-row button.on { background: rgba(106, 168, 255, 0.35); border-color: rgba(106, 168, 255, 0.6); }
 .pane-close:disabled { opacity: 0.35; cursor: default; }
+.shot-preview { max-width: 100%; max-height: 45%; object-fit: contain; align-self: flex-start; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 4px; margin: 4px 8px; cursor: zoom-out; }
