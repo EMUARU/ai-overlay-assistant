@@ -47,7 +47,7 @@ Natively 的授權是 **Natively Personal Use Source License v1.0**（`LICENSE`�
 | # | Natively 功能 | 出處 | 我們現況 | 評等 | 追上 / 超越的做法 | 對應 |
 |---|---|---|---|---|---|---|
 | 1 | 所有視窗在分享螢幕、錄影時隱形 | `electron/WindowHelper.ts` 等（`setContentProtection`） | `WDA_EXCLUDEFROMCAPTURE`，CI 以實際截圖對照組證明 | ⬆ | 已較強（有證據）；維持 | — |
-| 2 | 提示框、下拉選單、對話框、通知也不外露 | README「Nothing it opens leaks」 | **未驗證**。介面有數十個 `title` 提示（main `ef6e7b1`：`index.html` 15 個 `title="`、`src/app.ts` 10 處動態設定）與 10 個 `<select>`；WebView2 的原生提示框與下拉選單可能是獨立視窗，不一定帶防截圖屬性 | 🔻 | CI 截圖測試擴充：打開下拉選單、停在提示上時截圖；外露就改成網頁內自繪的提示與選單 | N4 |
+| 2 | 提示框、下拉選單、對話框、通知也不外露 | README「Nothing it opens leaks」 | **未驗證**。介面有數十個 `title` 提示（main `ef6e7b1`：`index.html` 17 個 `title="`、`src/app.ts` 10 處動態設定）與 10 個 `<select>`；WebView2 的原生提示框與下拉選單可能是獨立視窗，不一定帶防截圖屬性 | 🔻 | CI 截圖測試擴充：打開下拉選單、停在提示上時截圖；外露就改成網頁內自繪的提示與選單 | N4 |
 | 3 | 隱身時不顯示工作列、Dock、系統匣圖示 | README | 不在工作列與 Alt+Tab；**系統匣圖示一直顯示**（分享整個螢幕時看得到） | 🔻 | 隱身時可選擇隱藏系統匣圖示（快捷鍵仍可叫回） | N4 |
 | 4 | 螢幕鏡像到投影機時自動隱藏（Win+P 複製） | `electron/services/presentationMirrorGuard.ts` | 缺。防截圖對實體鏡像無效 | ❌ | 偵測顯示器處於「複製」模式時自動隱藏，結束後恢復 | N4 |
 | 5 | 程序偽裝成終端機、系統設定 | `electron/main.ts` `setDisguise` | 不做 | 🚫 | 規避偵測，見 §3 | — |
@@ -119,7 +119,7 @@ Natively 的授權是 **Natively Personal Use Source License v1.0**（`LICENSE`�
 | 56 | 讀取自己的 GitHub 專案，回答能講出真實的函式與檔名 | `electron/services/repoBrief/` | 缺 | ❌ | 面試前把公開 repo 的 README 與目錄結構摘要成背景資料 | N14 |
 | 57 | 公司研究摘要 | 閉源；Pro 付費 | 缺 | ❌ | 用 N14 的網路搜尋，面試前產生一頁摘要 | N14 |
 | 58 | 薪資談判即時建議 | 閉源；Pro 付費 | 缺 | ❌ | 做成內建情境「薪資談判」 | N12 |
-| 59 | 瀏覽器擴充：一鍵把目前網頁（職缺、題目、文件）送進下一個回答 | `natively-browser/` | 缺 | ❌ | P2；先用「分析螢幕」+ 貼上網址 / 文字替代 | N19 |
+| 59 | 瀏覽器擴充：一鍵把目前網頁（職缺、題目、文件）送進下一個回答 | `natively-browser/` | 缺 | ❌ | P2；先用「回答」（附上畫面）+ 貼上網址 / 文字替代 | N19 |
 
 ### 2.5 會議歷史與會後
 
@@ -154,7 +154,7 @@ Natively 的授權是 **Natively Personal Use Source License v1.0**（`LICENSE`�
 
 | # | 項目 | Natively | 我們 | 評等 | 做法 |
 |---|---|---|---|---|---|
-| 79 | 測試數量 | 約 2,100 個測試檔；Windows 上主測試 41 個失敗、設為不擋（2026-08-17） | 數量少很多，但 Windows CI 全部必須通過 | 量 🔻 / Windows ⬆ | 不比數量；比「每項賣點都有對應測試」 |
+| 79 | 測試數量 | 約 2,100 個測試檔；最大套件在 Windows 上 41 / 7,540 個失敗、不擋合併，其他三個套件強制通過（2026-08-17） | 數量少很多，但 Windows CI 全部必須通過 | 量 🔻 / Windows ⬆ | 不比數量；比「每項賣點都有對應測試」 |
 | 80 | 品質評測 | 摘要模型、路由器、重排序、視覺模型的基準報告，含盲測人工評分 | Whisper 速度測試；問句判斷 50 句 | 🔻 | N2 評測集（自動回答）+ #37 + 回答品質評測集（PR 59 提案） |
 | 81 | 隱形的證據 | 單元測試（模擬視窗物件）；這次搜尋沒找到實際截圖驗證 | CI 安裝後實際截圖對照組 | ⬆ | N4 擴充到提示框與下拉選單 |
 | 82 | 設計決策紀錄 | `docs/` 有大量設計與決策文件 | ADR 0001–0011、威脅模型 | ＝ | — |
