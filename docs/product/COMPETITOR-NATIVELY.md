@@ -15,7 +15,7 @@
 
 ## 0. 結論先講
 
-1. **Natively 比我們大很多。** §2 列出它 78 項使用者看得到的功能：我們目前相同或更強 13 項，缺少或較弱 54 項，不做 3 項（含 macOS 延後），另 1 項是它沒有的功能（模擬面試）。差距主要在三塊：**會後與歷史**（我們幾乎沒有）、**回答的資料來源**（履歷檔、知識庫、答案庫、圖解）、**語音辨識的周邊**（詞彙表、回音防護、備援、說話者分離）。
+1. **Natively 比我們大很多。** §2 列出它 78 項使用者看得到的功能：我們目前相同或更強 13 項，缺少或較弱 61 項，不做 3 項（含 macOS 延後），另 1 項是它沒有的功能（模擬面試）。差距主要在三塊：**會後與歷史**（我們幾乎沒有）、**回答的資料來源**（履歷檔、知識庫、答案庫、圖解）、**語音辨識的周邊**（詞彙表、回音防護、備援、說話者分離）。
 2. **它最核心的幾個功能其實不開源。** 自動回答（含裝置端判斷模型）、履歷 / 職缺分析、公司研究、薪資談判都放在不公開的 `premium/` 模組，原始碼裡只有介面和「沒有 premium 時停用」的空殼（`electron/premium/autoAnswer.ts` 檔頭說明）。免費版要用自動回答，必須把會議逐字稿分享給 Natively。**我們的自動回答免費、完全開源、不上傳逐字稿**，這一項只要把判斷品質追上，就能整體勝出。
 3. **我們真正贏的地方是 Windows 與可驗證性。** Natively 以 macOS 為主：它最大的測試套件（`npm test`，7,540 個測試）在 Windows 上仍有 41 個失敗（約 0.5%），設為不擋合併；另外三個套件（`test:intelligence` 963 個、`test:lib` 327 個、`test:scripts` 20 個）在 Windows 上已強制通過（`.github/workflows/build-smoke.yml` 第 279–310 行，2026-08-17 量測）。這次搜尋沒找到以實際截圖驗證隱形的 CI 測試（它的隱形相關測試都是模擬視窗物件的單元測試）。我們每個 PR 都在 Windows 上全部測試必須通過，並用實際截圖證明防截圖有效。
 4. **定位提案（PR 59）有一處要修正。** PR 59 寫「開源替代品沒有一家有公開的測試」「Natively 延遲無公開」。實際上 Natively 有約 2,100 個測試檔、多份有盲測人工評分的基準報告（`benchmark/`、`benchmarks/`、`docs/*benchmark*`），以及內建的延遲追蹤。**「只有我們有證據」這句話對 Natively 不成立**；能成立的是「Windows 上的證據」與「隱形的證據」。詳見 §5。
@@ -101,7 +101,7 @@ Natively 的授權是 **Natively Personal Use Source License v1.0**（`LICENSE`�
 | 43 | 預熱回答路徑、提示快取 | `electron/llm/answerPathWarmup.ts`、`GeminiPromptCache.ts` | 系統提示有快取；開始聆聽時沒有預熱 | 🔻 | 開始聆聽時預先建立連線；背景資料與逐字稿前段也進快取；以 #36 量測前後差異 | N3 |
 | 44 | 延遲追蹤（逐段計時） | `electron/intelligence/IntelligenceTrace.ts` | 缺 | ❌ | #36（不在會議畫面顯示，放診斷面板，符合草的偏好） | #36 |
 | 45 | 網路搜尋 | `electron/services/webSearch/` | 缺 | ❌ | 用 Claude 的伺服器端網路搜尋工具，只在使用者要求時開 | N14 |
-| 46 | 多組 API 金鑰輪替、速率限制 | `electron/services/RateLimiter.ts` | 缺 | ❌ | 多組 Anthropic 金鑰（或 Workspace）輪替，遇到 429 / 過載自動換下一把；令牌桶限速 | N20 | — |
+| 46 | 多組 API 金鑰輪替、速率限制 | `electron/services/RateLimiter.ts` | 缺 | ❌ | 容錯而非提高額度：過載或 429 時改用使用者自己的另一個 Workspace 金鑰；令牌桶限速。開 Issue 前核對 Anthropic Usage Policy | N20 |
 | 47 | 支援多家 AI（Gemini、OpenAI、Groq、OpenRouter…）與本機 Ollama 完全離線 | `electron/llm/`、`OllamaManager.ts` | 只有 Claude | 🔻 | **待 草 決定**（§6 D1） | D1 |
 
 ### 2.4 回答的資料來源（履歷、職缺、知識）
@@ -224,7 +224,7 @@ Natively 的授權是 **Natively Personal Use Source License v1.0**（`LICENSE`�
 
 | 代號 | 建議 Issue | 追上 | 成本與前提 |
 |---|---|---|---|
-| N20 | 多組金鑰輪替與限速 | #46 | 只有開發時間 |
+| N20 | 多組金鑰容錯與限速（過載時換到使用者自己的另一個 Workspace，不是用來提高額度） | #46 | 只有開發時間；開 Issue 前核對 Anthropic Usage Policy |
 | N21 | **擱置（草 2026-12-06）** 連接器：Gmail 草稿、Slack、Notion、webhook、CRM、Jira / Linear / Asana；使用者自己的帳號，資料直送，不經伺服器 | #71、#74 | 每個服務要申請自己的 OAuth app；Gmail、Google 範圍可能要 Google 審查；不需要伺服器 |
 | N22 | **擱置（草 2026-12-06）** 分享：單一 HTML 檔匯出、上傳到使用者自己的 GitHub 秘密 Gist 取得連結 | #72 | 不需要伺服器；Gist 連結任何拿到的人都能看，要在介面講清楚 |
 | N23 | **擱置（草 2026-12-06）** 行事曆同步（Google / Outlook）與會前提醒 | #73 | 要建 OAuth client；Google 敏感範圍要驗證審查 |
