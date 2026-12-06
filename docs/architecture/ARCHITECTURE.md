@@ -163,7 +163,7 @@ sequenceDiagram
   AA->>AA: 等停頓（預設 1.2 s）<br/>對方繼續說 → 重新計時；我開始說 → 取消
   AA->>APP: 觸發（冷卻 5 s）
   APP->>R: 擷取畫面
-  R-->>APP: JPEG（長邊 ≤ 1568 px）
+  R-->>APP: JPEG（長邊 ≤ 2576 px、≤ 4784 視覺 token）
   APP->>P: 最近逐字稿 + 背景資料 + 偵測到的問題 + 截圖 + 情境
   P-->>APP: system + messages
   APP->>C: messages.stream（預設 claude-opus-5-5，effort low）
@@ -257,7 +257,7 @@ graph LR
 | 品質屬性 | 目標 | 架構上怎麼達成 | 怎麼驗證 |
 |---|---|---|---|
 | 隱私 / 隱身 | 分享螢幕看不到視窗 | `WDA_EXCLUDEFROMCAPTURE`，每次顯示重套；工具視窗不進工作列（ADR 0002） | 冒煙測試截圖對照；實機驗收 |
-| 延遲 | SPEC N1 | 串流 STT；停頓計時在前端本機；effort low；截圖縮到 1568 px | 實機量測（測試策略 §5.1） |
+| 延遲 | SPEC N1 | 串流 STT；停頓計時在前端本機；effort low；截圖不超過 2576 px / 4784 token | 實機量測（測試策略 §5.1） |
 | 可靠度 | 斷線不需手動處理 | Deepgram 退避重連 + KeepAlive；裝置消失時退回預設裝置 | 模擬伺服器斷線測試 |
 | 安全 | 金鑰不外洩、模型輸出不能執行 | 認證管理員；CSP；DOMPurify | [威脅模型](THREAT-MODEL.md) |
 | 可測試性 | 邏輯可在 CI 跑 | `overlay-core` + 純 TS 模組；`Backend` 介面可替換 | CI 測試數量與覆蓋率（#27） |

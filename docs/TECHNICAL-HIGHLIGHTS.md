@@ -153,7 +153,7 @@
 |---|---|
 | 為什麼選 Tauri 不選 Electron？ | 用系統內建的 WebView2，安裝檔和記憶體小很多（實測安裝檔約 8.8 MB，含 Whisper 與 Vulkan；Electron 光 Chromium 就 80 MB 以上）；Rust 適合寫音訊與系統 API；需要 Win32 呼叫時可以直接用（ADR 0001）。 |
 | 為什麼從 webview 呼叫 Claude，金鑰不會外洩嗎？ | 官方 SDK 的串流與錯誤處理是現成的；這是使用者自己的金鑰、跑在自己的電腦上。CSP 加 DOMPurify 是防線，剩餘風險寫在威脅模型（ADR 0005）。 |
-| 延遲怎麼控制？ | 串流 STT、停頓計時在本機、截圖縮到 1568 px、Opus 預設 effort low、答案第一行就是重點。 |
+| 延遲怎麼控制？ | 串流 STT、停頓計時在本機、截圖只在超過 2576 px / 4784 視覺 token 時才縮、Opus 預設 effort low、答案第一行就是重點。 |
 | 最難的 bug 是什麼？ | 可以講 AVX-512 建置在使用者 CPU 上當掉（ADR 0006），或停止後馬上重新開始的計數器競態（ADR 0009）。兩個都是「CI 綠燈但實機出錯」，之後都補上了防護。 |
 | 如果重做會改什麼？ | `app.ts` 太大，要拆模組；Vulkan 改成 delay-load；自動回答加標註資料的實戰評估。 |
 | 測試怎麼測 UI？ | 純邏輯抽成模組做單元測試；DOM 行為用 jsdom 加假的 Backend；CI 截圖測試只驗證系統層級的行為；真正的觀感留給人工驗收清單。 |
@@ -169,5 +169,5 @@
 | 55 句標註例句、至少 40 句、全部判斷正確 | `tests/autoAnswer.test.ts` 的 `CASES` 與「classifies the labelled examples」測試 |
 | 前端 137 個測試、Rust 94 個測試函式 | 2026-12-06 在 `main`（`7190226`）上：`npx vitest run` 回報 137 passed；`grep -rn "#\[test\]\|#\[tokio::test\]" src-tauri \| wc -l` 為 94（app crate 的測試只能在 Windows 執行，所以用屬性計數） |
 | 重連退避 1s→30s、停頓 1.2 秒、冷卻 5 秒 | `overlay-core/src/deepgram.rs` 的 `Backoff`；SPEC F4a.5、F8.2、F8.4 |
-| 截圖長邊 ≤ 1568 px | SPEC F5.3；`overlay-core/src/vision.rs` |
+| 截圖長邊 ≤ 2576 px、≤ 4784 視覺 token | SPEC F5.3；`overlay-core/src/vision.rs` |
 | 安裝檔約 8.8 MB | CI `installer` artifact（壓縮後）在 `main` 上的大小，2026-12-06 量測（8,776,425 bytes；含 Whisper、Vulkan loader；不含模型）。ADR 0001 做決定時估計 3–5 MB、Electron 80 MB 以上 |
