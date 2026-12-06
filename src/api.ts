@@ -24,6 +24,11 @@ export interface Backend {
   audioDevices(): Promise<DeviceList>;
   startListening(): Promise<void>;
   stopListening(): Promise<void>;
+  /** Setup wizard: level meters for these devices without speech recognition (null input = no mic). */
+  startLevelTest(outputDevice: string, inputDevice: string | null): Promise<void>;
+  stopLevelTest(): Promise<void>;
+  /** The GPU local Whisper would use; null without one (or in a CPU-only build). */
+  detectGpu(): Promise<string | null>;
   uiState(): Promise<UiState>;
   setClickThrough(enabled: boolean): Promise<void>;
   whisperModels(): Promise<ModelStatus[]>;
@@ -52,6 +57,9 @@ export const tauriBackend: Backend = {
   audioDevices: () => invoke("audio_devices"),
   startListening: () => invoke("start_listening"),
   stopListening: () => invoke("stop_listening"),
+  startLevelTest: (outputDevice, inputDevice) => invoke("start_level_test", { outputDevice, inputDevice }),
+  stopLevelTest: () => invoke("stop_level_test"),
+  detectGpu: () => invoke("detect_gpu"),
   uiState: () => invoke("ui_state"),
   setClickThrough: (enabled) => invoke("set_click_through", { enabled }),
   whisperModels: () => invoke("whisper_models"),

@@ -20,6 +20,7 @@ index.html, src/              frontend (Vite + TS, no framework)
   modes.ts                    per-mode switches (auto answer, screen, transcript) over mode defaults
   hotkeys.ts                  hotkey names, defaults, conflict / duplicate checks (mirror of settings.rs)
   codingLayout.ts             technical-interview answer sections (approach / code / complexity / tests)
+  wizard.ts                   first-run setup wizard (5 steps, writes each step on 下一步)
   markdown.ts                 marked + DOMPurify (model output is untrusted)
   api.ts                      Backend interface over Tauri invoke/listen (faked in tests)
 tests/                        vitest (jsdom for DOM tests)

@@ -12,8 +12,10 @@ import { fakeFetch, sseResponse, streamBody } from "./helpers";
 const html = readFileSync(resolve(__dirname, "../index.html"), "utf8");
 const body = html.slice(html.indexOf("<body>") + 6, html.indexOf("</body>"));
 
-import { TEST_SETTINGS as defaults } from "./settings";
-export { defaults };
+import { TEST_SETTINGS } from "./settings";
+
+/** Set up already, so the wizard does not open in tests about other things. */
+export const defaults = { ...TEST_SETTINGS, setupCompleted: true };
 
 export function fakeBackend(overrides: Partial<Backend> = {}) {
   const handlers = new Map<string, (p: unknown) => void>();
@@ -32,6 +34,9 @@ export function fakeBackend(overrides: Partial<Backend> = {}) {
     })),
     startListening: vi.fn(async () => {}),
     stopListening: vi.fn(async () => {}),
+    startLevelTest: vi.fn(async () => {}),
+    stopLevelTest: vi.fn(async () => {}),
+    detectGpu: vi.fn(async () => null),
     uiState: vi.fn(async () => ({ listening: false, clickThrough: false, settingsBackup: null })),
     setClickThrough: vi.fn(async () => {}),
     whisperModels: vi.fn(async () => [

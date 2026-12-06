@@ -295,6 +295,9 @@ pub struct Settings {
     /// Optional HTTP proxy for every connection (`http://host:port`); empty = system default.
     pub proxy: String,
     pub hotkeys: Hotkeys,
+    /// The first-run setup wizard was finished (F9.15). Older files lack it,
+    /// so it defaults to false; the wizard opens only when there is no key either.
+    pub setup_completed: bool,
     /// Per-action override of "only while listening" (UX §9.2a); missing =
     /// the action's default. `toggleListening` is always registered.
     pub hotkeys_listening_only: std::collections::BTreeMap<HotkeyAction, bool>,
@@ -388,6 +391,7 @@ impl Default for Settings {
             hotkeys_listening_only: Default::default(),
             hotkey_scheme: HOTKEY_SCHEME,
             mode_overrides: Default::default(),
+            setup_completed: false,
         }
     }
 }
@@ -856,6 +860,27 @@ mod tests {
             !s.hotkey_listening_only(HotkeyAction::ToggleListening),
             "always registered"
         );
+    }
+
+    #[test]
+    fn old_file_without_setup_flag_loads_as_not_completed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut old = serde_json::to_value(Settings::default()).unwrap();
+        old.as_object_mut().unwrap().remove("setupCompleted");
+        old["userContext"] = "我的履歷".into();
+        std::fs::write(&path, old.to_string()).unwrap();
+        let l = load(&path);
+        assert!(l.backup.is_none(), "must not discard the file");
+        assert!(!l.settings.setup_completed);
+        assert_eq!(l.settings.user_context, "我的履歷");
+        // And the flag round-trips once set.
+        let done = Settings {
+            setup_completed: true,
+            ..Settings::default()
+        };
+        save(&path, &done).unwrap();
+        assert!(load(&path).settings.setup_completed);
     }
 
     #[test]

@@ -60,6 +60,92 @@
         <button type="button" id="resize-grip" class="resize-grip" title="拖曳調整視窗大小" aria-label="調整視窗大小">◢</button>
       </section>
 
+      <section id="wizard-view" class="view settings wizard" hidden aria-labelledby="wizard-title">
+        <div class="wizard-head">
+          <span id="wizard-title">設定精靈 <span id="wizard-count">1 / 5</span></span>
+          <span id="wizard-dots" class="wizard-dots" aria-hidden="true"></span>
+          <button type="button" id="wizard-close" class="small" title="先離開，之後可以從設定頁重新執行">稍後再設定</button>
+        </div>
+
+        <div class="wizard-step" data-step="0">
+          <h3>Anthropic 金鑰</h3>
+          <p class="muted">AI 回答需要你自己的 Anthropic 金鑰，只存在這台電腦的 Windows 認證管理員。</p>
+          <label>Anthropic API 金鑰 <span id="wz-anthropic-status" class="muted"></span>
+            <input type="password" id="wz-key-anthropic" placeholder="sk-ant-...（留空 = 不變更）" autocomplete="off" />
+          </label>
+          <div class="row">
+            <button type="button" id="wz-test-key" class="small">測試</button>
+            <span id="wz-test-status" class="muted" role="status"></span>
+          </div>
+          <p class="muted">取得金鑰：Anthropic Console（platform.claude.com）→ API Keys。測試不花 token。</p>
+        </div>
+
+        <div class="wizard-step" data-step="1" hidden>
+          <h3>語音辨識引擎</h3>
+          <label class="check"><input type="radio" name="wz-engine" value="deepgram" />Deepgram 雲端串流：延遲最低，需要金鑰</label>
+          <label class="indent">Deepgram API 金鑰 <span id="wz-deepgram-status" class="muted"></span>
+            <input type="password" id="wz-key-deepgram" placeholder="留空 = 不變更" autocomplete="off" />
+          </label>
+          <label class="check"><input type="radio" name="wz-engine" value="whisper" />本機 Whisper：免費、聲音不離開電腦</label>
+          <p id="wz-gpu" class="muted indent"></p>
+          <label class="indent">Whisper 模型
+            <select id="wz-whisper-model"></select>
+          </label>
+          <div class="row indent">
+            <button type="button" id="wz-download" class="small">下載所選模型</button>
+            <button type="button" id="wz-cancel-download" class="small" hidden>取消</button>
+            <span id="wz-download-status" class="muted" role="status"></span>
+          </div>
+        </div>
+
+        <div class="wizard-step" data-step="2" hidden>
+          <h3>聲音裝置</h3>
+          <p class="muted">現在先播一段影片或音樂，再對麥克風說句話。這一步只看音量，不會辨識、不花錢。</p>
+          <label>對方的聲音來源（播放裝置）
+            <select id="wz-output-device"></select>
+          </label>
+          <div class="wz-meter" data-speaker="them"><span class="label">對方</span><span class="bar"><span class="fill"></span></span><span class="hint muted" role="status"></span></div>
+          <label class="check"><input type="checkbox" id="wz-capture-mic" />同時聆聽我的麥克風</label>
+          <label>麥克風
+            <select id="wz-input-device"></select>
+          </label>
+          <div class="wz-meter" data-speaker="me"><span class="label">我</span><span class="bar"><span class="fill"></span></span><span class="hint muted" role="status"></span></div>
+        </div>
+
+        <div class="wizard-step" data-step="3" hidden>
+          <h3>試聽 10 秒</h3>
+          <p class="muted">按下開始，播一段有人說話的影片，看看逐字稿有沒有出現。10 秒後自動停止。</p>
+          <div class="row">
+            <button type="button" id="wz-trial" class="small">開始試聽</button>
+            <span id="wz-trial-left" class="muted" role="timer"></span>
+          </div>
+          <div id="wz-trial-lines" class="wz-lines"></div>
+          <p id="wz-trial-result" role="status"></p>
+          <div class="row" id="wz-trial-fail" hidden>
+            <button type="button" id="wz-trial-back" class="small">回到上一步</button>
+            <span class="muted">確認裝置選對、有在播放；用 Deepgram 時確認金鑰正確，用 Whisper 時確認模型已下載。</span>
+          </div>
+        </div>
+
+        <div class="wizard-step" data-step="4" hidden>
+          <h3>隱身模式</h3>
+          <p class="muted">開啟時，螢幕分享、錄影、截圖都看不到這個視窗。這是 Windows 官方功能，不是用來躲避監考或監控軟體。</p>
+          <label class="check"><input type="checkbox" id="wz-stealth" />隱身模式（建議開啟，立即生效）</label>
+          <div class="row">
+            <button type="button" id="wz-shot" class="small">截圖測試</button>
+            <span id="wz-shot-status" class="muted" role="status"></span>
+          </div>
+          <img id="wz-shot-img" class="wz-shot" alt="目前螢幕的截圖" hidden />
+        </div>
+
+        <div class="row wizard-foot">
+          <button type="button" id="wizard-skip">略過</button>
+          <span class="spacer"></span>
+          <button type="button" id="wizard-back">上一步</button>
+          <button type="button" id="wizard-next" class="primary">下一步</button>
+        </div>
+      </section>
+
       <section id="settings-view" class="view settings" hidden>
         <div id="live-status" class="live-status">
           <button type="button" id="status-line" class="status-line" data-state="idle"></button>
@@ -105,6 +191,10 @@
               <button type="button" id="clear-deepgram" class="small">刪除 Deepgram 金鑰</button>
             </div>
             <p class="muted">Anthropic 金鑰：platform.claude.com/keys/api-keys；Deepgram 金鑰：console.deepgram.com。</p>
+            <div class="row">
+              <button type="button" id="btn-run-wizard" class="small">重新執行設定精靈</button>
+              <span class="muted">一步一步設定金鑰、語音辨識、聲音裝置與隱身模式。</span>
+            </div>
           </details>
 
           <details open>

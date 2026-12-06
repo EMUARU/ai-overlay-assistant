@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { acceleratorFromEvent, App, SLOW_PREFIX } from "../src/app";
+import type { Backend } from "../src/api";
 import type { Settings } from "../src/types";
 import { defaults, setup } from "./appHarness";
 
@@ -1099,4 +1100,292 @@ describe("notice line (UX §9.2 item 2, §9.5)", () => {
       vi.useRealTimers();
     }
   });
+});
+
+describe("setup wizard (#13, F9.15, UX §3.3)", () => {
+  const fresh = (patch: Partial<Settings> = {}) => vi.fn(async () => ({ ...structuredClone(defaults), setupCompleted: false, ...patch }));
+  const saves = (backend: Backend) => (backend.saveSettings as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0] as Settings);
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  const click = async (sel: string) => {
+    $(sel).click();
+    await flush();
+    await flush();
+  };
+
+  it("opens on first run without a key, in place of the main view", async () => {
+    const { app } = await setup({ getSettings: fresh() });
+    expect(app.wizard.isOpen).toBe(true);
+    expect($("#wizard-view").hidden).toBe(false);
+    expect($("#main-view").hidden).toBe(true);
+    expect($("header .tools").hidden).toBe(true);
+    expect($("#wizard-count").textContent).toBe("1 / 5");
+    expect($("#wizard-back").hidden).toBe(true);
+    expect($("#banner").textContent).not.toContain("尚未設定 Anthropic 金鑰");
+  });
+
+  it("does not open for a user who has a key (stored or env) or finished it", async () => {
+    for (const anthropic of ["stored", "env"] as const) {
+      const { app } = await setup({
+        getSettings: fresh(),
+        secretStatus: vi.fn(async () => ({ anthropic, deepgram: "missing" as const })),
+      });
+      expect(app.wizard.isOpen).toBe(false);
+      expect($("#main-view").hidden).toBe(false);
+    }
+    const { app } = await setup({ getSettings: fresh({ setupCompleted: true }) });
+    expect(app.wizard.isOpen).toBe(false);
+    expect($("#banner").textContent).toContain("尚未設定 Anthropic 金鑰");
+  });
+
+  it("step 1: 下一步 stores the typed key, 略過 writes nothing", async () => {
+    const { backend } = await setup({ getSettings: fresh() });
+    await click("#wizard-skip");
+    expect(backend.setSecret).not.toHaveBeenCalled();
+    expect($("#wizard-count").textContent).toBe("2 / 5");
+    await click("#wizard-back");
+    ($("#wz-key-anthropic") as HTMLInputElement).value = " sk-ant-new ";
+    await click("#wizard-next");
+    expect(backend.setSecret).toHaveBeenCalledWith("anthropic", "sk-ant-new");
+    expect(saves(backend)).toEqual([]);
+  });
+
+  it("step 1: 測試 checks the typed key without spending tokens", async () => {
+    await setup({ getSettings: fresh() });
+    ($("#wz-key-anthropic") as HTMLInputElement).value = "sk-ant-typed";
+    // The fake fetch answers the models lookup with a streaming body, which the SDK rejects:
+    // the result line must still say whether it worked.
+    await click("#wz-test-key");
+    await vi.waitFor(() => expect($("#wz-test-status").textContent).toMatch(/^[✓✗]/));
+  });
+
+  it("step 2: suggests a model from the GPU and writes engine + model + Deepgram key", async () => {
+    const { backend } = await setup({
+      getSettings: fresh({ whisperModel: "large-v3-turbo-q5" }),
+      detectGpu: vi.fn(async () => "NVIDIA GeForce RTX 3060"),
+    });
+    await click("#wizard-skip");
+    expect($("#wz-gpu").textContent).toContain("RTX 3060");
+    expect($("#wz-gpu").textContent).toContain("small");
+    // The large model is not downloaded, so the suggestion is preselected.
+    expect(($("#wz-whisper-model") as HTMLSelectElement).value).toBe("small");
+    expect($("#wz-download").hidden).toBe(true); // small is installed
+    const whisper = document.querySelector<HTMLInputElement>('input[name="wz-engine"][value="whisper"]')!;
+    whisper.checked = true;
+    whisper.dispatchEvent(new Event("change"));
+    ($("#wz-key-deepgram") as HTMLInputElement).value = "dg-key";
+    await click("#wizard-next");
+    expect(backend.setSecret).toHaveBeenCalledWith("deepgram", "dg-key");
+    expect(saves(backend).at(-1)).toMatchObject({ sttEngine: "whisper", whisperModel: "small" });
+    expect($("#wizard-count").textContent).toBe("3 / 5");
+  });
+
+  it("step 2: without a GPU suggests base and offers its download", async () => {
+    const { backend } = await setup({ getSettings: fresh({ whisperModel: "large-v3-turbo-q5" }) });
+    await click("#wizard-skip");
+    expect($("#wz-gpu").textContent).toContain("base");
+    expect(($("#wz-whisper-model") as HTMLSelectElement).value).toBe("base");
+    expect($("#wz-download").hidden).toBe(false);
+    await click("#wz-download");
+    expect(backend.downloadModel).toHaveBeenCalledWith("base");
+  });
+
+  it("opening while listening stops it, so the device test and trial use the wizard's devices (review 🟠1)", async () => {
+    const { app, backend, emit } = await setup();
+    emit("listening", true);
+    await app.wizard.open();
+    expect(backend.stopListening).toHaveBeenCalledOnce();
+    expect($("#banner").textContent).toContain("已停止聆聽");
+  });
+
+  it("step 3 while listening (always-on hotkey) shows no meters from the session's devices", async () => {
+    const { backend, emit } = await setup({ getSettings: fresh() });
+    await click("#wizard-skip");
+    await click("#wizard-skip");
+    await vi.waitFor(() => expect(backend.startLevelTest).toHaveBeenCalledOnce());
+    emit("listening", true);
+    await vi.waitFor(() => expect(backend.stopLevelTest).toHaveBeenCalled());
+    expect($('.wz-meter[data-speaker="them"] .hint').textContent).toContain("聆聽中無法測試裝置");
+    emit("audio-level", { speaker: "them", level: 0.1, threshold: 0 });
+    expect($('.wz-meter[data-speaker="them"] .hint').textContent).not.toContain("有收到聲音");
+    emit("listening", false);
+    await vi.waitFor(() => expect(backend.startLevelTest).toHaveBeenCalledTimes(2));
+  });
+
+  it("a slow device start is stopped after it finishes, not before (review 🟡2)", async () => {
+    const calls: string[] = [];
+    let release = () => {};
+    const { backend } = await setup({
+      getSettings: fresh(),
+      startLevelTest: vi.fn(async (out: string) => {
+        calls.push(`start ${out}`);
+        if (out === "耳機 (USB)") await new Promise<void>((r) => (release = r));
+        calls.push(`started ${out}`);
+      }),
+      stopLevelTest: vi.fn(async () => {
+        calls.push("stop");
+      }),
+    });
+    await click("#wizard-skip");
+    await click("#wizard-skip");
+    await vi.waitFor(() => expect(backend.startLevelTest).toHaveBeenCalledOnce());
+    const output = $("#wz-output-device") as HTMLSelectElement;
+    output.value = "耳機 (USB)";
+    output.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(calls).toContain("start 耳機 (USB)"));
+    $("#wizard-next").click();
+    await flush();
+    expect(calls.at(-1)).toBe("start 耳機 (USB)"); // the stop waits
+    release();
+    await vi.waitFor(() => expect(calls.at(-1)).toBe("stop"));
+    expect(calls.slice(-2)).toEqual(["started 耳機 (USB)", "stop"]);
+  });
+
+  it("device-test errors don't stay on the main screen after the wizard closes (review ⚪4)", async () => {
+    const { app, emit } = await setup({ getSettings: fresh() });
+    emit("stt-status", { speaker: "me", state: "error", message: "麥克風：裝置無法開啟" });
+    await app.wizard.close(false);
+    expect((app as unknown as { sttState: Record<string, unknown> }).sttState).toEqual({});
+  });
+
+  it("step 3: live meters without STT, a no-sound hint after 3 s, devices written on 下一步", async () => {
+    const { backend, emit } = await setup({ getSettings: fresh() });
+    await click("#wizard-skip");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      $("#wizard-skip").click();
+      await vi.waitFor(() => expect(backend.startLevelTest).toHaveBeenCalledWith("", null));
+      expect(backend.startListening).not.toHaveBeenCalled();
+      expect($('.wz-meter[data-speaker="me"]').hidden).toBe(true);
+      // Turning on the mic restarts the test with both devices.
+      const output = $("#wz-output-device") as HTMLSelectElement;
+      output.value = "耳機 (USB)";
+      ($("#wz-capture-mic") as HTMLInputElement).checked = true;
+      $("#wz-capture-mic").dispatchEvent(new Event("change"));
+      await vi.waitFor(() => expect(backend.startLevelTest).toHaveBeenLastCalledWith("耳機 (USB)", ""));
+      emit("audio-level", { speaker: "them", level: 0.1, threshold: 0 });
+      expect($('.wz-meter[data-speaker="them"] .hint').textContent).toContain("有收到聲音");
+      expect(($('.wz-meter[data-speaker="them"] .fill') as HTMLElement).style.width).not.toBe("0%");
+      await vi.advanceTimersByTimeAsync(3000);
+      expect($('.wz-meter[data-speaker="them"] .hint').textContent).toContain("有收到聲音");
+      expect($('.wz-meter[data-speaker="me"] .hint').textContent).toContain("沒收到聲音");
+    } finally {
+      vi.useRealTimers();
+    }
+    await click("#wizard-next");
+    expect(backend.stopLevelTest).toHaveBeenCalled();
+    expect(saves(backend).at(-1)).toMatchObject({ outputDevice: "耳機 (USB)", captureMic: true, inputDevice: "" });
+  });
+
+  it("step 4: a 10-second trial shows the transcript, stops by itself and never auto-answers", async () => {
+    const { app, backend, emit, requests } = await setup({ getSettings: fresh() });
+    for (let i = 0; i < 3; i++) await click("#wizard-skip");
+    expect($("#wizard-count").textContent).toBe("4 / 5");
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      $("#wz-trial").click();
+      await vi.waitFor(() => expect(backend.startListening).toHaveBeenCalled());
+      emit("listening", true);
+      emit("transcript", { speaker: "them", text: "請自我介紹一下？", isFinal: true, start: 0, duration: 1 });
+      expect($("#wz-trial-lines").textContent).toContain("請自我介紹一下");
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(backend.stopListening).toHaveBeenCalled();
+      expect($("#wz-trial-result").textContent).toContain("✓");
+      expect($("#wz-trial-fail").hidden).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+    await flush();
+    expect(requests).toHaveLength(0);
+    expect(app.wizard.step).toBe(3);
+  });
+
+  it("step 4: no text offers going back to the device step", async () => {
+    const { backend } = await setup({ getSettings: fresh() });
+    for (let i = 0; i < 3; i++) await click("#wizard-skip");
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      $("#wz-trial").click();
+      await vi.waitFor(() => expect(backend.startListening).toHaveBeenCalled());
+      await vi.advanceTimersByTimeAsync(10_000);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect($("#wz-trial-result").textContent).toContain("✗");
+    await click("#wz-trial-back");
+    expect($("#wizard-count").textContent).toBe("3 / 5");
+  });
+
+  it("step 4: leaving mid-trial stops listening, but not a session that was already running", async () => {
+    const { backend } = await setup({ getSettings: fresh() });
+    for (let i = 0; i < 3; i++) await click("#wizard-skip");
+    await click("#wz-trial");
+    await click("#wizard-back");
+    expect(backend.stopListening).toHaveBeenCalledTimes(1);
+
+    const run = await setup({
+      getSettings: fresh(),
+      uiState: vi.fn(async () => ({ listening: true, clickThrough: false, settingsBackup: null })),
+    });
+    // Opening stopped it once; listening is on again here (as after the always-on hotkey):
+    // the trial restarts it with the wizard's settings and leaves it on.
+    expect(run.backend.stopListening).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 3; i++) await click("#wizard-skip");
+    await click("#wz-trial");
+    expect(run.backend.stopListening).toHaveBeenCalledTimes(2);
+    expect(run.backend.startListening).toHaveBeenCalledOnce();
+    await click("#wizard-back");
+    expect(run.backend.stopListening).toHaveBeenCalledTimes(2);
+  });
+
+  it("step 5: stealth applies at once, the screenshot test shows a thumbnail, 完成 finishes", async () => {
+    const { app, backend } = await setup({ getSettings: fresh() });
+    for (let i = 0; i < 4; i++) await click("#wizard-skip");
+    expect($("#wizard-next").textContent).toBe("完成");
+    const box = $("#wz-stealth") as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    box.checked = false;
+    box.dispatchEvent(new Event("change"));
+    await flush();
+    expect(saves(backend).at(-1)).toMatchObject({ stealth: false });
+    await click("#wz-shot");
+    expect(($("#wz-shot-img") as HTMLImageElement).src).toBe("data:image/jpeg;base64,SU1H");
+    expect($("#wz-shot-status").textContent).toContain("隱身關閉中");
+    await click("#wizard-next");
+    expect(saves(backend).at(-1)).toMatchObject({ stealth: false, setupCompleted: true });
+    expect(app.wizard.isOpen).toBe(false);
+    expect($("#main-view").hidden).toBe(false);
+    expect($("header .tools").hidden).toBe(false);
+  });
+
+  it("skipping every step writes only setupCompleted", async () => {
+    const { backend } = await setup({ getSettings: fresh() });
+    for (let i = 0; i < 5; i++) await click("#wizard-skip");
+    expect(backend.setSecret).not.toHaveBeenCalled();
+    expect(saves(backend)).toEqual([{ ...defaults, setupCompleted: true }]);
+  });
+
+  it("closing early writes nothing; settings can run it again", async () => {
+    const { app, backend } = await setup({ getSettings: fresh() });
+    await click("#wizard-close");
+    expect(app.wizard.isOpen).toBe(false);
+    expect(saves(backend)).toEqual([]);
+    await app.openSettings();
+    await click("#btn-run-wizard");
+    expect(app.wizard.isOpen).toBe(true);
+    expect($("#settings-view").hidden).toBe(true);
+    expect($("#wizard-count").textContent).toBe("1 / 5");
+  });
+
+  it("main-view hotkeys do nothing while the wizard is open", async () => {
+    const { app, backend, emit } = await setup({ getSettings: fresh() });
+    emit("hotkey", "assist");
+    emit("hotkey", "toggleTranscript");
+    await flush();
+    expect(backend.saveSettings).not.toHaveBeenCalled();
+    expect($("#transcript-pane").classList.contains("expanded")).toBe(false);
+    await app.wizard.close(false);
+    emit("hotkey", "toggleTranscript");
+    expect($("#transcript-pane").classList.contains("expanded")).toBe(true);
+  });
+
 });

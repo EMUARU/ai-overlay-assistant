@@ -4,6 +4,7 @@ import { CUSTOM_MODEL, DEEPGRAM_MODELS, compatibilityWarning, modelChoice } from
 import { addedLines, decideLayout, diffLineKind, type Layout, SECTION_LABEL, splitSections } from "./codingLayout";
 import { checkHotkeys, DEFAULT_HOTKEYS, displayHotkey, HOTKEY_LABELS, listeningOnly } from "./hotkeys";
 import { Assistant } from "./llm";
+import { SetupWizard, shouldAutoOpen } from "./wizard";
 import { renderMarkdown } from "./markdown";
 import { modeState, overridePatch, switchModePatch } from "./modes";
 import { MODE_LABEL, PRESETS } from "./prompt";
@@ -133,6 +134,7 @@ export class App {
   private answerComplete = true;
   /** The answer being shown may use the technical-interview layout. */
   private answerCoding = false;
+  readonly wizard: SetupWizard;
 
   constructor(
     private readonly doc: Document,
@@ -144,6 +146,37 @@ export class App {
     const onTrigger = (q: string) => this.onAutoTrigger(q);
     this.auto = deps.autoAnswerer?.(onTrigger) ?? new AutoAnswerer({ delayMs: 1200, onTrigger });
     this.copyText = deps.copyText ?? ((t) => navigator.clipboard.writeText(t));
+    this.wizard = new SetupWizard(doc, {
+      backend: this.backend,
+      settings: () => this.settings,
+      save: (patch) => this.changeSetting(patch),
+      testKey: (key) => this.assistant.testKey(this.settings, key),
+      startListening: async () => {
+        try {
+          if (this.settings.sttEngine === "whisper") this.showLoadingBanner();
+          await this.backend.startListening();
+          return true;
+        } catch (e) {
+          this.showBanner(String(e), "error");
+          return false;
+        }
+      },
+      stopListening: async () => {
+        try {
+          await this.backend.stopListening();
+        } catch (e) {
+          this.showBanner(String(e), "error");
+        }
+      },
+      isListening: () => this.listening,
+      notify: (text) => this.showBanner(text, "info"),
+      closed: (completed) => {
+        // Errors from the wizard's device test are not about a session.
+        if (!this.listening && !this.starting) this.sttState = {};
+        if (completed) this.showBanner("設定完成！按「開始聆聽」就可以開始。", "info");
+        this.renderStatus();
+      },
+    });
   }
 
   private el<T extends HTMLElement>(sel: string): T {
@@ -180,7 +213,9 @@ export class App {
         this.renderTranscript();
         // Speech is coming through, so the model has finished loading.
         if (this.loadingBanner) this.hideBanner();
-        if (this.listening) this.auto.onTranscript(p);
+        // The wizard's trial only checks the transcript: no automatic answers.
+        if (this.listening && !this.wizard.isOpen) this.auto.onTranscript(p);
+        this.wizard.onTranscript(p);
       }),
       b.on<SttStatusPayload>("stt-status", (p) => this.onSttStatus(p)),
       // Sent before the backend loads the model, so the wait is visible.
@@ -207,8 +242,12 @@ export class App {
         this.renderStatus();
         this.renderMeters();
         this.renderTranscript(); // the placeholder text depends on it
+        this.wizard.onListening();
       }),
-      b.on<AudioLevelPayload>("audio-level", (p) => this.onAudioLevel(p)),
+      b.on<AudioLevelPayload>("audio-level", (p) => {
+        this.onAudioLevel(p);
+        this.wizard.onAudioLevel(p);
+      }),
       b.on<boolean>("click-through", (on) => {
         this.clickThrough = on;
         this.renderStatus();
@@ -216,7 +255,10 @@ export class App {
       b.on<HotkeyAction>("hotkey", (a) => this.onHotkey(a)),
       b.on<null>("open-settings", () => void this.openSettings()),
       b.on<string>("app-error", (msg) => this.showBanner(msg, "error")),
-      b.on<DownloadProgress>("model-download", (p) => this.onDownloadProgress(p)),
+      b.on<DownloadProgress>("model-download", (p) => {
+        this.onDownloadProgress(p);
+        this.wizard.onDownloadProgress(p);
+      }),
       b.on<Settings>("settings-changed", (s) => {
         this.settings = s;
         this.applyAppearance(s);
@@ -240,8 +282,10 @@ export class App {
     }
     if (ui.hotkeysMigrated) notices.push("快捷鍵改成 Ctrl+Shift+Alt + 字母，設定頁可以改回來。");
     const keys = await b.secretStatus();
-    if (keys.anthropic === "missing") notices.push("尚未設定 Anthropic 金鑰：按右上角 ⚙ 設定。");
+    const autoOpen = shouldAutoOpen(this.settings, keys.anthropic);
+    if (keys.anthropic === "missing" && !autoOpen) notices.push("尚未設定 Anthropic 金鑰：按右上角 ⚙ 設定。");
     if (notices.length) this.showBanner(notices.join("\n"), error ? "error" : "info", true);
+    if (autoOpen) await this.wizard.open();
     await b.frontendReady();
   }
 
@@ -261,6 +305,7 @@ export class App {
     this.el("#btn-transcript").addEventListener("click", () => void this.toggleTranscript());
     this.el("#btn-prev").addEventListener("click", () => this.showHistory(-1));
     this.el("#btn-next").addEventListener("click", () => this.showHistory(1));
+    this.wizard.bind();
     this.el("#answer").addEventListener("click", (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLElement>(".copy-code");
       if (!btn) return;
@@ -313,6 +358,10 @@ export class App {
     this.el("#btn-cancel-download").addEventListener("click", () => void this.backend.cancelDownload());
     this.el("#btn-refresh-devices").addEventListener("click", () => void this.loadDevices(true));
     this.el("#btn-test-key").addEventListener("click", () => void this.testKey());
+    this.el("#btn-run-wizard").addEventListener("click", () => {
+      this.closeSettings();
+      void this.wizard.open();
+    });
     this.el("#btn-reset-hotkeys").addEventListener("click", () => {
       for (const [action, combo] of Object.entries(DEFAULT_HOTKEYS) as [HotkeyAction, string][]) {
         this.field(`hotkey.${action}`).value = combo;
@@ -473,6 +522,8 @@ export class App {
   // ---- hotkeys from the backend (work without focus, UX §9.2a) --------------
 
   private onHotkey(a: HotkeyAction): void {
+    // The main view is hidden during the wizard (its trial listens, so these keys are registered).
+    if (this.wizard.isOpen) return;
     switch (a) {
       case "assist":
       case "summary":
@@ -1363,6 +1414,8 @@ export class App {
   }
 
   async openSettings(): Promise<void> {
+    // Tray "設定" while the wizard is open: leave the wizard (nothing written).
+    await this.wizard.close(false);
     const [keys, models] = await Promise.all([this.backend.secretStatus(), this.backend.whisperModels()]);
     this.fillForm(this.settings, models);
     void this.loadDevices(false);
