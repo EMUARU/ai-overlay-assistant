@@ -281,6 +281,7 @@ export class PaneLayout {
       this.state = this.soloRestore.state;
       this.soloRestore = null;
       this.commit();
+      this.onChange();
       return;
     }
     const before = clone(this.soloRestore?.state ?? this.state);
@@ -521,7 +522,10 @@ export class PaneLayout {
       const weights: [number, number] = [this.state[a].weight, this.state[b].weight];
       s.classList.add("dragging");
       s.setPointerCapture?.(e.pointerId);
+      let moved = false;
       const move = (ev: PointerEvent) => {
+        if (ev.clientY === startY && !moved) return;
+        moved = true;
         const w = resizePair(heights, weights, ev.clientY - startY);
         setPair(a, b, w);
         s.dataset.share = `${topShare(w)}% / ${100 - topShare(w)}%`;
@@ -531,7 +535,8 @@ export class PaneLayout {
         delete s.dataset.share;
         s.removeEventListener("pointermove", move);
         s.removeEventListener("pointerup", up);
-        this.commit();
+        // A click without dragging is not an adjustment.
+        if (moved) this.commit();
       };
       s.addEventListener("pointermove", move);
       s.addEventListener("pointerup", up);

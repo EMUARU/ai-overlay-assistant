@@ -92,7 +92,9 @@ button.small { font-size: 12px; padding: 2px 8px; }
   position: relative; border-radius: 8px 8px 0 0;
 }
 .pane.collapsed .pane-body { display: none; }
-.pane.empty .pane-head { opacity: 0.6; }
+/* Dim the parts, not the head: opacity on the head would trap the ⋯ menu
+   in its own stacking context, under the next pane (PR 60 review). */
+.pane.empty .pane-head > :not(.pane-menu) { opacity: 0.6; }
 .pane-title { font-weight: 600; color: var(--fg); opacity: 0.85; }
 .pane-count:not(:empty) {
   display: inline-block; min-width: 1.3em; padding: 0 4px; margin-left: 2px; border-radius: 8px;

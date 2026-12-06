@@ -71,12 +71,24 @@ pub fn place(saved: Option<Rect>, work_areas: &[Rect], primary: &Rect, scale: f6
         w >= VISIBLE_W.min(s.width as i64) && h >= VISIBLE_H.min(s.height as i64)
     });
     match host {
-        Some(m) => Rect {
-            x: s.x,
-            y: s.y,
-            width: s.width.clamp(min_w.min(m.width), m.width.max(1)),
-            height: s.height.clamp(min_h.min(m.height), m.height.max(1)),
-        },
+        Some(m) => {
+            let width = s.width.clamp(min_w.min(m.width), m.width.max(1));
+            let height = s.height.clamp(min_h.min(m.height), m.height.max(1));
+            // A window shrunk to fit its monitor must also start on it.
+            let fit = |pos: i32, size: u32, saved: u32, start: i32, len: u32| {
+                if size < saved {
+                    pos.clamp(start, start + (len - size) as i32)
+                } else {
+                    pos
+                }
+            };
+            Rect {
+                x: fit(s.x, width, s.width, m.x, m.width),
+                y: fit(s.y, height, s.height, m.y, m.height),
+                width,
+                height,
+            }
+        }
         None => default_rect(primary, scale),
     }
 }
@@ -149,9 +161,12 @@ mod tests {
     #[test]
     fn shrinks_a_saved_size_to_the_monitor_and_keeps_the_minimum() {
         let huge = r(10, 10, 5000, 3000);
+        assert_eq!(place(Some(huge), &[PRIMARY], &PRIMARY, 1.0), r(0, 0, 1920, 1040));
+        // Shrunk on the right monitor: moved onto it as well.
+        let wide = r(3000, 50, 4000, 800);
         assert_eq!(
-            place(Some(huge), &[PRIMARY], &PRIMARY, 1.0),
-            r(10, 10, 1920, 1040)
+            place(Some(wide), &[PRIMARY, RIGHT], &PRIMARY, 1.0),
+            r(1920, 50, 2560, 800)
         );
         let tiny = r(10, 10, 50, 50);
         assert_eq!(place(Some(tiny), &[PRIMARY], &PRIMARY, 1.0), r(10, 10, 320, 360));

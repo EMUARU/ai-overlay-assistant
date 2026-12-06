@@ -1018,14 +1018,14 @@ export class App {
   }
 
   /** ↻: stop and start capture + speech recognition, keeping the transcript. Not listening: start. */
-  private async restartListening(): Promise<void> {
+  private async restartListening(showLoading = true): Promise<void> {
     if (this.restarting) return;
     if (!this.listening) return this.toggleListening();
     this.restarting = true;
     this.renderStatus();
     try {
       await this.backend.stopListening();
-      if (this.settings.sttEngine === "whisper") this.showLoadingBanner();
+      if (showLoading && this.settings.sttEngine === "whisper") this.showLoadingBanner();
       await this.backend.startListening();
     } catch (e) {
       this.showBanner(String(e), "error");
@@ -1041,7 +1041,8 @@ export class App {
   private async clearAndRestart(): Promise<void> {
     const wasListening = this.listening;
     this.clearSession();
-    if (wasListening) await this.restartListening();
+    // Keep the "cleared · undo" banner; the status line shows the model loading.
+    if (wasListening) await this.restartListening(false);
   }
 
   /** Stays until the model is ready (connected), speech arrives or listening stops. */

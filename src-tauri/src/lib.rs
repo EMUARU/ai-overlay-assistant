@@ -28,7 +28,8 @@ pub struct AppState {
     settings_path: PathBuf,
     /// Last window position and size (window_state, UX §8.8).
     window_path: PathBuf,
-    last_window_save: Mutex<Option<std::time::Instant>>,
+    /// Bumped on every move / resize; a save runs once it stays put.
+    window_moves: Arc<std::sync::atomic::AtomicU64>,
     models_dir: PathBuf,
     /// Shortcut id -> action, for the global shortcut handler.
     shortcuts: Mutex<HashMap<u32, HotkeyAction>>,
@@ -218,24 +219,29 @@ fn place_window(win: &WebviewWindow, saved: Option<window_state::Rect>) {
         &monitor_rect(primary.work_area()),
         primary.scale_factor(),
     );
-    let _ = win.set_size(PhysicalSize::new(rect.width, rect.height));
+    // Position first: moving onto a monitor with another DPI rescales the
+    // window, which would undo a size set before the move.
     let _ = win.set_position(PhysicalPosition::new(rect.x, rect.y));
+    let _ = win.set_size(PhysicalSize::new(rect.width, rect.height));
+}
+
+/// Save once the window has stayed put for 500 ms (trailing debounce, so the
+/// final position of a drag is the one saved).
+fn schedule_window_save(app: &AppHandle) {
+    let moves = app.state::<AppState>().window_moves.clone();
+    let mine = moves.fetch_add(1, Ordering::SeqCst) + 1;
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        if moves.load(Ordering::SeqCst) == mine {
+            save_window_placement(&app);
+        }
+    });
 }
 
 /// Save the current position and size (not while maximized or minimized).
-/// `throttle` limits writes while the user drags the window around.
-fn save_window_placement(app: &AppHandle, throttle: bool) {
+fn save_window_placement(app: &AppHandle) {
     let state = app.state::<AppState>();
-    if throttle {
-        let mut last = match state.last_window_save.lock() {
-            Ok(l) => l,
-            Err(_) => return,
-        };
-        if last.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(500)) {
-            return;
-        }
-        *last = Some(std::time::Instant::now());
-    }
     let Ok(win) = overlay(app) else { return };
     if win.is_maximized().unwrap_or(false) || win.is_minimized().unwrap_or(false) {
         return;
@@ -581,13 +587,13 @@ fn reset_window(app: AppHandle) -> Result<(), String> {
         win.unmaximize().map_err(|e| e.to_string())?;
     }
     place_window(&win, None);
-    save_window_placement(&app, false);
+    save_window_placement(&app);
     Ok(())
 }
 
 #[tauri::command]
 fn quit_app(app: AppHandle) {
-    save_window_placement(&app, false);
+    save_window_placement(&app);
     stop_listening_inner(&app);
     app.exit(0);
 }
@@ -671,7 +677,7 @@ pub fn run() {
                 settings: Mutex::new(loaded.settings),
                 settings_path,
                 window_path: config_dir.join("window.json"),
-                last_window_save: Mutex::new(None),
+                window_moves: Arc::new(std::sync::atomic::AtomicU64::new(0)),
                 models_dir: data_dir.join("models"),
                 shortcuts: Mutex::new(HashMap::new()),
                 session: Mutex::new(None),
@@ -715,7 +721,7 @@ pub fn run() {
             let save_handle = app.handle().clone();
             win.on_window_event(move |e| {
                 if matches!(e, tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_)) {
-                    save_window_placement(&save_handle, true);
+                    schedule_window_save(&save_handle);
                 }
             });
 
@@ -763,6 +769,12 @@ pub fn run() {
             quit_app,
             frontend_ready
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // Every way out (✕, tray "結束", Alt+F4) saves where the window was.
+            if let tauri::RunEvent::ExitRequested { .. } = event {
+                save_window_placement(app);
+            }
+        });
 }

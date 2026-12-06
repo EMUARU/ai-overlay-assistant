@@ -957,6 +957,31 @@ describe("unified controls (#33, UX §8)", () => {
     await vi.waitFor(() => expect(backend.startListening).toHaveBeenCalledTimes(4));
   });
 
+  it("Ctrl+Shift+R under Whisper keeps the undo banner (no loading notice over it)", async () => {
+    const { backend, emit } = await setup();
+    (backend.getSettings as ReturnType<typeof vi.fn>).mockResolvedValue({ ...defaults, sttEngine: "whisper" });
+    emit("settings-changed", { ...defaults, sttEngine: "whisper" });
+    emit("listening", true);
+    emit("transcript", { speaker: "them", text: "請自我介紹", isFinal: true, start: 0, duration: 1 });
+    emit("hotkey", "clearSession");
+    await vi.waitFor(() => expect(backend.startListening).toHaveBeenCalled());
+    expect($("#banner").hidden).toBe(false);
+    expect($("#banner").textContent).toContain("已清除對話");
+    expect($("#banner").textContent).toContain("復原");
+  });
+
+  it("a click on a splitter without dragging is not a layout change", async () => {
+    await setup();
+    const s = document.querySelector<HTMLElement>("#panes .pane-splitter")!;
+    s.dispatchEvent(new MouseEvent("pointerdown", { clientY: 100, bubbles: true }));
+    s.dispatchEvent(new MouseEvent("pointerup", { clientY: 100, bubbles: true }));
+    expect(JSON.parse(localStorage.getItem("paneLayout.preset.v1") ?? "{}").adjusted ?? false).toBe(false);
+    s.dispatchEvent(new MouseEvent("pointerdown", { clientY: 100, bubbles: true }));
+    s.dispatchEvent(new MouseEvent("pointermove", { clientY: 130, bubbles: true }));
+    s.dispatchEvent(new MouseEvent("pointerup", { clientY: 130, bubbles: true }));
+    expect(JSON.parse(localStorage.getItem("paneLayout.preset.v1")!).adjusted).toBe(true);
+  });
+
   it("opacity in the layout menu applies live and saves once it rests; window buttons call the backend", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {

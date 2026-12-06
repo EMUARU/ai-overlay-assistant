@@ -13,6 +13,11 @@ describe("styles.css", () => {
     expect(css).toMatch(/\[hidden\]\s*\{\s*display:\s*none\s*!important;?\s*\}/);
   });
 
+  it("never dims a pane title bar as a whole (it would trap the ⋯ menu under the next pane)", () => {
+    // opacity < 1 makes a stacking context, so the menu's z-index stops at the head.
+    expect(css).not.toMatch(/\.pane-head\s*\{[^}]*opacity/);
+  });
+
   it("the hidden attribute really hides a flex banner once the stylesheet applies", () => {
     document.head.innerHTML = `<style>${css}</style>`;
     document.body.innerHTML = `<div id="banner" class="banner info" hidden>x</div>`;
