@@ -36,7 +36,7 @@ body{margin:0;padding:24px;background:#8a929c;font-family:"Segoe UI","Noto Sans 
 .two{display:flex;gap:10px}.two>div{flex:1;min-width:0}
 .hl{background:#5a3d3d;display:block}
 .add{background:#2f4a36;display:block}
-</style></head><body><div class="col"><div class="cap"><b>① 視窗窄：由上往下照講的順序</b>先講的「思路」固定在最上面，捲到程式碼或測試時也看得到。</div>
+</style></head><body><div class="col"><div class="cap"><b>① 視窗窄：由上往下照講的順序</b>往下捲時，思路那一句固定在最上面。</div>
 <div class="win" style="height:640px"><div class="tb"><span class="t">AI Overlay</span><span class="ib on">🎙</span><span class="ib on">⚡</span><span class="ib on">👁</span><span class="ib">⚙</span><span class="sep"></span><span class="wc">—</span><span class="wc">✕</span></div><div class="row"><span class="sel" style="flex-basis:104px">技術面試 <span>▾</span></span><span class="b p">回答</span><span class="b">摘要</span><span class="b">反問</span><span class="sp"></span><span class="ib">⬇</span><span class="ib">🗑</span></div><div class="pane"><div class="ph">▾ 逐字稿</div><div class="pb"><span class="who">對方</span>畫面上這題你可以先講思路再寫嗎？</div></div>
 <div class="pane ans" style="flex:1"><div class="ph">回答<span class="r">◀ ▶　複製</span></div><div class="pb"><div class="pin"><div class="lbl" style="margin-top:0">思路</div><div class="say">用雜湊表記住看過的數，一次掃描就能找到配對。</div><ul class="pts"><li>掃到 n 時查 target−n 在不在表裡</li><li>先查再存，避免同一個數用兩次</li></ul></div><div class="lbl">程式碼</div><div class="code"><span class="cp">複製</span>def two_sum(nums, target):
     seen = {}                # 值 → 索引
@@ -56,7 +56,7 @@ body{margin:0;padding:24px;background:#8a929c;font-family:"Segoe UI","Noto Sans 
     return []</div></div></div></div></div>
 <div class="inp">輸入問題，Enter 送出</div></div>
 <div class="cap" style="margin-top:10px"><b>③ 畫面上已經有你的程式：只講錯在哪、只改那幾行</b></div>
-<div class="win"><div class="pane ans"><div class="ph">回答<span class="r">◀ ▶　複製</span></div><div class="pb"><div class="lbl" style="margin-top:0">問題</div><div class="say">第 4 行先存再查，[3,3] 會回傳 [0,0]。</div><div class="lbl">改成</div><div class="code"><span class="cp">複製</span><span class="hl">-       seen[n] = i
+<div class="win"><div class="pane ans"><div class="ph">回答<span class="r">◀ ▶　複製</span></div><div class="pb"><div class="lbl" style="margin-top:0">問題</div><div class="say">第 4 行先存再查，[3,3] 會回傳 [0,0]。</div><div class="lbl">改成（取代第 4–5 行）</div><div class="code"><span class="cp">複製新的行</span><span class="hl" style="text-decoration:line-through">-       seen[n] = i
 -       if target - n in seen:</span><span class="add">+       if target - n in seen:
 +           return [seen[target - n], i]
 +       seen[n] = i</span></div></div></div></div>
