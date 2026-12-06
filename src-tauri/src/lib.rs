@@ -45,6 +45,8 @@ pub struct AppState {
     hotkey_warning: Mutex<Option<String>>,
     /// Set when the settings file was corrupt and moved aside at startup.
     settings_backup: Mutex<Option<PathBuf>>,
+    /// Hotkeys moved to the UX §9.2a scheme at this start (shown once).
+    hotkeys_migrated: bool,
     /// Tray menu checkbox mirroring the stealth setting.
     stealth_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
 }
@@ -294,6 +296,9 @@ fn start_listening_inner(app: &AppHandle) -> Result<(), String> {
             return Err(e);
         }
     }
+    drop(session);
+    // Meeting hotkeys exist only while listening (UX §9.2a).
+    let _ = register_hotkeys(app, &settings, true);
     let _ = app.emit("listening", true);
     Ok(())
 }
@@ -304,8 +309,19 @@ fn stop_listening_inner(app: &AppHandle) {
     if old.is_some() {
         // Dropping joins the capture threads; engines finish asynchronously.
         drop(old);
+        if let Ok(settings) = state.settings.lock().map(|s| s.clone()) {
+            let _ = register_hotkeys(app, &settings, false);
+        }
+        // Its hotkey is gone now, so click-through must not stay on (UX §9.2a).
+        if state.click_through.load(Ordering::SeqCst) {
+            let _ = apply_click_through(app, false);
+        }
         let _ = app.emit("listening", false);
     }
+}
+
+fn is_listening(state: &AppState) -> bool {
+    state.session.lock().map(|s| s.is_some()).unwrap_or(false)
 }
 
 fn toggle_listening(app: &AppHandle) {
@@ -335,11 +351,17 @@ fn toggle_listening(app: &AppHandle) {
 fn on_hotkey(app: &AppHandle, action: HotkeyAction) {
     match action {
         HotkeyAction::ToggleOverlay => toggle_overlay(app),
-        HotkeyAction::Assist => {
+        HotkeyAction::Assist | HotkeyAction::Summary | HotkeyAction::Followup => {
             show_overlay(app, false);
             let _ = app.emit("hotkey", action);
         }
-        HotkeyAction::ClearSession | HotkeyAction::RestartListening => {
+        // Handled by the UI, which works without focus (UX §9.2a).
+        HotkeyAction::ClearSession
+        | HotkeyAction::ScrollUp
+        | HotkeyAction::ScrollDown
+        | HotkeyAction::PrevAnswer
+        | HotkeyAction::NextAnswer
+        | HotkeyAction::ToggleTranscript => {
             let _ = app.emit("hotkey", action);
         }
         HotkeyAction::ToggleListening => toggle_listening(app),
@@ -355,15 +377,17 @@ fn on_hotkey(app: &AppHandle, action: HotkeyAction) {
     }
 }
 
-/// Replace all registered hotkeys. On failure the previous set is restored.
-/// Register the hotkeys. Err only when they don't parse; a combo another
-/// program holds is skipped (the rest still work) and reported in the Ok value.
-fn register_hotkeys(app: &AppHandle, new: &settings::Hotkeys) -> Result<Option<String>, String> {
-    let parsed = hotkeys::parse_all(new).map_err(|e| e.join("；"))?;
+/// Register the hotkeys for the current state: "only while listening" keys
+/// only while listening (UX §9.2a), so other programs get them back.
+/// Err only when they don't parse; a combo another program holds is skipped
+/// (the rest still work) and reported in the Ok value.
+fn register_hotkeys(app: &AppHandle, settings: &Settings, listening: bool) -> Result<Option<String>, String> {
+    let parsed = hotkeys::parse_all(&settings.hotkeys).map_err(|e| e.join("；"))?;
+    let active = hotkeys::active(settings, &parsed, listening);
     let gs = app.global_shortcut();
     let state = app.state::<AppState>();
     let _ = gs.unregister_all();
-    let (map, warning) = hotkeys::register_each(new, &parsed, |s| gs.register(s));
+    let (map, warning) = hotkeys::register_each(&settings.hotkeys, &active, |s| gs.register(s));
     *state.shortcuts.lock().map_err(|_| "狀態鎖定失敗")? = map;
     *state.hotkey_warning.lock().map_err(|_| "狀態鎖定失敗")? = warning.clone();
     Ok(warning)
@@ -389,11 +413,14 @@ fn save_settings(
     settings::save(&state.settings_path, &settings).map_err(|e| e.to_string())?;
     // Parsing was checked above, so only a taken combo can be reported. The UI
     // shows it from the return value (an event would be cleared by the form).
-    let warning = if old.hotkeys != settings.hotkeys {
-        register_hotkeys(&app, &settings.hotkeys).ok().flatten()
-    } else {
-        None
-    };
+    let warning =
+        if old.hotkeys != settings.hotkeys || old.hotkeys_listening_only != settings.hotkeys_listening_only {
+            register_hotkeys(&app, &settings, is_listening(&state))
+                .ok()
+                .flatten()
+        } else {
+            None
+        };
     *state.settings.lock().map_err(|_| "狀態鎖定失敗")? = settings.clone();
     // Gain and sensitivity apply at once, also to a running session.
     state.tunings.apply(&settings);
@@ -468,6 +495,7 @@ struct UiState {
     click_through: bool,
     settings_backup: Option<String>,
     hotkey_warning: Option<String>,
+    hotkeys_migrated: bool,
 }
 
 #[tauri::command]
@@ -481,6 +509,7 @@ fn ui_state(state: State<AppState>) -> UiState {
             .ok()
             .and_then(|b| b.as_ref().map(|p| p.display().to_string())),
         hotkey_warning: state.hotkey_warning.lock().ok().and_then(|w| w.clone()),
+        hotkeys_migrated: state.hotkeys_migrated,
     }
 }
 
@@ -666,7 +695,13 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             let settings_path = config_dir.join("settings.json");
             let loaded = settings::load(&settings_path);
-            let hotkeys = loaded.settings.hotkeys.clone();
+            if loaded.hotkeys_migrated {
+                // Save now so the one-time notice is not shown again next start.
+                if let Err(e) = settings::save(&settings_path, &loaded.settings) {
+                    eprintln!("could not save migrated hotkeys: {e}");
+                }
+            }
+            let startup_settings = loaded.settings.clone();
             let tunings = listening::Tunings::default();
             tunings.apply(&loaded.settings);
             app.manage(AppState {
@@ -685,6 +720,7 @@ pub fn run() {
                 frontend_ready: AtomicBool::new(false),
                 hotkey_warning: Mutex::new(None),
                 settings_backup: Mutex::new(loaded.backup),
+                hotkeys_migrated: loaded.hotkeys_migrated,
                 stealth_item: Mutex::new(None),
             });
 
@@ -724,10 +760,10 @@ pub fn run() {
 
             let handle = app.handle().clone();
             // A taken combo is kept in `hotkey_warning` and shown once the UI is up.
-            if let Err(e) = register_hotkeys(&handle, &hotkeys) {
+            if let Err(e) = register_hotkeys(&handle, &startup_settings, false) {
                 // Unparsable (hand-edited file): fall back to the defaults.
                 eprintln!("hotkeys from settings failed ({e}); using defaults");
-                let _ = register_hotkeys(&handle, &settings::Hotkeys::default());
+                let _ = register_hotkeys(&handle, &Settings::default(), false);
             }
 
             // contentProtected is on in tauri.conf.json (so the window is never

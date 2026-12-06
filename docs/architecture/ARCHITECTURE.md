@@ -59,7 +59,7 @@ graph LR
     pr["prompt.ts<br/>系統提示詞、每輪內容"]
     llm["llm.ts<br/>@anthropic-ai/sdk 串流"]
     md["markdown.ts<br/>marked + DOMPurify"]
-    lay["layout.ts<br/>區塊版面（localStorage）"]
+    lay["modes.ts / hotkeys.ts / codingLayout.ts<br/>模式設定、快捷鍵檢查、程式題排版"]
     api["api.ts<br/>Backend 介面（invoke / listen）"]
   end
   subgraph rust["Tauri 程序（Rust）"]
@@ -225,7 +225,7 @@ graph LR
 | #14 聰明自動回答 | 擴充 `autoAnswer.ts`：寒暄 / 收音確認排除、多句問題合併、「我再補充」延後；`tests/fixtures/questions.json` | 不變（仍是本機規則）。若要加 LLM 二次判斷 → 每次觸發多一次 Claude 呼叫 | 加 LLM 判斷才需要 |
 | #15 對話記憶 | `src/memory.ts`：本場問答摘要（字數上限）；`prompt.ts` 帶入 | 每次請求多帶摘要文字；只在記憶體，「清除」重置 | 否 |
 | #16 匯入 PDF | `overlay-core` 新模組（PDF / TXT / MD 文字抽取）+ 一個命令 | 檔案只在本機讀取，抽出的文字存進背景資料設定 | 是：PDF 函式庫選擇（Rust 端 vs. 前端 pdf.js；授權、體積、安全性） |
-| #17 精簡模式 | `layout.ts` 加模式；`lib.rs` 調整視窗大小；新快捷鍵 | 無 | 否 |
+| #17 精簡模式 | `app.ts` / `styles.css` 加模式；`lib.rs` 調整視窗大小；新快捷鍵 | 無 | 否 |
 | #18 會後報告 | `prompt.ts` 新模式（報告提示詞）；`app.ts` 顯示與匯出 | 整場逐字稿一次送 Claude（使用者按下才送） | 否 |
 | #19 模擬面試 | `src/mockInterview.ts`（出題 → 聽我回答 → 評分狀態機） | 模擬模式下自動回答關閉；只用麥克風逐字稿 | 否 |
 | #20 即時翻譯 | `src/translate.ts`（節流佇列，只送「對方」定稿句） | 每句定稿多一次 Claude 呼叫（節流、可關） | 是：用 Claude 或 STT 供應商的翻譯（PRD Q3） |

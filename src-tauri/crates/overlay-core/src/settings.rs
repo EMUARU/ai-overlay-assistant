@@ -47,94 +47,202 @@ pub enum WhisperModel {
     LargeV3TurboQ5,
 }
 
+/// Global hotkeys (UX §9.2a): all `Ctrl+Shift+Alt` + one mnemonic key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Hotkeys {
-    pub toggle_overlay: String,
     pub assist: String,
-    pub toggle_listening: String,
+    pub summary: String,
+    pub followup: String,
+    pub scroll_up: String,
+    pub scroll_down: String,
+    pub prev_answer: String,
+    pub next_answer: String,
+    pub toggle_transcript: String,
     pub toggle_click_through: String,
     pub clear_session: String,
     pub move_up: String,
     pub move_down: String,
     pub move_left: String,
     pub move_right: String,
+    pub toggle_listening: String,
+    pub toggle_overlay: String,
     pub toggle_stealth: String,
-    pub restart_listening: String,
 }
 
 impl Default for Hotkeys {
     fn default() -> Self {
         Self {
-            toggle_overlay: "Ctrl+Backslash".into(),
-            assist: "Ctrl+Shift+Enter".into(),
-            toggle_listening: "Ctrl+Shift+L".into(),
-            toggle_click_through: "Ctrl+Shift+X".into(),
-            clear_session: "Ctrl+Shift+R".into(),
-            move_up: "Ctrl+Alt+ArrowUp".into(),
-            move_down: "Ctrl+Alt+ArrowDown".into(),
-            move_left: "Ctrl+Alt+ArrowLeft".into(),
-            move_right: "Ctrl+Alt+ArrowRight".into(),
-            toggle_stealth: "Ctrl+Shift+H".into(),
-            restart_listening: "Ctrl+Alt+R".into(),
+            assist: "Ctrl+Shift+Alt+Enter".into(),
+            summary: "Ctrl+Shift+Alt+S".into(),
+            followup: "Ctrl+Shift+Alt+Q".into(),
+            scroll_up: "Ctrl+Shift+Alt+PageUp".into(),
+            scroll_down: "Ctrl+Shift+Alt+PageDown".into(),
+            prev_answer: "Ctrl+Shift+Alt+Comma".into(),
+            next_answer: "Ctrl+Shift+Alt+Period".into(),
+            toggle_transcript: "Ctrl+Shift+Alt+D".into(),
+            toggle_click_through: "Ctrl+Shift+Alt+X".into(),
+            clear_session: "Ctrl+Shift+Alt+Backspace".into(),
+            move_up: "Ctrl+Shift+Alt+ArrowUp".into(),
+            move_down: "Ctrl+Shift+Alt+ArrowDown".into(),
+            move_left: "Ctrl+Shift+Alt+ArrowLeft".into(),
+            move_right: "Ctrl+Shift+Alt+ArrowRight".into(),
+            toggle_listening: "Ctrl+Shift+Alt+A".into(),
+            toggle_overlay: "Ctrl+Shift+Alt+H".into(),
+            toggle_stealth: "Ctrl+Shift+Alt+P".into(),
         }
     }
 }
 
 /// Every hotkey action, in a fixed order, so the app can register them in a loop.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum HotkeyAction {
-    ToggleOverlay,
     Assist,
-    ToggleListening,
+    Summary,
+    Followup,
+    ScrollUp,
+    ScrollDown,
+    PrevAnswer,
+    NextAnswer,
+    ToggleTranscript,
     ToggleClickThrough,
     ClearSession,
     MoveUp,
     MoveDown,
     MoveLeft,
     MoveRight,
+    ToggleListening,
+    ToggleOverlay,
     ToggleStealth,
-    RestartListening,
 }
 
+impl HotkeyAction {
+    /// Default scope (UX §9.2a): meeting actions only while listening, so the
+    /// keys go back to other programs otherwise; three stay registered.
+    pub fn listening_only_by_default(self) -> bool {
+        !matches!(
+            self,
+            HotkeyAction::ToggleListening | HotkeyAction::ToggleOverlay | HotkeyAction::ToggleStealth
+        )
+    }
+}
+
+/// Settings version of the hotkey scheme; files without it predate UX §9.2a.
+pub const HOTKEY_SCHEME: u32 = 2;
+
 impl Hotkeys {
-    pub fn entries(&self) -> [(HotkeyAction, &str); 11] {
+    pub fn entries(&self) -> [(HotkeyAction, &str); 17] {
         use HotkeyAction::*;
         [
-            (ToggleOverlay, &self.toggle_overlay),
             (Assist, &self.assist),
-            (ToggleListening, &self.toggle_listening),
+            (Summary, &self.summary),
+            (Followup, &self.followup),
+            (ScrollUp, &self.scroll_up),
+            (ScrollDown, &self.scroll_down),
+            (PrevAnswer, &self.prev_answer),
+            (NextAnswer, &self.next_answer),
+            (ToggleTranscript, &self.toggle_transcript),
             (ToggleClickThrough, &self.toggle_click_through),
             (ClearSession, &self.clear_session),
             (MoveUp, &self.move_up),
             (MoveDown, &self.move_down),
             (MoveLeft, &self.move_left),
             (MoveRight, &self.move_right),
+            (ToggleListening, &self.toggle_listening),
+            (ToggleOverlay, &self.toggle_overlay),
             (ToggleStealth, &self.toggle_stealth),
-            (RestartListening, &self.restart_listening),
         ]
     }
 
-    /// A settings file from before `restart_listening` existed gets its
-    /// default; if the user already gave that combination to another action,
-    /// pick a free fallback instead of failing validation (which would
-    /// discard the whole file).
-    fn migrate_restart_listening(&mut self) {
-        let taken = |h: &Hotkeys, combo: &str| {
-            h.entries().iter().any(|(a, c)| {
-                *a != HotkeyAction::RestartListening && normalize_hotkey(c) == normalize_hotkey(combo)
-            })
-        };
-        if !taken(self, &self.restart_listening) {
-            return;
+    fn get_mut(&mut self, action: HotkeyAction) -> &mut String {
+        use HotkeyAction::*;
+        match action {
+            Assist => &mut self.assist,
+            Summary => &mut self.summary,
+            Followup => &mut self.followup,
+            ScrollUp => &mut self.scroll_up,
+            ScrollDown => &mut self.scroll_down,
+            PrevAnswer => &mut self.prev_answer,
+            NextAnswer => &mut self.next_answer,
+            ToggleTranscript => &mut self.toggle_transcript,
+            ToggleClickThrough => &mut self.toggle_click_through,
+            ClearSession => &mut self.clear_session,
+            MoveUp => &mut self.move_up,
+            MoveDown => &mut self.move_down,
+            MoveLeft => &mut self.move_left,
+            MoveRight => &mut self.move_right,
+            ToggleListening => &mut self.toggle_listening,
+            ToggleOverlay => &mut self.toggle_overlay,
+            ToggleStealth => &mut self.toggle_stealth,
         }
-        for combo in ["Ctrl+Alt+R", "Ctrl+Shift+Alt+R", "Ctrl+Alt+F5"] {
-            if !taken(self, combo) {
-                self.restart_listening = combo.into();
-                return;
+    }
+
+    /// Move a file from the old scheme (0.2.0 / PR 60 defaults) to UX §9.2a.
+    /// A key still equal to an old default (or an old automatic fallback)
+    /// takes the new default; keys the user changed stay. If a kept key
+    /// collides with a new default, that action gets a free fallback, so
+    /// validation never fails (which would discard the whole file).
+    /// Returns true when anything changed.
+    fn migrate_to_scheme_2(&mut self) -> bool {
+        use HotkeyAction::*;
+        let old: &[(HotkeyAction, &[&str])] = &[
+            (ToggleOverlay, &["Ctrl+Backslash"]),
+            (Assist, &["Ctrl+Shift+Enter"]),
+            (ToggleListening, &["Ctrl+Shift+L"]),
+            (ToggleClickThrough, &["Ctrl+Shift+X"]),
+            (ClearSession, &["Ctrl+Shift+R"]),
+            (MoveUp, &["Ctrl+Alt+ArrowUp"]),
+            (MoveDown, &["Ctrl+Alt+ArrowDown"]),
+            (MoveLeft, &["Ctrl+Alt+ArrowLeft"]),
+            (MoveRight, &["Ctrl+Alt+ArrowRight"]),
+            (ToggleStealth, &["Ctrl+Shift+H"]),
+        ];
+        let defaults = Hotkeys::default();
+        let mut changed = false;
+        let mut kept: Vec<HotkeyAction> = Vec::new();
+        for (action, olds) in old {
+            let current = normalize_hotkey(self.get_mut(*action));
+            if olds.iter().any(|o| normalize_hotkey(o) == current) {
+                let new = defaults
+                    .entries()
+                    .iter()
+                    .find(|(a, _)| a == action)
+                    .unwrap()
+                    .1
+                    .to_string();
+                *self.get_mut(*action) = new;
+                changed = true;
+            } else {
+                kept.push(*action);
             }
         }
+        // A key the user kept may now equal a new default of another action.
+        let actions: Vec<HotkeyAction> = self.entries().iter().map(|(a, _)| *a).collect();
+        for action in actions {
+            if kept.contains(&action) {
+                continue;
+            }
+            let mine = normalize_hotkey(self.get_mut(action));
+            let clash = self
+                .entries()
+                .iter()
+                .any(|(a, c)| *a != action && normalize_hotkey(c) == mine);
+            if !clash {
+                continue;
+            }
+            let free = (1..=12).map(|n| format!("Ctrl+Shift+Alt+F{n}")).find(|f| {
+                !self
+                    .entries()
+                    .iter()
+                    .any(|(_, c)| normalize_hotkey(c) == normalize_hotkey(f))
+            });
+            if let Some(f) = free {
+                *self.get_mut(action) = f;
+                changed = true;
+            }
+        }
+        changed
     }
 }
 
@@ -187,6 +295,49 @@ pub struct Settings {
     /// Optional HTTP proxy for every connection (`http://host:port`); empty = system default.
     pub proxy: String,
     pub hotkeys: Hotkeys,
+    /// Per-action override of "only while listening" (UX §9.2a); missing =
+    /// the action's default. `toggleListening` is always registered.
+    pub hotkeys_listening_only: std::collections::BTreeMap<HotkeyAction, bool>,
+    /// Hotkey scheme of this file (`HOTKEY_SCHEME`); 0 = older than UX §9.2a.
+    /// A missing field means an old file (not `Settings::default()`).
+    #[serde(default)]
+    pub hotkey_scheme: u32,
+    /// What the user changed per mode (UX §9.3); keyed by preset id, missing
+    /// fields = the mode's default.
+    pub mode_overrides: std::collections::BTreeMap<String, ModeOverride>,
+}
+
+/// One mode's user overrides (UX §9.3). `None` = the mode's default.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ModeOverride {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_answer: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attach_screen: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transcript_expanded: Option<bool>,
+}
+
+/// Mode defaults (UX §9.3): (auto answer, attach screen, transcript expanded).
+pub fn mode_defaults(preset: &str) -> (bool, bool, bool) {
+    match preset {
+        "meeting" => (false, true, true),
+        _ => (true, true, false),
+    }
+}
+
+impl Settings {
+    /// Whether the hotkey for `action` is registered only while listening.
+    pub fn hotkey_listening_only(&self, action: HotkeyAction) -> bool {
+        if action == HotkeyAction::ToggleListening {
+            return false; // otherwise listening could never start from the keyboard
+        }
+        self.hotkeys_listening_only
+            .get(&action)
+            .copied()
+            .unwrap_or_else(|| action.listening_only_by_default())
+    }
 }
 
 /// Input gain limits (×).
@@ -234,6 +385,9 @@ impl Default for Settings {
             stealth: true,
             proxy: String::new(),
             hotkeys: Hotkeys::default(),
+            hotkeys_listening_only: Default::default(),
+            hotkey_scheme: HOTKEY_SCHEME,
+            mode_overrides: Default::default(),
         }
     }
 }
@@ -357,6 +511,8 @@ pub struct Loaded {
     pub settings: Settings,
     /// Set when the file was unreadable and was moved aside to this path.
     pub backup: Option<PathBuf>,
+    /// Some hotkeys moved to the UX §9.2a scheme: save the file and tell the user once.
+    pub hotkeys_migrated: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -378,9 +534,11 @@ pub fn load(path: &Path) -> Loaded {
             return Loaded {
                 settings: Settings::default(),
                 backup: None,
+                hotkeys_migrated: false,
             }
         }
     };
+    let mut hotkeys_migrated = false;
     let parsed = serde_json::from_str::<Settings>(&text).map(|mut s| {
         // The model field used to be free text: a file from before the
         // language check may hold a pair it now refuses. Switch that model
@@ -388,13 +546,27 @@ pub fn load(path: &Path) -> Loaded {
         if deepgram_supports(&s.deepgram_model, &s.stt_language) == Some(false) {
             s.deepgram_model = "nova-3".into();
         }
-        s.hotkeys.migrate_restart_listening();
+        if s.hotkey_scheme < HOTKEY_SCHEME {
+            hotkeys_migrated = s.hotkeys.migrate_to_scheme_2();
+            s.hotkey_scheme = HOTKEY_SCHEME;
+        }
+        // The global auto-answer switch becomes the current mode's value.
+        if s.mode_overrides.is_empty() && s.auto_answer != mode_defaults(&s.prompt_preset).0 {
+            s.mode_overrides.insert(
+                s.prompt_preset.clone(),
+                ModeOverride {
+                    auto_answer: Some(s.auto_answer),
+                    ..ModeOverride::default()
+                },
+            );
+        }
         s
     });
     match parsed {
         Ok(s) if s.validate().is_ok() => Loaded {
             settings: s,
             backup: None,
+            hotkeys_migrated,
         },
         _ => {
             let backup = path.with_extension("json.bak");
@@ -402,6 +574,7 @@ pub fn load(path: &Path) -> Loaded {
             Loaded {
                 settings: Settings::default(),
                 backup: moved.then_some(backup),
+                hotkeys_migrated: false,
             }
         }
     }
@@ -453,7 +626,7 @@ mod tests {
     #[test]
     fn duplicate_hotkeys_rejected() {
         let mut s = Settings::default();
-        s.hotkeys.assist = "control+backslash".into();
+        s.hotkeys.assist = "control+shift+alt+h".into();
         let errs = s.validate().unwrap_err();
         assert!(errs.iter().any(|e| e.contains("同時用在")), "{errs:?}");
     }
@@ -514,7 +687,8 @@ mod tests {
         let json = serde_json::to_value(&s).unwrap();
         assert_eq!(json["sttEngine"], "deepgram");
         assert_eq!(json["whisperModel"], "small");
-        assert_eq!(json["hotkeys"]["toggleOverlay"], "Ctrl+Backslash");
+        assert_eq!(json["hotkeys"]["toggleOverlay"], "Ctrl+Shift+Alt+H");
+        assert_eq!(json["hotkeyScheme"], 2);
         assert_eq!(json["autoAnswer"], true);
         assert_eq!(json["autoAnswerDelayMs"], 1200);
         assert_eq!(json["fontSize"], 13);
@@ -528,7 +702,7 @@ mod tests {
         assert_eq!(json["systemSensitivity"], 5);
         assert_eq!(json["promptPreset"], "interview");
         assert_eq!(json["outputDevice"], "");
-        assert_eq!(json["hotkeys"]["toggleStealth"], "Ctrl+Shift+H");
+        assert_eq!(json["hotkeys"]["toggleStealth"], "Ctrl+Shift+Alt+P");
         let back: Settings = serde_json::from_value(json).unwrap();
         assert_eq!(back, s);
     }
@@ -538,7 +712,7 @@ mod tests {
         let s: Settings = serde_json::from_str(r#"{"opacity":0.5,"hotkeys":{"assist":"Ctrl+J"}}"#).unwrap();
         assert_eq!(s.opacity, 0.5);
         assert_eq!(s.hotkeys.assist, "Ctrl+J");
-        assert_eq!(s.hotkeys.toggle_overlay, "Ctrl+Backslash");
+        assert_eq!(s.hotkeys.toggle_overlay, "Ctrl+Shift+Alt+H");
         assert_eq!(s.llm_model, "claude-opus-5-5");
     }
 
@@ -591,24 +765,97 @@ mod tests {
         assert_eq!(l.settings.user_context, "我的履歷");
     }
 
+    fn write_old(path: &std::path::Path, edit: impl FnOnce(&mut serde_json::Value)) {
+        let mut old = serde_json::to_value(Settings::default()).unwrap();
+        let o = old.as_object_mut().unwrap();
+        o.remove("hotkeyScheme");
+        o.remove("hotkeysListeningOnly");
+        o.remove("modeOverrides");
+        old["hotkeys"] = serde_json::json!({
+            "toggleOverlay": "Ctrl+Backslash",
+            "assist": "Ctrl+Shift+Enter",
+            "toggleListening": "Ctrl+Shift+L",
+            "toggleClickThrough": "Ctrl+Shift+X",
+            "clearSession": "Ctrl+Shift+R",
+            "moveUp": "Ctrl+Alt+ArrowUp",
+            "moveDown": "Ctrl+Alt+ArrowDown",
+            "moveLeft": "Ctrl+Alt+ArrowLeft",
+            "moveRight": "Ctrl+Alt+ArrowRight",
+            "toggleStealth": "Ctrl+Shift+H",
+            "restartListening": "Ctrl+Alt+R"
+        });
+        edit(&mut old);
+        std::fs::write(path, old.to_string()).unwrap();
+    }
+
     #[test]
-    fn old_file_keeps_its_hotkeys_when_the_new_restart_combo_is_taken() {
+    fn old_default_hotkeys_move_to_the_new_scheme() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
-        let mut old = serde_json::to_value(Settings::default()).unwrap();
-        old["hotkeys"].as_object_mut().unwrap().remove("restartListening");
-        old["hotkeys"]["assist"] = "Ctrl+Alt+R".into();
-        old["userContext"] = "我的履歷".into();
-        std::fs::write(&path, old.to_string()).unwrap();
+        write_old(&path, |_| {});
         let l = load(&path);
-        assert!(l.backup.is_none(), "must not discard the file");
-        assert_eq!(l.settings.hotkeys.assist, "Ctrl+Alt+R");
-        assert_eq!(l.settings.hotkeys.restart_listening, "Ctrl+Shift+Alt+R");
+        assert!(
+            l.backup.is_none(),
+            "must not discard the file (restartListening is unknown now)"
+        );
+        assert_eq!(l.settings.hotkeys, Hotkeys::default());
+        assert_eq!(l.settings.hotkey_scheme, HOTKEY_SCHEME);
+        assert!(l.hotkeys_migrated, "the UI tells the user once");
+    }
+
+    #[test]
+    fn hotkeys_the_user_changed_are_kept_and_clashes_get_a_fallback() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        write_old(&path, |v| {
+            v["hotkeys"]["assist"] = "F9".into(); // custom: kept
+            v["hotkeys"]["toggleStealth"] = "Ctrl+Shift+Alt+S".into(); // custom, = new summary default
+            v["userContext"] = "我的履歷".into();
+        });
+        let l = load(&path);
+        assert!(l.backup.is_none());
+        let h = &l.settings.hotkeys;
+        assert_eq!(h.assist, "F9");
+        assert_eq!(h.toggle_stealth, "Ctrl+Shift+Alt+S");
+        assert_eq!(h.summary, "Ctrl+Shift+Alt+F1", "new default moved out of the way");
+        assert_eq!(h.toggle_listening, "Ctrl+Shift+Alt+A");
         assert_eq!(l.settings.user_context, "我的履歷");
-        // Without a clash the default is kept.
-        old["hotkeys"]["assist"] = "Ctrl+Shift+Enter".into();
-        std::fs::write(&path, old.to_string()).unwrap();
-        assert_eq!(load(&path).settings.hotkeys.restart_listening, "Ctrl+Alt+R");
+        l.settings.validate().unwrap();
+        // Saved files are on the new scheme and are not migrated again.
+        let mut again = l.settings.clone();
+        again.hotkeys.toggle_listening = "Ctrl+Shift+L".into();
+        save(&path, &again).unwrap();
+        let reloaded = load(&path);
+        assert_eq!(reloaded.settings.hotkeys.toggle_listening, "Ctrl+Shift+L");
+        assert!(!reloaded.hotkeys_migrated);
+    }
+
+    #[test]
+    fn global_auto_answer_becomes_the_current_modes_override() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        write_old(&path, |v| {
+            v["autoAnswer"] = false.into();
+            v["promptPreset"] = "coding".into();
+        });
+        let s = load(&path).settings;
+        assert_eq!(s.mode_overrides["coding"].auto_answer, Some(false));
+        assert!(!s.mode_overrides.contains_key("interview"));
+    }
+
+    #[test]
+    fn listening_only_scope_defaults_and_overrides() {
+        let mut s = Settings::default();
+        assert!(s.hotkey_listening_only(HotkeyAction::Assist));
+        assert!(!s.hotkey_listening_only(HotkeyAction::ToggleOverlay));
+        s.hotkeys_listening_only.insert(HotkeyAction::Assist, false);
+        s.hotkeys_listening_only
+            .insert(HotkeyAction::ToggleListening, true);
+        assert!(!s.hotkey_listening_only(HotkeyAction::Assist));
+        assert!(
+            !s.hotkey_listening_only(HotkeyAction::ToggleListening),
+            "always registered"
+        );
     }
 
     #[test]

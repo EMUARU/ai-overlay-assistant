@@ -1,6 +1,6 @@
 //! Global hotkeys from the user's settings.
 
-use overlay_core::settings::{HotkeyAction, Hotkeys};
+use overlay_core::settings::{HotkeyAction, Hotkeys, Settings};
 use std::collections::HashMap;
 use tauri_plugin_global_shortcut::Shortcut;
 
@@ -32,18 +32,37 @@ pub fn parse_all(hotkeys: &Hotkeys) -> Result<Vec<(HotkeyAction, Shortcut)>, Vec
 /// `HOTKEY_LABELS` in src/app.ts).
 pub fn label(action: HotkeyAction) -> &'static str {
     match action {
-        HotkeyAction::ToggleOverlay => "顯示 / 隱藏",
-        HotkeyAction::Assist => "建議回答",
-        HotkeyAction::ToggleListening => "開始 / 停止聆聽",
+        HotkeyAction::Assist => "回答",
+        HotkeyAction::Summary => "摘要",
+        HotkeyAction::Followup => "反問",
+        HotkeyAction::ScrollUp => "回答往上捲",
+        HotkeyAction::ScrollDown => "回答往下捲",
+        HotkeyAction::PrevAnswer => "上一則回答",
+        HotkeyAction::NextAnswer => "下一則回答",
+        HotkeyAction::ToggleTranscript => "逐字稿展開 / 收回",
         HotkeyAction::ToggleClickThrough => "滑鼠穿透",
-        HotkeyAction::ClearSession => "清除對話並重新開始",
-        HotkeyAction::MoveUp => "往上移",
-        HotkeyAction::MoveDown => "往下移",
-        HotkeyAction::MoveLeft => "往左移",
-        HotkeyAction::MoveRight => "往右移",
-        HotkeyAction::ToggleStealth => "隱身模式開 / 關",
-        HotkeyAction::RestartListening => "重新開始聆聽",
+        HotkeyAction::ClearSession => "清除",
+        HotkeyAction::MoveUp => "視窗往上移",
+        HotkeyAction::MoveDown => "視窗往下移",
+        HotkeyAction::MoveLeft => "視窗往左移",
+        HotkeyAction::MoveRight => "視窗往右移",
+        HotkeyAction::ToggleListening => "開始 / 停止聆聽",
+        HotkeyAction::ToggleOverlay => "顯示 / 隱藏視窗",
+        HotkeyAction::ToggleStealth => "隱身開 / 關",
     }
+}
+
+/// The shortcuts to register now: "only while listening" ones only while listening.
+pub fn active(
+    settings: &Settings,
+    parsed: &[(HotkeyAction, Shortcut)],
+    listening: bool,
+) -> Vec<(HotkeyAction, Shortcut)> {
+    parsed
+        .iter()
+        .filter(|(a, _)| listening || !settings.hotkey_listening_only(*a))
+        .copied()
+        .collect()
 }
 
 /// Register each shortcut on its own, so one combo that another program
@@ -87,10 +106,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn meeting_keys_only_while_listening() {
+        let settings = Settings::default();
+        let parsed = parse_all(&settings.hotkeys).unwrap();
+        let idle: Vec<_> = active(&settings, &parsed, false)
+            .iter()
+            .map(|(a, _)| *a)
+            .collect();
+        assert_eq!(
+            idle,
+            [
+                HotkeyAction::ToggleListening,
+                HotkeyAction::ToggleOverlay,
+                HotkeyAction::ToggleStealth
+            ]
+        );
+        assert_eq!(active(&settings, &parsed, true).len(), parsed.len());
+        let mut always = settings.clone();
+        always.hotkeys_listening_only.insert(HotkeyAction::Assist, false);
+        assert!(active(&always, &parsed, false)
+            .iter()
+            .any(|(a, _)| *a == HotkeyAction::Assist));
+    }
+
+    #[test]
     fn one_taken_combo_does_not_disable_the_others() {
         let hotkeys = Hotkeys::default();
         let parsed = parse_all(&hotkeys).unwrap();
-        let taken: Shortcut = hotkeys.restart_listening.parse().unwrap();
+        let taken: Shortcut = hotkeys.toggle_stealth.parse().unwrap();
         let (map, warning) = register_each(&hotkeys, &parsed, |s| {
             if s.id() == taken.id() {
                 Err("already registered")
@@ -101,7 +144,7 @@ mod tests {
         assert_eq!(map.len(), parsed.len() - 1);
         assert!(!map.contains_key(&taken.id()));
         let w = warning.unwrap();
-        assert!(w.contains("Ctrl+Alt+R（重新開始聆聽）"), "{w}");
+        assert!(w.contains("Ctrl+Shift+Alt+P（隱身開 / 關）"), "{w}");
         let (all, none) = register_each(&hotkeys, &parsed, |_| Ok::<(), &str>(()));
         assert_eq!(all.len(), parsed.len());
         assert!(none.is_none());

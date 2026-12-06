@@ -17,7 +17,9 @@ index.html, src/              frontend (Vite + TS, no framework)
   status.ts                   one-line summary of engine / model / state
   deepgram.ts                 Deepgram model catalog + language check (mirror of settings.rs)
   tuning.ts                   gain / sensitivity helpers (mirror of tuning.rs)
-  layout.ts                   panes: presets, collapse / hide / solo, splitters, layout menu (localStorage)
+  modes.ts                    per-mode switches (auto answer, screen, transcript) over mode defaults
+  hotkeys.ts                  hotkey names, defaults, conflict / duplicate checks (mirror of settings.rs)
+  codingLayout.ts             technical-interview answer sections (approach / code / complexity / tests)
   markdown.ts                 marked + DOMPurify (model output is untrusted)
   api.ts                      Backend interface over Tauri invoke/listen (faked in tests)
 tests/                        vitest (jsdom for DOM tests)

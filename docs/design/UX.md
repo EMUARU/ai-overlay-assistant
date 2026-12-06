@@ -596,7 +596,7 @@ graph TD
 
 ## 9. 會議中少操作：回到 0.2.0 的樣子，再減掉東西（#33 第二版）
 
-> 狀態：**設計稿，等使用者核准**。取代 §8。畫面：[mockups/meeting-ux-v4.png](mockups/meeting-ux-v4.png)（原始檔 [meeting-ux-v4.html](mockups/meeting-ux-v4.html)）。
+> 狀態：**使用者已核准（2026-12-06），PR 60 實作中**。取代 §8。畫面：[mockups/meeting-ux-v4.png](mockups/meeting-ux-v4.png)（原始檔 [meeting-ux-v4.html](mockups/meeting-ux-v4.html)）。
 
 ### 9.1 背景
 

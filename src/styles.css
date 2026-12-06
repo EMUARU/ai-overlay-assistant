@@ -43,8 +43,7 @@ header {
   cursor: move;
   user-select: none;
 }
-.title { font-weight: 600; }
-.status { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.title { font-weight: 600; flex: 1; min-width: 0; }
 .tools { display: flex; gap: 2px; }
 button {
   font: inherit;
@@ -72,79 +71,52 @@ button.small { font-size: 12px; padding: 2px 8px; }
   overflow-y: auto;
   min-height: 0;
 }
-/* Panes: transcript / answer / code. Flex weights come from layout.ts. */
-.panes { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* Transcript (1–2 lines, expands) and answer (the rest), UX §9.2 / §9.2b. */
 .pane {
   display: flex; flex-direction: column; min-height: 0;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 8px;
-  /* Visible so the ⋯ menu can drop over the next pane; the body scrolls itself. */
-  overflow: visible;
+  overflow: hidden;
 }
-.pane[hidden] { display: none; }
 .pane-head {
   display: flex; align-items: center; gap: 4px;
-  padding: 2px 4px 2px 2px;
+  padding: 2px 4px 2px 6px; min-height: 22px; box-sizing: border-box;
   font-size: 12px; color: var(--muted);
   background: rgba(255, 255, 255, 0.04);
   user-select: none; flex: none;
-  position: relative; border-radius: 8px 8px 0 0;
 }
-.pane.collapsed .pane-body { display: none; }
-/* Dim the parts, not the head: opacity on the head would trap the ⋯ menu
-   in its own stacking context, under the next pane (PR 60 review). */
-.pane.empty .pane-head > * { opacity: 0.6; }
 .pane-title { font-weight: 600; color: var(--fg); opacity: 0.85; }
-.pane-count:not(:empty) {
-  display: inline-block; min-width: 1.3em; padding: 0 4px; margin-left: 2px; border-radius: 8px;
-  background: rgba(106, 168, 255, 0.35); color: #fff; text-align: center; font-weight: 600;
-}
 .pane-tools { margin-left: auto; display: inline-flex; align-items: center; gap: 1px; }
 button.pane-btn {
   font-size: 12px; line-height: 1.2; padding: 1px 6px;
   background: transparent; border-color: transparent; color: var(--muted);
 }
 button.pane-btn:hover { background: rgba(255, 255, 255, 0.14); color: var(--fg); }
-button.pane-collapse { width: 20px; padding: 1px 0; }
 .pane-body { line-height: 1.5; padding: 6px 8px; overflow-y: auto; min-height: 0; flex: 1; }
-.pane-splitter { flex: none; height: 6px; cursor: row-resize; position: relative; }
-.pane-splitter::after {
-  content: ""; position: absolute; left: 45%; right: 45%; top: 2px; height: 2px;
-  border-radius: 1px; background: rgba(255, 255, 255, 0.18);
+.transcript-pane { flex: none; }
+button#btn-transcript {
+  width: 100%; text-align: left; border: none; border-radius: 0; cursor: pointer;
 }
-.pane-splitter:hover::after, .pane-splitter.dragging::after, .pane-splitter:focus-visible::after { left: 0; right: 0; background: rgba(106, 168, 255, 0.7); }
-.pane-splitter { outline: none; }
-.pane-splitter:focus-visible { box-shadow: 0 0 0 1px rgba(106, 168, 255, 0.7); border-radius: 3px; }
-/* While dragging: the two panes' shares (UX §8.8). */
-.pane-splitter[data-share]::before {
-  content: attr(data-share); position: absolute; left: 50%; top: -9px; transform: translateX(-50%); z-index: 5;
-  font-size: 11px; padding: 0 6px; border-radius: 8px; background: rgba(106, 168, 255, 0.9); color: #fff;
+button#btn-transcript:hover { background: rgba(255, 255, 255, 0.1); }
+.caret { width: 1em; display: inline-block; text-align: center; }
+/* Collapsed: the newest two lines (the box stays scrolled to the bottom). */
+.transcript-pane .transcript {
+  /* Padding and line gaps off, so the box is exactly two lines tall and
+     scrolling to the bottom never leaves half a line peeking at the top. */
+  flex: none; padding: 0 8px; margin: 3px 0;
+  line-height: 1.5; max-height: calc(var(--transcript-font-size) * 1.5 * 2);
+  overflow-y: hidden;
 }
+.transcript-pane:not(.expanded) .line { margin: 0; }
+.transcript-pane.expanded { flex: 1 1 0; }
+.transcript-pane.expanded .transcript { flex: 1; max-height: none; overflow-y: auto; margin: 0; padding: 6px 8px; }
+.answer-pane { flex: 1.6 1 0; }
 .transcript { font-size: var(--transcript-font-size); }
-.pane:has(.answer.streaming) { border-color: rgba(106, 168, 255, 0.45); }
-.code .code-block { margin-bottom: 8px; border-radius: 6px; transition: box-shadow 0.3s; }
-.code .code-block.flash { box-shadow: 0 0 0 2px rgba(106, 168, 255, 0.8); }
-.code .code-head {
-  display: flex; align-items: center; justify-content: space-between;
-  font-size: 11px; color: var(--muted); padding: 2px 4px 2px 8px;
-  background: rgba(0, 0, 0, 0.55); border: 1px solid rgba(255, 255, 255, 0.08); border-bottom: none;
-  border-radius: 6px 6px 0 0;
-}
-.code .code-head .copy-code { font-size: 11px; padding: 0 8px; }
-.code .code-block pre { margin: 0; border-radius: 0 0 6px 6px; }
-.markdown .code-ref {
-  display: block; margin: 0.35em 0; padding: 3px 8px; font-size: 0.9em; text-align: left;
-  color: var(--accent); background: rgba(106, 168, 255, 0.1); border: 1px dashed rgba(106, 168, 255, 0.4);
-}
+.answer-pane:has(.answer.streaming) { border-color: rgba(106, 168, 255, 0.45); }
+/* The answer box is a size container: the coding layout reads its width and height. */
+.answer { container-type: size; container-name: answer; }
 .actions .spacer { flex: 1; }
-.chip {
-  display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; cursor: pointer;
-  font-size: 12px; padding: 3px 8px; border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.15); color: var(--muted);
-}
-.chip input { display: none; }
-.chip:has(input:checked) { background: rgba(106, 168, 255, 0.35); border-color: rgba(106, 168, 255, 0.7); color: #fff; }
 .popover {
   position: absolute; top: 40px; right: 16px; z-index: 10; width: 240px;
   display: flex; flex-direction: column; gap: 6px; padding: 10px;
@@ -187,6 +159,8 @@ button.pane-collapse { width: 20px; padding: 1px 0; }
   opacity: 0.55; font-family: "Segoe UI", "Microsoft JhengHei", sans-serif;
 }
 .markdown pre:hover .copy-code { opacity: 1; }
+.markdown pre .diff-del { display: block; background: rgba(255, 90, 90, 0.22); text-decoration: line-through; }
+.markdown pre .diff-add { display: block; background: rgba(80, 200, 120, 0.22); }
 .markdown table { border-collapse: collapse; margin: 0.3em 0; }
 .markdown th, .markdown td { border: 1px solid rgba(255, 255, 255, 0.15); padding: 2px 6px; }
 .markdown img { max-width: 100%; height: auto; }
@@ -219,7 +193,7 @@ select option { background: #222; }
 .settings .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .settings .sticky { position: sticky; bottom: 0; padding: 6px 0; background: rgba(20, 20, 24, 0.95); }
 .settings .version { margin-left: auto; }
-.hotkeys { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; }
+.hotkeys { display: flex; flex-direction: column; gap: 4px; }
 button:disabled { opacity: 0.35; cursor: default; }
 .meters { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
 .meters[hidden] { display: none; }
@@ -255,20 +229,10 @@ button:disabled { opacity: 0.35; cursor: default; }
 .settings details > * + * { margin-top: 6px; }
 .settings summary { cursor: pointer; color: var(--accent); font-weight: 600; padding: 2px 0; }
 .hotkeys input.recording { border-color: var(--accent); }
-.status .stealth-warn { color: #ffb070; }
 .window-controls { display: flex; gap: 2px; margin-left: 4px; padding-left: 6px; border-left: 1px solid rgba(255, 255, 255, 0.15); }
 button.win { padding: 2px 8px; background: transparent; border-color: transparent; }
 button.win:hover { background: rgba(255, 255, 255, 0.16); }
 button.win.close:hover { background: rgba(232, 17, 35, 0.85); }
-.pane-head { cursor: pointer; }
-.pane-head:hover { background: rgba(255, 255, 255, 0.08); }
-.pane-restore { display: flex; gap: 6px; flex-wrap: wrap; }
-.pane-restore[hidden] { display: none; }
-button.restore-chip {
-  font-size: 12px; padding: 2px 10px; border-radius: 12px;
-  border: 1px dashed rgba(106, 168, 255, 0.6); background: rgba(106, 168, 255, 0.12); color: var(--accent);
-}
-button.restore-chip:hover { background: rgba(106, 168, 255, 0.3); }
 .banner { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .banner .banner-text { flex: 1 1 200px; }
 .banner button { font-size: 12px; padding: 2px 8px; }
@@ -284,50 +248,6 @@ button.restore-chip:hover { background: rgba(106, 168, 255, 0.3); }
 .status-line[data-state="error"] { color: var(--danger); }
 .error-text { color: var(--danger); font-size: 12px; margin: 2px 0; }
 
-/* Unified controls (#33, docs/design/UX.md §8). */
-.status:not(:empty) { color: var(--them); }
-.controls { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; min-width: 0; }
-.controls .spacer { flex: 1; }
-/* Toggles are capsules: filled when on, outlined when off; the text says the state. */
-button.capsule {
-  border-radius: 999px; padding: 2px 10px; font-size: 12px; white-space: nowrap;
-  background: transparent; border: 1px solid rgba(255, 255, 255, 0.3);
-}
-button.capsule.on { border-color: transparent; }
-#btn-listen.on { background: rgba(230, 60, 60, 0.75); }
-#btn-listen.warn { border-color: #ffcf70; color: #ffcf70; }
-#btn-auto.on { background: rgba(255, 190, 40, 0.45); }
-#btn-stealth.on { background: rgba(60, 170, 90, 0.55); }
-#btn-stealth.stealth-off { border-color: var(--danger); color: var(--danger); }
-.split { display: inline-flex; }
-.split .split-main { border-radius: 999px 0 0 999px; padding: 2px 8px; }
-.split .split-menu { border-radius: 0 999px 999px 0; border-left: none; padding: 2px 6px; }
-/* Menus are text + ▾, never capsules. */
-button.menu-btn { background: transparent; border-color: transparent; font-size: 12px; padding: 2px 6px; white-space: nowrap; }
-button.menu-btn[aria-expanded="true"], button.menu-btn:hover { background: rgba(255, 255, 255, 0.12); }
-@media (max-width: 380px) {
-  /* Narrow window: capsules keep their icon only (title still says it all). */
-  button.capsule { max-width: 2.4em; overflow: hidden; text-overflow: clip; padding: 2px 6px; }
-  .split .split-main, .split .split-menu { max-width: none; }
-}
-@media (prefers-reduced-motion: no-preference) {
-  #btn-listen.warn { animation: pulse 1.2s ease-in-out infinite; }
-  @keyframes pulse { 50% { opacity: 0.55; } }
-}
-.popover.menu { padding: 4px; gap: 0; width: auto; min-width: 180px; }
-.popover.menu > button {
-  display: flex; align-items: center; gap: 8px; text-align: left; width: 100%;
-  background: transparent; border-color: transparent; padding: 4px 8px; font-size: 12px; box-sizing: border-box;
-}
-.popover.menu > button:hover { background: rgba(255, 255, 255, 0.12); }
-.popover kbd { margin-left: auto; color: var(--muted); font-family: inherit; font-size: 11px; }
-#session-menu { top: 64px; left: 120px; right: auto; }
-.layout-menu { top: 64px; right: 10px; width: 300px; max-height: calc(100% - 80px); overflow-y: auto; }
-.layout-menu hr { width: 100%; border: none; border-top: 1px solid rgba(255, 255, 255, 0.12); margin: 2px 0; }
-.layout-menu label.slider { display: flex; align-items: center; gap: 6px; }
-.layout-menu label.slider input { flex: 1; padding: 0; }
-.layout-menu .font-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.layout-menu .row { display: flex; align-items: center; gap: 6px; }
 .tune-sens-row.inactive { opacity: 0.55; }
 /* Visible bottom-right resize hint (the window edges work too). */
 button.resize-grip {
@@ -336,10 +256,54 @@ button.resize-grip {
 }
 button.resize-grip:hover { opacity: 1; }
 .banner-text { white-space: pre-line; }
-.preset-row { display: flex; gap: 0; }
-.preset-row button { flex: 1; border-radius: 0; padding: 4px 6px; }
-.preset-row button:first-child { border-radius: 6px 0 0 6px; }
-.preset-row button:last-child { border-radius: 0 6px 6px 0; }
-.preset-row button.on { background: rgba(106, 168, 255, 0.35); border-color: rgba(106, 168, 255, 0.6); }
-.pane-close:disabled { opacity: 0.35; cursor: default; }
 .shot-preview { max-width: 100%; max-height: 45%; object-fit: contain; align-self: flex-start; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 4px; margin: 4px 8px; cursor: zoom-out; }
+
+/* Header icons (0.2.0 look, UX §9.2). */
+button.icon.active { background: rgba(230, 60, 60, 0.6); }
+button.icon.warn { border-color: var(--them); }
+@media (prefers-reduced-motion: no-preference) {
+  button.icon.warn { animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: 0.55; } }
+}
+/* Only when something needs attention: one line under the title bar. */
+button.notice {
+  display: block; width: 100%; text-align: left; padding: 2px 6px; font-size: 12px;
+  background: transparent; border: none; color: var(--them); cursor: default;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+button.notice[data-kind="error"] { color: var(--danger); }
+button.notice[data-kind="info"] { color: var(--muted); }
+button.notice.clickable { cursor: pointer; }
+button.notice.clickable:hover { text-decoration: underline; background: transparent; }
+.live-status { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
+
+/* Technical-interview answers (UX §9.2c). */
+.coding .sec-label { font-size: 11px; color: var(--muted); letter-spacing: 0.5px; margin: 8px 0 1px; }
+.coding .sec:first-child .sec-label { margin-top: 0; }
+.coding .sec-body > :first-child { margin-top: 0; }
+.coding .say { font-weight: 600; color: #fff; }
+.coding .say strong { font-weight: inherit; }
+/* Narrow: only the bold approach line stays at the top while scrolling, at most a third of the box. */
+.coding .pin {
+  position: sticky; top: -6px; z-index: 1; margin: 0; padding: 2px 0 4px;
+  max-height: 33cqh; overflow: hidden;
+  background: rgb(46, 46, 52); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+/* Wide: what to say on the left, what to type on the right; no scrolling needed. */
+@container answer (min-width: 640px) {
+  .coding { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); column-gap: 14px; grid-auto-flow: row dense; align-items: start; }
+  .coding .sec { grid-column: 1; }
+  .coding .sec-code, .coding .sec-fix { grid-column: 2; grid-row: 1 / span 4; }
+  .coding .pin { position: static; max-height: none; box-shadow: none; background: transparent; }
+}
+
+/* Hotkey settings rows (UX §9.2a). */
+.hotkey-row { display: grid; grid-template-columns: 8.5em minmax(0, 1fr) auto; gap: 2px 6px; align-items: center; font-size: 12px; }
+.hotkey-row input:not([type=checkbox]) { padding: 3px 6px; min-width: 0; }
+.hotkey-row .hotkey-scope { font-size: 11px; color: var(--muted); }
+.hotkey-row .hotkey-check { grid-column: 2 / -1; font-size: 11px; }
+.hotkey-row .hotkey-check:empty { display: none; }
+.hotkey-row.dup input:not([type=checkbox]) { border-color: var(--danger); }
+.hotkey-row.dup .hotkey-check { color: var(--danger); }
+.hotkey-row.conflict input:not([type=checkbox]) { border-color: #e3b341; }
+.hotkey-row.conflict .hotkey-check { color: #e3b341; }

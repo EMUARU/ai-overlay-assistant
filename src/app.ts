@@ -1,9 +1,11 @@
 import type { Backend } from "./api";
 import { AutoAnswerer } from "./autoAnswer";
 import { CUSTOM_MODEL, DEEPGRAM_MODELS, compatibilityWarning, modelChoice } from "./deepgram";
-import { PaneLayout } from "./layout";
+import { addedLines, decideLayout, type Layout, SECTION_LABEL, splitSections } from "./codingLayout";
+import { checkHotkeys, DEFAULT_HOTKEYS, displayHotkey, HOTKEY_LABELS, listeningOnly } from "./hotkeys";
 import { Assistant } from "./llm";
 import { renderMarkdown } from "./markdown";
+import { modeState, overridePatch, switchModePatch } from "./modes";
 import { MODE_LABEL, PRESETS } from "./prompt";
 import { summarize } from "./status";
 import { SPEAKER_LABEL, TranscriptStore } from "./transcript";
@@ -32,35 +34,7 @@ import type {
   Speaker,
 } from "./types";
 
-/** Keep in step with `label()` in src-tauri/src/hotkeys.rs (used in the "taken hotkey" warning). */
-export const HOTKEY_LABELS: Record<HotkeyAction, string> = {
-  toggleOverlay: "顯示 / 隱藏",
-  assist: "建議回答",
-  toggleListening: "開始 / 停止聆聽",
-  toggleClickThrough: "滑鼠穿透",
-  clearSession: "清除對話並重新開始",
-  moveUp: "往上移",
-  moveDown: "往下移",
-  moveLeft: "往左移",
-  moveRight: "往右移",
-  toggleStealth: "隱身模式開 / 關",
-  restartListening: "重新開始聆聽",
-};
-
-/** Same as `Hotkeys::default()` in settings.rs. */
-export const DEFAULT_HOTKEYS: Record<HotkeyAction, string> = {
-  toggleOverlay: "Ctrl+Backslash",
-  assist: "Ctrl+Shift+Enter",
-  toggleListening: "Ctrl+Shift+L",
-  toggleClickThrough: "Ctrl+Shift+X",
-  clearSession: "Ctrl+Shift+R",
-  restartListening: "Ctrl+Alt+R",
-  moveUp: "Ctrl+Alt+ArrowUp",
-  moveDown: "Ctrl+Alt+ArrowDown",
-  moveLeft: "Ctrl+Alt+ArrowLeft",
-  moveRight: "Ctrl+Alt+ArrowRight",
-  toggleStealth: "Ctrl+Shift+H",
-};
+export { DEFAULT_HOTKEYS, HOTKEY_LABELS } from "./hotkeys";
 
 /** A button on the banner (e.g. a one-click fix). */
 interface BannerAction {
@@ -151,7 +125,10 @@ export class App {
   private viewIndex: number | null = null;
   private devices: DeviceList | null = null;
   private readonly copyText: (text: string) => Promise<void>;
-  private readonly layout: PaneLayout;
+  /** Layout of the answer being shown (UX §9.2c); decided once per answer. */
+  private answerLayout: Layout | null = null;
+  /** The answer being shown is complete (not streaming). */
+  private answerComplete = true;
 
   constructor(
     private readonly doc: Document,
@@ -163,9 +140,6 @@ export class App {
     const onTrigger = (q: string) => this.onAutoTrigger(q);
     this.auto = deps.autoAnswerer?.(onTrigger) ?? new AutoAnswerer({ delayMs: 1200, onTrigger });
     this.copyText = deps.copyText ?? ((t) => navigator.clipboard.writeText(t));
-    this.layout = new PaneLayout(doc, globalThis.localStorage, () => {
-      if (this.answerText) this.renderAnswer();
-    });
   }
 
   private el<T extends HTMLElement>(sel: string): T {
@@ -175,6 +149,8 @@ export class App {
   async init(): Promise<void> {
     const b = this.backend;
     this.settings = await b.getSettings();
+    // The ⚡ switch shows the current mode's value (UX §9.3).
+    this.settings.autoAnswer = modeState(this.settings).autoAnswer;
     const ui = await b.uiState();
     this.listening = ui.listening;
     this.clickThrough = ui.clickThrough;
@@ -186,11 +162,17 @@ export class App {
     this.renderTranscript();
     this.renderAnswerPlaceholder();
     this.renderStatus();
+    this.renderHotkeyTitles();
     this.bindDom();
 
     await Promise.all([
       b.on<TranscriptPayload>("transcript", (p) => {
         this.store.apply(p);
+        this.lastTranscriptAt = Date.now();
+        if (this.stalled) {
+          this.stalled = false;
+          this.renderStatus();
+        }
         this.renderTranscript();
         // Speech is coming through, so the model has finished loading.
         if (this.loadingBanner) this.hideBanner();
@@ -211,6 +193,7 @@ export class App {
         // The backend reports listening only after the model has loaded.
         if (on && this.loadingBanner) this.hideBanner();
         this.listening = on;
+        this.resetHealth();
         if (!on) {
           this.liveThreshold = {};
           if (this.loadingBanner) this.hideBanner();
@@ -226,11 +209,7 @@ export class App {
         this.clickThrough = on;
         this.renderStatus();
       }),
-      b.on<HotkeyAction>("hotkey", (a) => {
-        if (a === "assist") void this.run("assist");
-        if (a === "clearSession") void this.clearAndRestart();
-        if (a === "restartListening") void this.restartListening();
-      }),
+      b.on<HotkeyAction>("hotkey", (a) => this.onHotkey(a)),
       b.on<null>("open-settings", () => void this.openSettings()),
       b.on<string>("app-error", (msg) => this.showBanner(msg, "error")),
       b.on<DownloadProgress>("model-download", (p) => this.onDownloadProgress(p)),
@@ -240,6 +219,7 @@ export class App {
         this.applyAuto(s);
         this.syncLiveControls();
         this.renderStatus();
+        this.renderHotkeyTitles();
       }),
     ]);
 
@@ -254,6 +234,7 @@ export class App {
       notices.push(ui.hotkeyWarning);
       error = true;
     }
+    if (ui.hotkeysMigrated) notices.push("快捷鍵改成 Ctrl+Shift+Alt + 字母，設定頁可以改回來。");
     const keys = await b.secretStatus();
     if (keys.anthropic === "missing") notices.push("尚未設定 Anthropic 金鑰：按右上角 ⚙ 設定。");
     if (notices.length) this.showBanner(notices.join("\n"), error ? "error" : "info", true);
@@ -266,46 +247,23 @@ export class App {
     for (const btn of this.doc.querySelectorAll<HTMLButtonElement>("#actions [data-mode]")) {
       btn.addEventListener("click", () => void this.run(btn.dataset.mode as Mode));
     }
-    this.el("#btn-clear").addEventListener("click", () => {
-      this.closeSessionMenu();
-      this.clearSession();
-    });
-    this.bindControls();
+    this.el("#btn-clear").addEventListener("click", () => this.clearSession());
     this.el("#btn-copy").addEventListener("click", () => void this.copy(this.answerText, "已複製回答"));
-    this.el("#btn-export").addEventListener("click", () => {
-      this.closeSessionMenu();
-      void this.copy(this.exportMarkdown(), "已複製逐字稿與回答");
-    });
+    this.el("#btn-export").addEventListener("click", () => void this.copy(this.exportMarkdown(), "已複製逐字稿與回答"));
     this.el("#btn-auto").addEventListener("click", () => void this.toggleAuto());
     this.el("#btn-stealth").addEventListener("click", () => void this.toggleStealth());
     const preset = this.el<HTMLSelectElement>("#preset");
-    preset.addEventListener("change", () => void this.changeSetting({ promptPreset: preset.value as PromptPreset }));
+    preset.addEventListener("change", () => void this.switchMode(preset.value as PromptPreset));
+    this.el("#btn-transcript").addEventListener("click", () => void this.toggleTranscript());
     this.el("#btn-prev").addEventListener("click", () => this.showHistory(-1));
-    // A− / A+ in the layout menu.
-    for (const btn of this.doc.querySelectorAll<HTMLElement>("[data-font][data-step]")) {
-      btn.addEventListener("click", () =>
-        void this.bumpFont(Number(btn.dataset.step)),
-      );
-    }
-    const onCodeClick = (e: Event) => {
-      const target = e.target as HTMLElement;
-      const ref = target.closest<HTMLElement>(".code-ref");
-      if (ref) {
-        const block = this.doc.querySelector(`#code .code-block[data-index="${ref.dataset.index}"]`);
-        block?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
-        block?.classList.add("flash");
-        setTimeout(() => block?.classList.remove("flash"), 800);
-        return;
-      }
-      const btn = target.closest(".copy-code");
-      const code = btn?.closest(".code-block, pre")?.querySelector("code");
-      if (btn && code) void this.copy(code.textContent ?? "", "已複製程式碼");
-    };
-    this.el("#answer").addEventListener("click", onCodeClick);
-    this.el("#code").addEventListener("click", onCodeClick);
-    this.layout.bind();
-    this.bindTuning();
     this.el("#btn-next").addEventListener("click", () => this.showHistory(1));
+    this.el("#answer").addEventListener("click", (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLElement>(".copy-code");
+      if (!btn) return;
+      const text = btn.dataset.copy ?? btn.closest("pre")?.querySelector("code")?.textContent ?? "";
+      void this.copy(text, btn.dataset.copy !== undefined ? "已複製新的行" : "已複製程式碼");
+    });
+    this.bindTuning();
     this.el("#btn-shot").addEventListener("click", () => this.toggleShotPreview());
     this.el("#shot-preview").addEventListener("click", () => this.toggleShotPreview());
     this.el("#btn-stop").addEventListener("click", () => this.stopRun());
@@ -319,11 +277,24 @@ export class App {
     });
     this.el("#btn-listen").addEventListener("click", () => void this.toggleListening());
     this.el("#btn-settings").addEventListener("click", () => void this.openSettings());
-    this.el("#status-line").addEventListener("click", () => void this.openSettings());
     this.el("#btn-minimize").addEventListener("click", () => void this.backend.hideOverlay());
-    this.el("#btn-maximize").addEventListener("click", () => void this.toggleMaximize());
     this.el("#btn-close").addEventListener("click", () => void this.backend.quitApp());
     this.el("#banner").addEventListener("click", () => this.hideBanner());
+    this.el("#notice").addEventListener("click", () => void this.noticeAction?.());
+    this.el("#resize-grip").addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      void this.backend.startResize();
+    });
+    // Ctrl+wheel: font size (UX §9.2b), transcript and answer together.
+    this.el("#main-view").addEventListener(
+      "wheel",
+      (e) => {
+        if (!e.ctrlKey) return;
+        e.preventDefault();
+        this.queueFontStep(e.deltaY < 0 ? 1 : -1);
+      },
+      { passive: false },
+    );
 
     const form = this.el<HTMLFormElement>("#settings-form");
     form.addEventListener("submit", (e) => {
@@ -339,10 +310,15 @@ export class App {
     this.el("#btn-refresh-devices").addEventListener("click", () => void this.loadDevices(true));
     this.el("#btn-test-key").addEventListener("click", () => void this.testKey());
     this.el("#btn-reset-hotkeys").addEventListener("click", () => {
-      for (const [action, combo] of Object.entries(DEFAULT_HOTKEYS)) this.field(`hotkey.${action}`).value = combo;
+      for (const [action, combo] of Object.entries(DEFAULT_HOTKEYS) as [HotkeyAction, string][]) {
+        this.field(`hotkey.${action}`).value = combo;
+        this.field(`hotkeyScope.${action}`).checked = listeningOnly({ hotkeysListeningOnly: {} }, action);
+      }
+      this.renderHotkeyChecks();
     });
+    // The mode applies at once, so the per-mode switches below always show the current mode.
     const settingsPreset = this.el<HTMLSelectElement>("#settings-preset");
-    settingsPreset.addEventListener("change", () => this.renderPresetDescription());
+    settingsPreset.addEventListener("change", () => void this.switchMode(settingsPreset.value as PromptPreset));
     const dgModel = this.el<HTMLSelectElement>("#deepgram-model");
     dgModel.replaceChildren(
       ...[...DEEPGRAM_MODELS.map((m) => [m.id, m.label] as const), [CUSTOM_MODEL, "自訂…"] as const].map(([id, label]) => {
@@ -358,9 +334,11 @@ export class App {
     }
     // Toggles that are also in the header apply at once, so every control
     // always shows the same state (one source of truth: this.settings).
-    for (const name of ["stealth", "autoAnswer"] as const) {
-      const box = form.elements.namedItem(name) as HTMLInputElement;
-      box.addEventListener("change", () => void this.changeSetting({ [name]: box.checked }));
+    const stealthBox = this.field("stealth");
+    stealthBox.addEventListener("change", () => void this.changeSetting({ stealth: stealthBox.checked }));
+    for (const name of ["autoAnswer", "attachScreen"] as const) {
+      const box = this.field(name);
+      box.addEventListener("change", () => void this.changeSetting((s) => overridePatch(s, { [name]: box.checked })));
     }
     const opacity = form.elements.namedItem("opacity") as HTMLInputElement;
     opacity.addEventListener("input", () => {
@@ -392,53 +370,204 @@ export class App {
   }
 
   /**
-   * State is said once (UX §8.2): the capsules show listening / auto-answer /
-   * stealth; the title bar only shows what is wrong or unusual.
+   * Header icons show listening / auto answer / stealth (UX §9.2); the
+   * notice line appears only when something needs attention.
    */
   renderStatus(): void {
     const reconnecting = this.listening && Object.values(this.sttState).some((s) => s?.state === "reconnecting");
-    const alerts: string[] = [];
-    if (this.restarting) alerts.push("◌ 重新啟動中…");
-    else if (reconnecting) alerts.push("◌ 重新連線中…");
-    if (this.clickThrough) alerts.push(`滑鼠穿透中（${this.settings?.hotkeys.toggleClickThrough ?? DEFAULT_HOTKEYS.toggleClickThrough} 關閉）`);
-    this.el("#status").textContent = alerts.join(" · ");
+    const hk = (a: HotkeyAction) => displayHotkey(this.settings?.hotkeys[a] ?? DEFAULT_HOTKEYS[a]);
+    const busy = this.restarting || this.starting;
 
     const listen = this.el("#btn-listen");
-    const busy = this.restarting || this.starting;
-    listen.textContent = this.restarting
-      ? "◌ 重新啟動中…"
-      : reconnecting
-        ? "◌ 重新連線中"
-        : this.listening
-          ? "● 聆聽中"
-          : this.starting
-            ? "◌ 啟動中…"
-            : "○ 開始聆聽";
     listen.setAttribute("aria-pressed", String(this.listening));
-    listen.classList.toggle("on", this.listening && !busy);
+    listen.classList.toggle("active", this.listening && !busy);
     listen.classList.toggle("warn", reconnecting || busy);
+    const listenState = this.restarting
+      ? "重新啟動中"
+      : reconnecting
+        ? "重新連線中"
+        : this.listening
+          ? "聆聽中，按一下停止"
+          : this.starting
+            ? "啟動中"
+            : "開始聆聽";
+    listen.title = `${listenState}（${hk("toggleListening")}；關再開 = 重新聽，逐字稿保留）`;
+    listen.setAttribute("aria-label", listenState);
 
     const autoOn = !!this.settings?.autoAnswer;
     const auto = this.el("#btn-auto");
-    auto.textContent = autoOn ? "⚡ 自動回答" : "⚡ 自動回答 關";
     auto.setAttribute("aria-pressed", String(autoOn));
     auto.classList.toggle("on", autoOn);
+    auto.title = autoOn ? "自動回答：開（對方問完問題時自動回答；每個模式各自記住）" : "自動回答：關（按一下開啟）";
+    auto.setAttribute("aria-label", autoOn ? "自動回答：開" : "自動回答：關");
 
     const stealthOn = this.settings?.stealth ?? true;
     const stealth = this.el("#btn-stealth");
-    stealth.textContent = stealthOn ? "👁 隱身中" : "⚠ 未隱身";
     stealth.setAttribute("aria-pressed", String(stealthOn));
     stealth.classList.toggle("on", stealthOn);
-    stealth.classList.toggle("stealth-off", !stealthOn);
+    stealth.textContent = stealthOn ? "👁" : "⚠";
     stealth.title = stealthOn
-      ? "隱身中：截圖、螢幕分享、錄影都看不到這個視窗。按一下關閉（Ctrl+Shift+H）"
-      : "未隱身：現在截圖或分享螢幕看得到這個視窗。按一下開啟隱身（Ctrl+Shift+H）";
+      ? `隱身中：截圖、螢幕分享、錄影都看不到這個視窗。按一下關閉（${hk("toggleStealth")}）`
+      : `未隱身：現在截圖或分享螢幕看得到這個視窗。按一下開啟（${hk("toggleStealth")}）`;
+    stealth.setAttribute("aria-label", stealthOn ? "隱身中" : "未隱身");
 
-    this.el("#btn-restart").title = this.listening
-      ? "重新開始聆聽：停止再開始收音與辨識，保留逐字稿（Ctrl+Alt+R）"
-      : "開始聆聽（Ctrl+Alt+R）";
+    this.renderNotice(reconnecting);
     this.renderStatusLine();
     this.doc.body.classList.toggle("click-through", this.clickThrough);
+  }
+
+  /** What the notice line does when clicked; null = nothing. */
+  private noticeAction: (() => Promise<void> | void) | null = null;
+
+  /** The one most important condition, or nothing (UX §9.2 item 2). */
+  private renderNotice(reconnecting: boolean): void {
+    const hk = (a: HotkeyAction) => displayHotkey(this.settings?.hotkeys[a] ?? DEFAULT_HOTKEYS[a]);
+    const notice = this.el<HTMLButtonElement>("#notice");
+    let text = "";
+    let kind = "warn";
+    let action: (() => Promise<void> | void) | null = null;
+    if (this.restarting) text = "重新啟動中…";
+    else if (reconnecting) text = "重新連線中…";
+    else if (this.stalled) {
+      text = "辨識好像停住了，點這裡重新聽（逐字稿會保留）";
+      action = () => this.restartListening();
+    } else if (this.lowMic) {
+      text = "麥克風收音很小，點這裡調整";
+      action = () => this.openTuningInSettings("me");
+    } else if (this.clickThrough) {
+      text = `滑鼠穿透中，${hk("toggleClickThrough")} 關閉`;
+      kind = "info";
+    } else if (this.settings && !this.settings.stealth) {
+      text = `未隱身：分享畫面時對方看得到，點這裡或按 ${hk("toggleStealth")} 開啟`;
+      kind = "error";
+      action = () => this.toggleStealth();
+    }
+    notice.textContent = text;
+    notice.hidden = !text;
+    notice.dataset.kind = kind;
+    notice.classList.toggle("clickable", !!action);
+    this.noticeAction = action;
+  }
+
+  /** Hotkeys in the button tooltips, from the current settings. */
+  private renderHotkeyTitles(): void {
+    if (!this.settings) return;
+    const hk = (a: HotkeyAction) => displayHotkey(this.settings.hotkeys[a] ?? DEFAULT_HOTKEYS[a]);
+    const set = (sel: string, text: string) => {
+      const el = this.doc.querySelector<HTMLElement>(sel);
+      if (el) el.title = text;
+    };
+    set('#actions [data-mode="assist"]', `回應對方：看逐字稿和畫面給你現在可以說的回答（${hk("assist")}）`);
+    set('#actions [data-mode="summary"]', `到目前為止講了什麼、決定與待辦（${hk("summary")}）`);
+    set('#actions [data-mode="followup"]', `你可以問對方的問題（${hk("followup")}）`);
+    set("#btn-clear", `清除逐字稿與回答，可以復原（${hk("clearSession")}）`);
+    set("#btn-transcript", `展開 / 收回逐字稿（${hk("toggleTranscript")}；每個模式各自記住）`);
+    set("#btn-prev", `上一則回答（${hk("prevAnswer")}）`);
+    set("#btn-next", `下一則回答（${hk("nextAnswer")}）`);
+  }
+
+  // ---- hotkeys from the backend (work without focus, UX §9.2a) --------------
+
+  private onHotkey(a: HotkeyAction): void {
+    switch (a) {
+      case "assist":
+      case "summary":
+      case "followup":
+        void this.run(a);
+        break;
+      case "clearSession":
+        this.clearSession();
+        break;
+      case "scrollUp":
+      case "scrollDown": {
+        const box = this.el("#answer");
+        const step = Math.max(40, box.clientHeight * 0.8) * (a === "scrollUp" ? -1 : 1);
+        if (typeof box.scrollBy === "function") box.scrollBy({ top: step, behavior: "smooth" });
+        else box.scrollTop += step;
+        break;
+      }
+      case "prevAnswer":
+        this.showHistory(-1);
+        break;
+      case "nextAnswer":
+        this.showHistory(1);
+        break;
+      case "toggleTranscript":
+        void this.toggleTranscript();
+        break;
+      default:
+        break;
+    }
+  }
+
+  // ---- modes (UX §9.3) ------------------------------------------------------
+
+  async switchMode(preset: PromptPreset): Promise<void> {
+    await this.changeSetting((s) => (preset === s.promptPreset ? {} : switchModePatch(s, preset)));
+  }
+
+  async toggleTranscript(): Promise<void> {
+    const expanded = !modeState(this.settings).transcriptExpanded;
+    this.applyTranscriptExpanded(expanded); // at once, even if saving is slow
+    await this.changeSetting((s) => overridePatch(s, { transcriptExpanded: expanded }));
+  }
+
+  private applyTranscriptExpanded(expanded: boolean): void {
+    const pane = this.el("#transcript-pane");
+    pane.classList.toggle("expanded", expanded);
+    const btn = this.el("#btn-transcript");
+    btn.setAttribute("aria-expanded", String(expanded));
+    btn.querySelector(".caret")!.textContent = expanded ? "▾" : "▸";
+    const box = this.el("#transcript");
+    box.scrollTop = box.scrollHeight; // collapsed shows the newest lines
+  }
+
+  // ---- health: stalled recognition, quiet microphone (UX §9.5) --------------
+
+  /** No transcript for this long while there is sound = recognition looks stuck. */
+  static readonly STALL_MS = 20_000;
+  /**
+   * The microphone stayed under LOW_MIC_LEVEL this long: next to nothing on
+   * the meter even from room noise, so it is muted, the wrong device or the
+   * gain is far too low. (Silence alone stays above it on a working mic.)
+   */
+  static readonly LOW_MIC_MS = 30_000;
+  /** RMS (about -56 dBFS, the bottom of the meter). */
+  static readonly LOW_MIC_LEVEL = 0.0015;
+  private lastTranscriptAt = 0;
+  private lastSoundAt = 0;
+  private micLoudAt = 0;
+  private stalled = false;
+  private lowMic = false;
+
+  private resetHealth(): void {
+    const now = Date.now();
+    this.lastTranscriptAt = now;
+    this.lastSoundAt = 0;
+    this.micLoudAt = now;
+    this.stalled = false;
+    this.lowMic = false;
+  }
+
+  /** Called with every audio level while listening. */
+  private checkHealth(p: AudioLevelPayload): void {
+    const now = Date.now();
+    const threshold = this.thresholdOf(p.speaker);
+    if (p.level > threshold) this.lastSoundAt = now;
+    if (p.speaker === "me" && p.level > App.LOW_MIC_LEVEL) this.micLoudAt = now;
+    const stalled = this.lastSoundAt > 0 && now - this.lastSoundAt < 3000 && now - this.lastTranscriptAt > App.STALL_MS;
+    const lowMic = !!this.settings.captureMic && now - this.micLoudAt > App.LOW_MIC_MS;
+    if (stalled !== this.stalled || lowMic !== this.lowMic) {
+      this.stalled = stalled;
+      this.lowMic = lowMic;
+      this.renderStatus();
+    }
+  }
+
+  private async openTuningInSettings(speaker: Speaker): Promise<void> {
+    await this.openSettings();
+    this.openTuning(speaker);
+    this.el("#live-status").scrollIntoView?.({ block: "start" });
   }
 
   private listenStartedAt = 0;
@@ -509,7 +638,7 @@ export class App {
 
   private applyAppearance(s: Settings): void {
     this.applyOpacity(s.opacity);
-    this.renderLayoutExtras();
+    this.applyTranscriptExpanded(modeState(s).transcriptExpanded);
     this.doc.documentElement.style.setProperty("--font-size", `${s.fontSize}px`);
     this.doc.documentElement.style.setProperty("--transcript-font-size", `${s.transcriptFontSize}px`);
   }
@@ -521,7 +650,7 @@ export class App {
   }
 
   private async toggleAuto(): Promise<void> {
-    await this.changeSetting({ autoAnswer: !this.settings.autoAnswer });
+    await this.changeSetting((s) => overridePatch(s, { autoAnswer: !s.autoAnswer }));
   }
 
   private async toggleStealth(): Promise<void> {
@@ -541,6 +670,7 @@ export class App {
     this.el<HTMLSelectElement>("#preset").value = s.promptPreset;
     this.field("stealth").checked = s.stealth;
     this.field("autoAnswer").checked = s.autoAnswer;
+    this.field("attachScreen").checked = modeState(s).attachScreen;
     this.field("promptPreset").value = s.promptPreset;
     this.field("fontSize").value = String(s.fontSize);
     this.field("micGain").value = String(s.micGain);
@@ -551,90 +681,41 @@ export class App {
     this.renderPresetDescription();
   }
 
-  private async toggleMaximize(): Promise<void> {
-    try {
-      const maximized = await this.backend.toggleMaximize();
-      const btn = this.el("#btn-maximize");
-      btn.textContent = maximized ? "❐" : "□";
-      btn.title = maximized ? "還原視窗大小" : "最大化";
-    } catch (e) {
-      this.showBanner(String(e), "error");
-    }
-  }
+  private fontTimer: ReturnType<typeof setTimeout> | null = null;
 
-  /** Control bar (UX §8.2): restart split button, session menu, layout extras. */
-  private bindControls(): void {
-    const menu = this.el("#session-menu");
-    const toggle = this.el("#btn-session");
-    toggle.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const open = menu.hidden;
-      this.layout.closeMenus();
-      menu.hidden = !open;
-      toggle.setAttribute("aria-expanded", String(open));
-      if (open) menu.querySelector<HTMLElement>("button")?.focus();
-    });
-    menu.addEventListener("click", (e) => e.stopPropagation());
-    menu.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape") return;
-      this.closeSessionMenu();
-      toggle.focus();
-    });
-    this.doc.addEventListener("click", () => this.closeSessionMenu());
-    this.el("#btn-restart").addEventListener("click", () => void this.restartListening());
-    this.el("#btn-restart-item").addEventListener("click", () => {
-      this.closeSessionMenu();
-      void this.restartListening();
-    });
-    this.el("#btn-clear-restart").addEventListener("click", () => {
-      this.closeSessionMenu();
-      void this.clearAndRestart();
-    });
-    const opacity = this.el<HTMLInputElement>("#layout-opacity");
-    opacity.addEventListener("input", () => {
-      this.applyOpacity(Number(opacity.value));
-      // Save once the slider rests (UX §8.6: throttle writes to settings.json).
-      if (this.opacityTimer) clearTimeout(this.opacityTimer);
-      this.opacityTimer = setTimeout(() => void this.changeSetting({ opacity: Number(opacity.value) }), 300);
-    });
-    this.el("#btn-window-reset").addEventListener("click", () => void this.backend.resetWindow());
-    this.el("#resize-grip").addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      void this.backend.startResize();
-    });
-    this.doc.addEventListener("keydown", (e) => {
-      if (!this.el("#settings-view").hidden) return;
-      if (this.layout.handleKey(e)) e.preventDefault();
-    });
-  }
-
-  private opacityTimer: ReturnType<typeof setTimeout> | null = null;
-
-  private closeSessionMenu(): void {
-    this.el("#session-menu").hidden = true;
-    this.el("#btn-session").setAttribute("aria-expanded", "false");
-  }
-
-  /** Values shown in the layout menu (opacity, font sizes). */
-  private renderLayoutExtras(): void {
-    if (!this.settings) return;
-    const opacity = this.el<HTMLInputElement>("#layout-opacity");
-    if (this.doc.activeElement !== opacity) opacity.value = String(this.settings.opacity);
-    this.el("#layout-opacity-value").textContent = `${Math.round(Number(opacity.value) * 100)}%`;
-    this.el("#layout-font").textContent = String(this.settings.fontSize);
-  }
-
-  /** A− / A+ in the layout menu: transcript and answer together (each within its own limits). */
-  private async bumpFont(step: number): Promise<void> {
+  /** Ctrl+wheel: step both font sizes now, save once the wheel rests. */
+  private queueFontStep(step: number): void {
     const clamp = (v: number, min: number) => Math.max(min, Math.min(22, v + step));
-    const fontSize = clamp(this.settings.fontSize, 11);
-    const transcriptFontSize = clamp(this.settings.transcriptFontSize, 10);
-    if (fontSize === this.settings.fontSize && transcriptFontSize === this.settings.transcriptFontSize) return;
-    await this.changeSetting({ fontSize, transcriptFontSize });
+    const base = this.fontPreview ?? { fontSize: this.settings.fontSize, transcriptFontSize: this.settings.transcriptFontSize };
+    this.fontPreview = { fontSize: clamp(base.fontSize, 11), transcriptFontSize: clamp(base.transcriptFontSize, 10) };
+    this.doc.documentElement.style.setProperty("--font-size", `${this.fontPreview.fontSize}px`);
+    this.doc.documentElement.style.setProperty("--transcript-font-size", `${this.fontPreview.transcriptFontSize}px`);
+    if (this.fontTimer) clearTimeout(this.fontTimer);
+    this.fontTimer = setTimeout(() => {
+      const patch = this.fontPreview;
+      this.fontPreview = null;
+      this.fontTimer = null;
+      if (patch) void this.changeSetting(patch);
+    }, 400);
   }
 
-  /** Save one or more settings right away (main-window toggles). */
-  private async changeSetting(patch: Partial<Settings>): Promise<boolean> {
+  private fontPreview: { fontSize: number; transcriptFontSize: number } | null = null;
+
+  /** Saves run one after another, each on top of the previous result. */
+  private saveChain: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Save one or more settings right away (main-window toggles). A function
+   * patch is computed from the settings as they are when its turn comes, so
+   * quick clicks (e.g. ▾ then a mode switch) never save over each other.
+   */
+  private changeSetting(patch: Partial<Settings> | ((s: Settings) => Partial<Settings>)): Promise<boolean> {
+    const run = this.saveChain.then(() => this.saveNow(typeof patch === "function" ? patch(this.settings) : patch));
+    this.saveChain = run;
+    return run;
+  }
+
+  private async saveNow(patch: Partial<Settings>): Promise<boolean> {
     const next = { ...this.settings, ...patch };
     try {
       const warning = await this.backend.saveSettings(next);
@@ -683,6 +764,7 @@ export class App {
 
   private onAudioLevel(p: AudioLevelPayload): void {
     if (!this.listening) return;
+    this.checkHealth(p);
     const fill = this.doc.querySelector<HTMLElement>(`.meter[data-speaker="${p.speaker}"] .fill`);
     if (!fill) return;
     fill.style.width = `${levelToPct(p.level).toFixed(0)}%`;
@@ -863,10 +945,9 @@ export class App {
     const current = this.viewIndex ?? last;
     const next = Math.max(0, Math.min(last, current + step));
     this.viewIndex = next === last ? null : next;
-    this.answerText = this.log[next].answer;
     this.showShotButton(this.log[next].screenshot);
     this.el("#answer").scrollTop = 0;
-    this.renderAnswer();
+    this.showFinishedAnswer(this.log[next].answer);
     this.renderHistoryNav();
   }
 
@@ -930,8 +1011,6 @@ export class App {
     this.doc.documentElement.style.setProperty("--panel-alpha", String(value));
     const label = this.doc.querySelector("#opacity-value");
     if (label) label.textContent = `${Math.round(value * 100)}%`;
-    const menuLabel = this.doc.querySelector("#layout-opacity-value");
-    if (menuLabel) menuLabel.textContent = `${Math.round(value * 100)}%`;
   }
 
   // ---- transcript ---------------------------------------------------------
@@ -943,7 +1022,8 @@ export class App {
     if (this.store.isEmpty()) {
       const p = this.doc.createElement("div");
       p.className = "placeholder";
-      p.textContent = this.listening ? "聆聽中，等待說話…" : "按 🎙 或 Ctrl+Shift+L 開始聆聽，逐字稿會出現在這裡。";
+      const key = displayHotkey(this.settings?.hotkeys.toggleListening ?? DEFAULT_HOTKEYS.toggleListening);
+      p.textContent = this.listening ? "聆聽中，等待說話…" : `按 🎙 或 ${key} 開始聆聽，逐字稿會出現在這裡。`;
       box.append(p);
       return;
     }
@@ -971,6 +1051,7 @@ export class App {
     this.runGen++;
     this.running = false;
     this.assistant.abort();
+    this.answerComplete = true;
     this.setBusy(false);
   }
 
@@ -1003,8 +1084,8 @@ export class App {
             this.store.restore(snapshot.lines);
             this.assistant.restore(snapshot.history);
             this.log.unshift(...snapshot.log);
-            this.answerText = snapshot.answerText;
             this.renderTranscript();
+            if (!this.log.length) this.showFinishedAnswer(snapshot.answerText);
             if (this.log.length) this.showHistory(0);
           },
         },
@@ -1069,14 +1150,6 @@ export class App {
 
   private restarting = false;
 
-  /** A new interview: clear, and reconnect when listening (Ctrl+Shift+R). */
-  private async clearAndRestart(): Promise<void> {
-    const wasListening = this.listening;
-    this.clearSession();
-    // Keep the "cleared · undo" banner; the status line shows the model loading.
-    if (wasListening) await this.restartListening(false);
-  }
-
   /** Stays until the model is ready (connected), speech arrives or listening stops. */
   private showLoadingBanner(): void {
     this.showBanner("正在載入本機 Whisper 模型，第一次可能要幾秒鐘…", "info", true);
@@ -1098,59 +1171,71 @@ export class App {
   // ---- answers ------------------------------------------------------------
 
   private renderAnswerPlaceholder(): void {
-    this.el("#answer").innerHTML =
-      '<div class="placeholder">按「建議回答」或 Ctrl+Shift+Enter，AI 會根據逐字稿和螢幕給你建議。</div>';
-    this.clearCode();
+    const key = displayHotkey(this.settings?.hotkeys.assist ?? DEFAULT_HOTKEYS.assist);
+    this.el("#answer").innerHTML = "";
+    const p = this.doc.createElement("div");
+    p.className = "placeholder";
+    p.textContent = `按「回答」或 ${key}，AI 會看逐字稿和畫面給你現在可以說的回答。`;
+    this.el("#answer").append(p);
   }
 
-  private clearCode(): void {
-    this.el("#code").innerHTML = '<div class="placeholder">回答裡的程式碼會顯示在這裡。</div>';
-    this.layout.setCodeCount(0);
-  }
-
-  /**
-   * Code blocks go to the code pane when it is open (each with its language,
-   * a copy button and a link from the answer); otherwise they stay inline.
-   */
-  private placeCode(box: HTMLElement): void {
-    const blocks = [...box.querySelectorAll("pre")];
-    const codeBox = this.el("#code");
-    const toPane = this.layout.isVisible("code") && blocks.length > 0;
-    if (!toPane) {
-      for (const pre of blocks) pre.append(this.copyButton("複製程式碼"));
-      this.clearCode();
-      return;
-    }
-    codeBox.replaceChildren();
-    blocks.forEach((pre, i) => {
-      const n = i + 1;
-      const lang = /language-([\w#+.-]+)/.exec(pre.querySelector("code")?.className ?? "")?.[1] ?? "";
-      const block = this.doc.createElement("div");
-      block.className = "code-block";
-      block.dataset.index = String(n);
-      const head = this.doc.createElement("div");
-      head.className = "code-head";
-      const title = this.doc.createElement("span");
-      title.textContent = lang ? `#${n} · ${lang}` : `#${n}`;
-      head.append(title, this.copyButton("複製"));
-      const ref = this.doc.createElement("button");
-      ref.type = "button";
-      ref.className = "code-ref";
-      ref.dataset.index = String(n);
-      ref.textContent = `⌨ 程式碼 #${n}${lang ? `（${lang}）` : ""} → 程式碼區`;
-      pre.replaceWith(ref);
-      block.append(head, pre);
-      codeBox.append(block);
-    });
-    this.layout.setCodeCount(blocks.length);
-  }
-
-  private copyButton(label: string): HTMLButtonElement {
+  private copyButton(label: string, copy?: string): HTMLButtonElement {
     const btn = this.doc.createElement("button");
     btn.type = "button";
     btn.className = "copy-code";
     btn.textContent = label;
+    if (copy !== undefined) btn.dataset.copy = copy;
     return btn;
+  }
+
+  /**
+   * Code stays inside the answer (UX §9.2b): every block gets a copy button;
+   * a diff shows removed / added lines and copies only the new ones (§9.2c).
+   */
+  private decorateCode(box: HTMLElement): void {
+    for (const pre of box.querySelectorAll("pre")) {
+      const code = pre.querySelector("code");
+      if (code && /\blanguage-diff\b/.test(code.className)) {
+        const source = code.textContent ?? "";
+        code.replaceChildren(
+          ...source.replace(/\n$/, "").split("\n").map((line) => {
+            const span = this.doc.createElement("span");
+            span.className = line.startsWith("+") ? "diff-add" : line.startsWith("-") ? "diff-del" : "diff-ctx";
+            span.textContent = `${line}\n`;
+            return span;
+          }),
+        );
+        pre.append(this.copyButton("複製新的行", addedLines(source)));
+      } else {
+        pre.append(this.copyButton("複製"));
+      }
+    }
+  }
+
+  /** The answer as fixed sections (思路 / 程式碼 / 複雜度 / 測試), UX §9.2c. */
+  private renderSections(box: HTMLElement, text: string): void {
+    const wrap = this.doc.createElement("div");
+    wrap.className = "coding";
+    for (const sec of splitSections(text)) {
+      const el = this.doc.createElement("section");
+      el.className = `sec sec-${sec.key}`;
+      const label = this.doc.createElement("div");
+      label.className = "sec-label";
+      // The note in brackets matters ("改成（取代第 4–5 行）"); the name is shown in Chinese.
+      const note = /[（(].*[)）]\s*$/.exec(sec.title)?.[0] ?? "";
+      label.textContent = SECTION_LABEL[sec.key] + note;
+      const body = this.doc.createElement("div");
+      body.className = "sec-body";
+      body.innerHTML = renderMarkdown(sec.body);
+      // Narrow window: only the first bold line of the approach stays pinned.
+      if (sec.key === "approach" || sec.key === "problem") {
+        const first = body.firstElementChild;
+        if (first?.tagName === "P") first.classList.add("say", sec.key === "approach" ? "pin" : "lead");
+      }
+      el.append(label, body);
+      wrap.append(el);
+    }
+    box.replaceChildren(wrap);
   }
 
   private renderAnswer(): void {
@@ -1159,9 +1244,20 @@ export class App {
     this.schedule(() => {
       this.renderPending = false;
       const box = this.el("#answer");
-      box.innerHTML = renderMarkdown(this.answerText);
-      this.placeCode(box);
+      // Decided at the first complete line and never changed (no reflow while streaming).
+      this.answerLayout ??= decideLayout(this.answerText, this.answerComplete);
+      if (this.answerLayout === "sections") this.renderSections(box, this.answerText);
+      else box.innerHTML = renderMarkdown(this.answerText);
+      this.decorateCode(box);
     });
+  }
+
+  /** Show a finished answer (history, restore). */
+  private showFinishedAnswer(text: string): void {
+    this.answerText = text;
+    this.answerComplete = true;
+    this.answerLayout = null;
+    this.renderAnswer();
   }
 
   private setBusy(busy: boolean): void {
@@ -1169,15 +1265,14 @@ export class App {
     this.el("#answer").classList.toggle("streaming", busy);
   }
 
+  /** 回答, auto answers and typed questions attach the screen when the mode says so (UX §9.3). */
   private async screenshotFor(mode: Mode): Promise<Screenshot | null> {
-    const wanted =
-      mode === "assist" || mode === "screen" || (mode === "ask" && this.el<HTMLInputElement>("#attach-screen").checked);
+    const wanted = (mode === "assist" || mode === "ask") && modeState(this.settings).attachScreen;
     if (!wanted) return null;
     try {
       return await this.backend.captureScreen();
-    } catch (e) {
-      if (mode === "screen") throw new Error(`截圖失敗：${e}`);
-      return null; // assist still works from the transcript alone
+    } catch {
+      return null; // the answer still works from the transcript alone
     }
   }
 
@@ -1192,12 +1287,13 @@ export class App {
     this.closeSettings();
     this.hideBanner();
     this.answerText = "";
+    this.answerComplete = false;
+    this.answerLayout = null;
     const box = this.el("#answer");
     const label = auto ? "自動回答" : MODE_LABEL[mode];
     // Answers stay anchored at the top: the first lines are the ones to say.
     box.scrollTop = 0;
     box.innerHTML = `<div class="placeholder">${label}：思考中…</div>`;
-    this.clearCode();
     this.setBusy(true);
     try {
       const screenshot = await this.screenshotFor(mode);
@@ -1213,6 +1309,7 @@ export class App {
       });
       if (result === null || !current()) return; // superseded or stopped
       this.answerText = result.text;
+      this.answerComplete = true;
       if (result.notice) this.answerText += `\n\n> ⚠ ${result.notice}`;
       if (!this.answerText.trim()) this.answerText = "（沒有回答內容）";
       else this.log.push({ time: new Date(), label: question ? `${label}｜${question}` : label, answer: this.answerText, screenshot });
@@ -1223,7 +1320,6 @@ export class App {
       if (!current()) return;
       this.setBusy(false);
       box.innerHTML = "";
-      this.clearCode();
       const err = this.doc.createElement("div");
       err.className = "error";
       err.textContent = e instanceof Error ? e.message : String(e);
@@ -1313,31 +1409,87 @@ export class App {
     this.field("transcriptFontSize").value = String(s.transcriptFontSize);
     this.applyOpacity(s.opacity);
 
+    this.field("attachScreen").checked = modeState(s).attachScreen;
+    this.fillHotkeys(s);
+    (this.el<HTMLInputElement>("#key-anthropic")).value = "";
+    (this.el<HTMLInputElement>("#key-deepgram")).value = "";
+  }
+
+  /** One row per action: the keys, "只在聆聽中", and the live check (UX §9.2a). */
+  private fillHotkeys(s: Settings): void {
     const hk = this.el("#hotkey-fields");
     hk.replaceChildren();
     for (const [action, label] of Object.entries(HOTKEY_LABELS) as [HotkeyAction, string][]) {
-      const l = this.doc.createElement("label");
-      l.textContent = label;
+      const row = this.doc.createElement("div");
+      row.className = "hotkey-row";
+      row.dataset.action = action;
+      const name = this.doc.createElement("span");
+      name.className = "hotkey-name";
+      name.textContent = label;
       const input = this.doc.createElement("input");
       input.name = `hotkey.${action}`;
+      input.setAttribute("aria-label", label);
       input.value = s.hotkeys[action] ?? DEFAULT_HOTKEYS[action];
       input.addEventListener("keydown", (e) => {
         const combo = acceleratorFromEvent(e);
         if (!combo) return; // plain typing still edits the text
         e.preventDefault();
         input.value = combo;
+        this.renderHotkeyChecks();
       });
-      l.append(input);
-      hk.append(l);
+      input.addEventListener("input", () => this.renderHotkeyChecks());
+      const scope = this.doc.createElement("label");
+      scope.className = "check hotkey-scope";
+      const box = this.doc.createElement("input");
+      box.type = "checkbox";
+      box.name = `hotkeyScope.${action}`;
+      box.checked = listeningOnly(s, action);
+      if (action === "toggleListening") {
+        // Always on: otherwise listening could never be started by key.
+        box.disabled = true;
+        scope.title = "固定常駐，否則就不能用快捷鍵開始聆聽";
+      }
+      scope.append(box, "只在聆聽中");
+      const check = this.doc.createElement("span");
+      check.className = "hotkey-check";
+      row.append(name, input, scope, check);
+      hk.append(row);
     }
-    (this.el<HTMLInputElement>("#key-anthropic")).value = "";
-    (this.el<HTMLInputElement>("#key-deepgram")).value = "";
+    this.renderHotkeyChecks();
+  }
+
+  /** Red: same keys as another action (refused). Yellow: a known shortcut of another tool (allowed). */
+  private renderHotkeyChecks(): void {
+    const hotkeys = { ...DEFAULT_HOTKEYS };
+    for (const action of Object.keys(HOTKEY_LABELS) as HotkeyAction[]) {
+      const f = this.form.elements.namedItem(`hotkey.${action}`) as HTMLInputElement | null;
+      if (f) hotkeys[action] = f.value.trim();
+    }
+    const checks = checkHotkeys(hotkeys);
+    for (const row of this.doc.querySelectorAll<HTMLElement>("#hotkey-fields .hotkey-row")) {
+      const action = row.dataset.action as HotkeyAction;
+      const c = checks[action];
+      const out = row.querySelector<HTMLElement>(".hotkey-check")!;
+      row.classList.toggle("dup", !!c?.duplicateOf);
+      row.classList.toggle("conflict", !c?.duplicateOf && !!c?.conflictWith);
+      out.textContent = c?.duplicateOf
+        ? `和「${HOTKEY_LABELS[c.duplicateOf]}」重複`
+        : c?.conflictWith
+          ? `和 ${c.conflictWith} 的預設鍵相同`
+          : "";
+    }
   }
 
   readForm(): Settings {
     const hotkeys = { ...this.settings.hotkeys };
+    const hotkeysListeningOnly: Settings["hotkeysListeningOnly"] = {};
     for (const action of Object.keys(HOTKEY_LABELS) as HotkeyAction[]) {
       hotkeys[action] = this.field(`hotkey.${action}`).value.trim();
+      const only = this.field(`hotkeyScope.${action}`).checked;
+      // Store only what differs from the action's default.
+      if (action !== "toggleListening" && only !== listeningOnly({ hotkeysListeningOnly: {} }, action)) {
+        hotkeysListeningOnly[action] = only;
+      }
     }
     return {
       ...this.settings,
@@ -1369,6 +1521,7 @@ export class App {
       proxy: this.field("proxy").value.trim(),
       anthropicWorkspaceId: this.field("anthropicWorkspaceId").value.trim(),
       hotkeys,
+      hotkeysListeningOnly,
     };
   }
 
