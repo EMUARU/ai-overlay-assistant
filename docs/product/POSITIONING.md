@@ -29,7 +29,7 @@
 
 **Natively 計畫以外，建議新增 6 項**（§4）。最關鍵的兩項：
 - **G1 提詞卡**：回答第一行是 3–6 個口語關鍵詞，句子短、口說體，避免照念一大段。這解決各家評論裡最常見的「回答太長、念起來像 AI」。
-- **G3 台灣口音與中英夾雜辨識**：加入聯發創新基地的 **Breeze ASR 25**（Whisper large-v2 微調，Apache-2.0，已有 whisper.cpp 可直接用的版本）。官方數據顯示中英夾雜錯誤率從 29.5% 降到 13.0%。Natively 的使用者正在要求中文本機辨識，它還沒做。
+- **G3 台灣口音與中英夾雜辨識**：加入聯發創新基地的 **Breeze ASR 25**（Whisper large-v2 微調，Apache-2.0；已有第三方轉成 whisper.cpp 可用的 GGML 檔）。官方數據顯示中英夾雜錯誤率從 29.5% 降到 13.0%。Natively 的使用者正在要求中文本機辨識，它還沒做。
 
 第一批（P0）的範圍維持 草 已核准的內容，只建議把 G1 併進 N1。
 
@@ -41,7 +41,7 @@
 
 | # | 使用者在意的事 | 出處 | 對產品的意義 |
 |---|---|---|---|
-| U1 | **回答太長、像 ChatGPT，照念會很尷尬**；想要關鍵詞式提示，不是整段文字 | [Blind 貼文][blind]（開發者自述，單一來源）、[AceRound 2026-07-10][ace]（廠商：照念、語氣平板是最常見的破綻） | 第一行要短、口語、能直接講 → **G1** |
+| U1 | **回答太長、像 ChatGPT，照念會很尷尬**；想要關鍵詞式提示，不是整段文字 | [Blind 貼文][blind]（開發者自述，單一來源）、[AceRound 2026-07-10][ace]（廠商：照念會顯得語氣平板、不自然） | 第一行要短、口語、能直接講 → **G1** |
 | U2 | **延遲**：最需要的那幾秒，回答 5–10 秒才出來 | [AceRound][ace]、[Medhly][medhly]（廠商）；Cluely 上市時記者實測 5–90 秒（[Wikipedia][wiki]） | 預熱、快取、量測（N3、#36），但量測結果不放會議畫面 |
 | U3 | **回答空泛**；沒有載入個人資料時答案千篇一律，追問就接不上 | [AceRound][ace]、[Medhly][medhly]、Final Round Trustpilot「回答不相關」（[Trustpilot][tp]） | 履歷、答案庫、整場記憶（#16、N10、#15）+ 用自己的說法 → **G2** |
 | U4 | **扣款與退款**：取消後仍被扣款、退款被拒、客服只有機器人、點數用一半過期、需要的功能鎖在更貴的方案 | Cluely Trustpilot 1.6 / 5（23 則，96% 一星）（[Trustpilot][tp-cluely]）、Final Round 2.8 / 5（[Trustpilot][tp]）、[Medhly][medhly] | 不訂閱、自備金鑰、花費上限（N25）。這是我們免費就有的優勢 |
@@ -65,7 +65,7 @@
 |---|---|---|
 | Natively | 開放中的 Issue 裡，使用者要求加入 **SenseVoice**（#293）和 **Qwen3-ASR**（#669）兩種中文表現好的本機辨識模型 | [Natively Issues][nat-issues]（共 22 個開放 Issue） |
 | Meetily | 205 個開放 Issue，可見的第一頁集中在錄音穩定性（暫停、混音漂移、停止時遺失尾段）與多語系摘要 | [Meetily Issues][meetily-issues] |
-| Pluely | 只有 3 個開放 Issue，社群規模小；沒有本機辨識、沒有自動回答 | [Pluely Issues][pluely-issues]、[Pluely][pluely] |
+| Pluely | 只有 3 個開放 Issue；README 說明 v1 起改為閉源、只發佈執行檔 | [Pluely Issues][pluely-issues]、[Pluely][pluely] |
 
 ### 1.4 中文市場
 
@@ -79,8 +79,8 @@
 |---|---|---|---|
 | **Cluely** | 2025-11 轉型為一般會議助手，對標 Otter（[Wikipedia][wiki]） | Pro 19.99 美元/月；分享螢幕時隱形要 149.99 美元/月方案（[IW][iw]） | Trustpilot 1.6 分，主要是扣款與當機（U4、U5）；隱形要最貴方案，Zoom 還有版本限制（[IW][iw]） |
 | **Final Round AI** | 面試 copilot + 模擬面試 | 150 美元/月，年繳折合 25 美元/月（[Renekin][rk]） | 回答不相關、扣款糾紛（U3、U4） |
-| **Natively**（原始碼公開、約 3.1k stars） | 功能最完整的開源替代品 | 免費 + Pro（履歷 / 職缺、參考檔是 Pro） | 以 macOS 為主；自動回答與履歷功能閉源；中文本機辨識還沒有（§1.3）。測試與基準很多，但最大的套件在 Windows 上仍有失敗、不擋合併（[COMPETITOR-NATIVELY.md §0](COMPETITOR-NATIVELY.md)） |
-| **Pluely**（GPL-3.0） | 輕量 Tauri 浮動視窗 | 免費 + dev pro | 雲端辨識、沒有自動回答（[Pluely][pluely]） |
+| **Natively**（原始碼公開、約 3.1k stars，[GitHub][natively]） | 功能最完整的開源替代品 | 免費 + Pro（履歷 / 職缺、參考檔是 Pro） | 以 macOS 為主；自動回答與履歷功能閉源；中文本機辨識還沒有（§1.3）。測試與基準很多；最大的套件在 Windows 上仍有失敗、不擋合併，其他三個套件強制通過（[COMPETITOR-NATIVELY.md §0](COMPETITOR-NATIVELY.md)） |
+| **Pluely**（約 2.8k stars；v1 起改為閉源，GPL-3.0 只適用舊版） | 輕量 Tauri 浮動視窗 | 免費 + dev pro | 辨識要自己用 curl 範本接上雲端服務、沒有自動回答；已不再開源（[Pluely][pluely]） |
 | **Meetily**（MIT） | 本機會議筆記 | 免費 + Pro 10 美元/月 | 只做會後，不做即時輔助（[Meetily][meetily]） |
 | **中國的簡體產品** | 面試提詞 | 多為訂閱或試用 | 簡體與中國平台為主（§1.4） |
 
@@ -120,10 +120,15 @@
 |---|---|---|---|---|---|
 | **G1** | **提詞卡**：回答第一行是 3–6 個口語關鍵詞或一句短句，下面才是展開；全篇口說體（短句、不用書面連接詞、不用條列標題） | U1 | 小→中 | 提示詞測試檢查第一行長度上限；評測集（G2 共用）檢查「每句 ≤ 25 字」「沒有開場白」；會議畫面不新增按鈕，用 N1 的長度設定與快捷鍵切換 | **併入 N1**（N1 範圍從小變中）；Natively 的「短 / 長」是長度，G1 是「講得出口」的格式 |
 | **G2** | **用你的說法**：同類問題優先沿用答案庫和履歷裡你自己的措辭；履歷沒寫的經歷**不准編**，要誠實帶過（例：「這部分我沒有直接經驗，但我會…」） | U3 | 中 | 回答品質評測集：固定的假履歷 + 面試題，檢查「不捏造履歷沒有的經歷」「優先用答案庫措辭」。打 API 的評測只在手動或排程時跑，避免 CI 費用 | 擴充 N10 答案庫；評測集是 N2 標註集以外的第二個評測 |
-| **G3** | **台灣口音與中英夾雜辨識**：模型清單加入 Breeze ASR 25（GGML 量化版，q5_k 約 1.1 GB），有 GPU 時精靈推薦；自錄台灣口音 / 中英夾雜音檔做基準，和 large-v3-turbo 比較錯誤率與速度 | U7、U9、§1.3 | 中 | 官方數據：中英夾雜 CSZS-zh-en 錯誤率 29.49% → 13.01%，CommonVoice zh-TW 9.84% → 7.97%（對照 Whisper large-v2，[Breeze ASR 25][breeze]）。它是 large-v2 架構，**比 turbo 慢**，所以要用 #37 實測後才決定預設值；模型檔要加進 SHA-256 驗證清單（models.rs）；授權 Apache-2.0（[GGML 版][breeze-ggml]），要寫進 THIRD-PARTY-NOTICES（#57） | 和 #37 基準一起做；N7 詞彙表可同時餵給它 |
+| **G3** | **台灣口音與中英夾雜辨識**：模型清單加入 Breeze ASR 25（GGML 量化版，q5_k 約 1.1 GB；目前的 GGML 檔是第三方轉檔，不是官方釋出），有 GPU 時精靈推薦；自錄台灣口音 / 中英夾雜音檔做基準，和 large-v3-turbo 比較錯誤率與速度 | U7、U9、§1.3 | 中 | 官方數據：中英夾雜 CSZS-zh-en 錯誤率 29.49% → 13.01%，CommonVoice zh-TW 9.84% → 7.97%（對照 Whisper large-v2，[Breeze ASR 25][breeze]）。它是 large-v2 架構，**比 turbo 慢**，所以要用 #37 實測後才決定預設值；模型檔要加進 SHA-256 驗證清單（models.rs）；授權 Apache-2.0（[第三方 GGML 轉檔][breeze-ggml]），要寫進 THIRD-PARTY-NOTICES（#57）。**驗收要多一條**：開 Issue 時二選一，(a) 自己從官方權重轉檔並寫下步驟，或 (b) 檢查過第三方檔案後才把 SHA-256 固定進 models.rs | 和 #37 基準一起做；N7 詞彙表可同時餵給它 |
 | **G4** | **雙語回答**：英文場的回答第一行是能直接說的英文句子，下一行是一行中文意思；中文場維持中文 | U7 | 小 | 依模式在 ⚙ 設定（例：「英文面試」模式預設開）；不新增會議中的按鈕；提示詞測試檢查兩行格式 | 和 #20 即時翻譯不同：#20 翻譯對方的話，G4 幫你準備要說的話 |
 | **G5** | **不掉鏈子**：逐字稿與回答每幾秒存到暫存檔，程式異常結束後重開可以接著用（會議正常結束時刪除；會議歷史關閉時也一樣）；辨識引擎卡住時自動重啟；CI 排程跑 2 小時的模擬音訊長測，檢查記憶體不持續上升、辨識不停擺 | U5 | 中 | 暫存檔只在本機、不含錄音；長測用排程跑，不擋每個 PR | 補 N9（只管斷線切換）沒管到的部分；Meetily 的開放 Issue 也集中在錄音穩定性（§1.3） |
 | **G6** | **複盤到準備的迴圈**：會後報告標出答得不好的題目；下次模擬面試優先練這些題；練好的版本存進答案庫，下一場臨場時優先引用 | U8 | 小 | 主要是串接 #18、#19、N10 的資料，不是新畫面 | 讓 #19 模擬面試（Natively 沒有的項目）變成整個產品的核心迴圈 |
+
+**G1 會改到核心回答格式，要 草 明確核准**：SPEC F8.5 現在規定第一行是粗體、一到兩句、可以直接說出口的完整答案。G1 把第一行改成 3–6 個口語關鍵詞或一句短句。建議做法：
+- **做成 N1（#65）長度設定裡的「短」**，不取代現有格式。「標準」維持 F8.5，使用者依模式自己選。
+- **技術面試模式不套用**：UX §9.2c 的「思路 → 程式碼 → 複雜度 → 測試」分區排版維持不變。
+- 採用後，F8.5 要同步改寫，並在 #65 的驗收條件裡寫明「短」的格式。
 
 ### 4.1 已在計畫內、這個定位特別依賴的項目
 
@@ -137,7 +142,7 @@
 
 | 項目 | 現在 | 建議 |
 |---|---|---|
-| 第一批 P0（#15、#65、#66、#67、#68、#16、#36） | 已核准 | **不變**；只建議把 G1 的格式要求寫進 #65（回答長度） |
+| 第一批 P0（#15、#65、#66、#67、#68、#16、#36；#69、#70 從 #66、#68 拆出） | 已核准 | **不變**；只建議把 G1 的格式要求寫進 #65（回答長度） |
 | G3 台灣口音辨識 | — | **P1 第一項**，和 #37 一起做（這是最明確贏 Natively 的項目） |
 | G2、G4、G5 | — | P1 |
 | G6 | — | P1，跟著 #18、#19 做 |
@@ -180,6 +185,7 @@
 
 1. 是否採用這個定位（雙語提詞器，「看一眼，就講得出口」）。
 2. 是否新增 G1–G6，以及 §5 的排序（G3 排 P1 第一項）。
+3. G1 是否照 §4 的建議做成「短」的格式（不取代 F8.5 的標準格式，技術面試不套用）。
 
 採用後，PM 開 G2–G6 的 Issue（附驗收條件），把 G1 寫進 #65，更新 PRD 的人物誌與優先序，經審查後排進 Sprint。
 
@@ -197,10 +203,11 @@
 [aimeet]: https://aimeetings.dev/blog/ai-meeting-assistant-features-2026-reality/
 [granola]: https://www.granola.ai/blog/meeting-note-tool-pricing-granola-vs-fireflies-fathom-otter
 [meetily]: https://dev.to/creeta/meetily-runs-whisper-and-ollama-locally-no-cloud-no-bot-2cl3
-[pluely]: https://github.com/tarunerror/pluely
+[pluely]: https://github.com/iamsrikanthnani/pluely
 [nat-issues]: https://github.com/Natively-AI-assistant/natively-cluely-ai-assistant/issues
 [meetily-issues]: https://github.com/Zackriya-Solutions/meeting-minutes/issues
 [pluely-issues]: https://github.com/iamsrikanthnani/pluely/issues
 [mianshigou]: https://apps.apple.com/cn/app/id6740508488
-[breeze]: https://huggingface.co/MediaTek-Research/Twister
+[breeze]: https://huggingface.co/MediaTek-Research/Breeze-ASR-25
+[natively]: https://github.com/Natively-AI-assistant/natively-cluely-ai-assistant
 [breeze-ggml]: https://huggingface.co/shdennlin/breeze-asr-25-ggml
