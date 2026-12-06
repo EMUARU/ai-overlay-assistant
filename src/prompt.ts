@@ -177,19 +177,27 @@ export const DIGEST_ANSWER_CHARS = 160;
  * answer formats put first), without Markdown markers or code blocks.
  */
 export function answerGist(answer: string, max = DIGEST_ANSWER_CHARS): string {
+  const cut = (text: string) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
   let inCode = false;
+  let firstHeading = "";
   for (const raw of answer.split("\n")) {
     const line = raw.trim();
     if (line.startsWith("```")) {
       inCode = !inCode;
       continue;
     }
-    if (inCode || !line || /^#{1,6}\s/.test(line) || line.startsWith(">")) continue;
+    if (inCode || !line || /^#{1,6}\s/.test(line) || line.startsWith(">") || line.startsWith("|")) continue;
+    // A bold sub-heading alone on its line (maybe with a note in brackets) has no content yet.
+    const heading = /^\*\*([^*]+)\*\*\s*([（(][^）)]*[）)])?\s*[:：]?$/.exec(line);
+    if (heading && heading[1].length <= 16 && !/[。！？.!?]$/.test(heading[1].trim())) {
+      firstHeading ||= heading[1].trim();
+      continue;
+    }
     const text = line.replace(/^[-*+]\s+|^\d+\.\s+/, "").replace(/\*\*|__|`/g, "").trim();
     if (!text) continue;
-    return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+    return cut(text);
   }
-  return "（程式碼）";
+  return firstHeading ? cut(firstHeading) : "（程式碼）";
 }
 
 /**
@@ -240,7 +248,9 @@ export function buildUserContent(t: TurnInput, digest = ""): Anthropic.Beta.Beta
  * transcript, and re-sending screenshots would only add cost.
  */
 export function historyText(t: TurnInput): string {
-  const q = t.question?.trim() || (t.asked?.trim() ? `對方：${clip(t.asked.trim(), ASKED_CHARS)}` : "");
+  // Only 回答 (and auto answers) respond to what the other side said; 摘要 / 反問 don't.
+  const asked = t.mode === "assist" ? t.asked?.trim() : "";
+  const q = t.question?.trim() || (asked ? `對方：${clip(asked, ASKED_CHARS)}` : "");
   return `［${MODE_LABEL[t.mode]}］${q}${t.screenshot ? "（附截圖）" : ""}`.trim();
 }
 

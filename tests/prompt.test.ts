@@ -121,6 +121,9 @@ describe("whole-session memory (#15)", () => {
   it("history keeps what the other side asked when there is no typed question", () => {
     expect(historyText({ mode: "assist", transcript: "x", asked: "你為什麼離職？" })).toBe("［回答］對方：你為什麼離職？");
     expect(historyText({ mode: "ask", question: "再短一點", transcript: "x", asked: "你為什麼離職？" })).toBe("［提問］再短一點");
+    // 摘要 / 反問 are not answers to the last sentence (review of PR 73).
+    expect(historyText({ mode: "summary", transcript: "x", asked: "對，我們下週再看" })).toBe("［摘要］");
+    expect(historyText({ mode: "followup", transcript: "x", asked: "對，我們下週再看" })).toBe("［反問］");
     const long = "前".repeat(500) + "最後的問題？";
     const h = historyText({ mode: "assist", transcript: "x", asked: long });
     expect(h.length).toBeLessThanOrEqual("［回答］對方：".length + ASKED_CHARS);
@@ -133,6 +136,13 @@ describe("whole-session memory (#15)", () => {
     expect(answerGist("```js\nconst a = 1;\n```")).toBe("（程式碼）");
     expect(answerGist("- 第一點 `code`")).toBe("第一點 code");
     expect(answerGist("字".repeat(300))).toHaveLength(160);
+    // Review of PR 73: system-design answers open with a bold sub-heading; some answers open with a table.
+    expect(answerGist("**需求與規模**（關鍵假設與數字）\n- 每秒 1 萬次寫入，保留 30 天")).toBe("每秒 1 萬次寫入，保留 30 天");
+    expect(answerGist("**架構：**\n先用訊息佇列削峰。")).toBe("先用訊息佇列削峰。");
+    expect(answerGist("| 欄 | 值 |\n|---|---|\n| a | 1 |\n結論：選 B。")).toBe("結論：選 B。");
+    // A bold sentence is content, not a heading.
+    expect(answerGist("**用雜湊表一次掃描。**")).toBe("用雜湊表一次掃描。");
+    expect(answerGist("**是**")).toBe("是"); // a short bold answer with nothing after it is still the answer
   });
 
   it("the digest stays under its limit, keeps the newest turns and says how many were left out", () => {
