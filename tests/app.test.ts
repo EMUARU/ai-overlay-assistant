@@ -51,6 +51,17 @@ describe("App", () => {
     expect($("#btn-stop").hidden).toBe(true);
   });
 
+  it("remembers what the other side asked with each answer, for follow-ups (#15)", async () => {
+    const { emit, requests } = await setup();
+    emit("transcript", { speaker: "them", text: "你最大的缺點是什麼？", isFinal: true, start: 0, duration: 1 });
+    emit("hotkey", "assist");
+    await vi.waitFor(() => expect($("#btn-stop").hidden).toBe(true));
+    emit("transcript", { speaker: "them", text: "那你怎麼改進？", isFinal: true, start: 1, duration: 1 });
+    emit("hotkey", "assist");
+    await vi.waitFor(() => expect(requests).toHaveLength(2));
+    expect(requests[1].body.messages[0]).toEqual({ role: "user", content: "［回答］對方：你最大的缺點是什麼？（附截圖）" });
+  });
+
   it("answers from the transcript when the screenshot fails", async () => {
     const { requests } = await setup({ captureScreen: vi.fn(async () => Promise.reject("no monitor")) });
     $("#actions [data-mode=assist]").click();

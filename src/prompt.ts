@@ -124,6 +124,7 @@ export function buildSystemPrompt(
     "- 截圖裡標題為「AI Overlay」的視窗是你自己的介面（隱身關閉時才會被截到）：完全忽略它的內容，題目在畫面其他地方。",
     "- 每張截圖都要重新看，不要沿用前面回答對畫面的判斷（畫面可能已經換了）。",
     "- 不確定的事實要說明不確定，不要捏造數字、人名或經歷。",
+    "- 本場稍早的問答在前面的對話與 <earlier_answers> 裡：對方追問時要和之前的回答一致（數字、經歷、做法、程式），要修正之前的說法時明白說出改了什麼。",
     "",
     preset.instructions || GENERAL_FORMAT,
   ];
@@ -155,10 +156,71 @@ export interface TurnInput {
   question?: string;
   transcript: string;
   screenshot?: Screenshot | null;
+  /** What the other side said last, kept in memory when there is no typed question. */
+  asked?: string;
+}
+
+/** A finished question/answer pair kept for the rest of the session (#15). */
+export interface MemoryTurn {
+  /** Compact question, from `historyText`. */
+  user: string;
+  answer: string;
+}
+
+/** Characters of earlier question/answer digest sent with each turn (#15). */
+export const MEMORY_DIGEST_CHARS = 2400;
+/** Characters kept from each earlier answer in the digest. */
+export const DIGEST_ANSWER_CHARS = 160;
+
+/**
+ * The gist of an answer for the digest: its first line of prose (the line the
+ * answer formats put first), without Markdown markers or code blocks.
+ */
+export function answerGist(answer: string, max = DIGEST_ANSWER_CHARS): string {
+  const cut = (text: string) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+  let inCode = false;
+  let firstHeading = "";
+  for (const raw of answer.split("\n")) {
+    const line = raw.trim();
+    if (line.startsWith("```")) {
+      inCode = !inCode;
+      continue;
+    }
+    if (inCode || !line || /^#{1,6}\s/.test(line) || line.startsWith(">") || line.startsWith("|")) continue;
+    // A bold sub-heading alone on its line (maybe with a note in brackets) has no content yet.
+    const heading = /^\*\*([^*]+)\*\*\s*([（(][^）)]*[）)])?\s*[:：]?$/.exec(line);
+    if (heading && heading[1].length <= 16 && !/[。！？.!?]$/.test(heading[1].trim())) {
+      firstHeading ||= heading[1].trim();
+      continue;
+    }
+    const text = line.replace(/^[-*+]\s+|^\d+\.\s+/, "").replace(/\*\*|__|`/g, "").trim();
+    if (!text) continue;
+    return cut(text);
+  }
+  return firstHeading ? cut(firstHeading) : "（程式碼）";
+}
+
+/**
+ * Earlier turns that no longer fit in the verbatim history, as one compact
+ * block: newest kept first when trimming to `maxChars`, listed oldest first.
+ */
+export function memoryDigest(turns: readonly MemoryTurn[], maxChars = MEMORY_DIGEST_CHARS): string {
+  if (!turns.length) return "";
+  const rows: string[] = [];
+  let used = 0;
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const row = `- 問：${turns[i].user}\n  答：${answerGist(turns[i].answer)}`;
+    if (used + row.length + 1 > maxChars) break;
+    rows.push(row);
+    used += row.length + 1;
+  }
+  const dropped = turns.length - rows.length;
+  if (dropped) rows.push(`- （更早的 ${dropped} 題省略）`);
+  return rows.reverse().join("\n");
 }
 
 /** Content of the user turn sent now (with transcript and optional image). */
-export function buildUserContent(t: TurnInput): Anthropic.Beta.BetaContentBlockParam[] {
+export function buildUserContent(t: TurnInput, digest = ""): Anthropic.Beta.BetaContentBlockParam[] {
   const blocks: Anthropic.Beta.BetaContentBlockParam[] = [];
   if (t.screenshot) {
     blocks.push({
@@ -172,9 +234,10 @@ export function buildUserContent(t: TurnInput): Anthropic.Beta.BetaContentBlockP
     t.mode === "ask"
       ? (question ?? "")
       : MODE_TASK[t.mode] + (question ? `\n\n補充：${question}` : "");
+  const earlier = digest ? `<earlier_answers>\n本場更早的問答（只有要點）：\n${digest}\n</earlier_answers>\n\n` : "";
   blocks.push({
     type: "text",
-    text: `<transcript>\n${transcript}\n</transcript>\n\n<task>\n${task}\n</task>`,
+    text: `${earlier}<transcript>\n${transcript}\n</transcript>\n\n<task>\n${task}\n</task>`,
   });
   return blocks;
 }
@@ -185,6 +248,15 @@ export function buildUserContent(t: TurnInput): Anthropic.Beta.BetaContentBlockP
  * transcript, and re-sending screenshots would only add cost.
  */
 export function historyText(t: TurnInput): string {
-  const q = t.question?.trim();
-  return `［${MODE_LABEL[t.mode]}］${q ?? ""}${t.screenshot ? "（附截圖）" : ""}`.trim();
+  // Only 回答 (and auto answers) respond to what the other side said; 摘要 / 反問 don't.
+  const asked = t.mode === "assist" ? t.asked?.trim() : "";
+  const q = t.question?.trim() || (asked ? `對方：${clip(asked, ASKED_CHARS)}` : "");
+  return `［${MODE_LABEL[t.mode]}］${q}${t.screenshot ? "（附截圖）" : ""}`.trim();
+}
+
+/** Characters of the other side's last words kept with an answer. */
+export const ASKED_CHARS = 200;
+
+function clip(text: string, max: number): string {
+  return text.length > max ? `…${text.slice(text.length - max + 1)}` : text;
 }

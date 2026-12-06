@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Assistant, AssistantError, MAX_HISTORY_TURNS } from "../src/llm";
+import { Assistant, AssistantError, MAX_MEMORY_TURNS, RECENT_TURNS } from "../src/llm";
 import type { Settings } from "../src/types";
 import { errorResponse, fakeFetch, sseResponse, streamBody } from "./helpers";
 
@@ -92,14 +92,44 @@ describe("Assistant", () => {
     expect(assistant.turns).toBe(2);
   });
 
-  it("caps history length", async () => {
-    const { assistant } = make(() => sseResponse(streamBody(["ok"])));
-    for (let i = 0; i < MAX_HISTORY_TURNS + 3; i++) {
+  it("whole-session memory: the newest turns verbatim, older ones as a digest (#15)", async () => {
+    let n = 0;
+    const { assistant, requests } = make(() => sseResponse(streamBody([`**答案${++n}：用雜湊表。**\n- 細節`])));
+    const total = RECENT_TURNS + 3;
+    for (let i = 0; i < total; i++) {
+      await assistant.ask({ mode: "assist", asked: `問題${i}？`, transcript: "" }, settings, { onText: () => {} });
+    }
+    expect(assistant.turns).toBe(total);
+    await assistant.ask({ mode: "ask", question: "剛剛第一題你怎麼答的？", transcript: "" }, settings, { onText: () => {} });
+    const msgs = requests.at(-1)!.body.messages;
+    // RECENT_TURNS pairs, then the new turn.
+    expect(msgs).toHaveLength(RECENT_TURNS * 2 + 1);
+    expect(msgs[0]).toEqual({ role: "user", content: `［回答］對方：問題${total - RECENT_TURNS}？` });
+    const now = msgs.at(-1).content.at(-1).text as string;
+    expect(now).toContain("<earlier_answers>");
+    expect(now).toContain("問：［回答］對方：問題0？");
+    expect(now).toContain("答：答案1：用雜湊表。");
+    expect(now).not.toContain(`問題${total - RECENT_TURNS}？`); // verbatim turns are not repeated in the digest
+    expect(now.indexOf("<earlier_answers>")).toBeLessThan(now.indexOf("<transcript>"));
+  });
+
+  it("no digest while every turn fits verbatim; memory is capped and cleared", async () => {
+    const { assistant, requests } = make(() => sseResponse(streamBody(["ok"])));
+    for (let i = 0; i < RECENT_TURNS; i++) {
       await assistant.ask({ mode: "ask", question: `q${i}`, transcript: "" }, settings, { onText: () => {} });
     }
-    expect(assistant.turns).toBe(MAX_HISTORY_TURNS);
+    expect(requests.at(-1)!.body.messages.at(-1).content.at(-1).text).not.toContain("<earlier_answers>");
+    for (let i = 0; i < MAX_MEMORY_TURNS; i++) {
+      await assistant.ask({ mode: "ask", question: `r${i}`, transcript: "" }, settings, { onText: () => {} });
+    }
+    expect(assistant.turns).toBe(MAX_MEMORY_TURNS);
+    const snap = assistant.snapshot();
     assistant.clear();
     expect(assistant.turns).toBe(0);
+    await assistant.ask({ mode: "ask", question: "after", transcript: "" }, settings, { onText: () => {} });
+    expect(JSON.stringify(requests.at(-1)!.body.messages)).not.toContain("r0");
+    assistant.restore(snap);
+    expect(assistant.turns).toBe(MAX_MEMORY_TURNS);
   });
 
   it("does not request fallbacks for Haiku", async () => {

@@ -66,6 +66,15 @@ export class TranscriptStore {
     this.lines = [...lines.map((l) => ({ ...l })), ...this.lines];
   }
 
+  /** The newest final line of one speaker (empty if none). */
+  lastFinal(speaker: Speaker): string {
+    for (let i = this.lines.length - 1; i >= 0; i--) {
+      const l = this.lines[i];
+      if (l.isFinal && l.speaker === speaker) return l.text;
+    }
+    return "";
+  }
+
   /**
    * Transcript text for the prompt: the most recent lines that fit in
    * `maxChars`, oldest first, cut at line boundaries.
