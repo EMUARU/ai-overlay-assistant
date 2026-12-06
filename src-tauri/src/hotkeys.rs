@@ -29,7 +29,7 @@ pub fn parse_all(hotkeys: &Hotkeys) -> Result<Vec<(HotkeyAction, Shortcut)>, Vec
 }
 
 /// The action's name as the settings page shows it (keep in step with
-/// `HOTKEY_LABELS` in src/app.ts).
+/// `HOTKEY_LABELS` in src/hotkeys.ts).
 pub fn label(action: HotkeyAction) -> &'static str {
     match action {
         HotkeyAction::Assist => "回答",
@@ -168,7 +168,7 @@ mod tests {
     #[test]
     fn alias_duplicates_detected() {
         let mut h = Hotkeys::default();
-        h.assist = "Control+\\".into(); // same as Ctrl+Backslash
+        h.assist = "Control+Alt+Shift+KeyS".into(); // same as summary's Ctrl+Shift+Alt+S
         assert!(parse_all(&h).is_err());
     }
 }
