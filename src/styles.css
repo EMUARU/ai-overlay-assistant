@@ -307,3 +307,25 @@ button.notice.clickable:hover { text-decoration: underline; background: transpar
 .hotkey-row.dup .hotkey-check { color: var(--danger); }
 .hotkey-row.conflict input:not([type=checkbox]) { border-color: #e3b341; }
 .hotkey-row.conflict .hotkey-check { color: #e3b341; }
+
+/* ---- setup wizard (#13, UX §3.3) ---- */
+.wizard-head { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.wizard-head #wizard-count { color: var(--muted); font-weight: 400; margin-left: 4px; }
+.wizard-dots { flex: 1; color: var(--accent); letter-spacing: 2px; font-size: 10px; }
+.wizard .indent { margin-left: 22px; }
+.wizard .inactive { opacity: 0.45; }
+.wizard-step { display: flex; flex-direction: column; gap: 6px; }
+.wizard .wizard-foot { margin-top: auto; padding-top: 6px; }
+.wizard-foot .spacer { flex: 1; }
+.wz-meter { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.wz-meter .label { width: 28px; font-weight: 600; }
+.wz-meter[data-speaker="them"] .label { color: var(--them); }
+.wz-meter[data-speaker="me"] .label { color: var(--me); }
+.wz-meter .bar { flex: 0 0 40%; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.wz-meter .fill { display: block; height: 100%; width: 0; background: var(--me); transition: width 90ms linear; }
+.wz-meter .hint { flex: 1; }
+.wz-lines { display: flex; flex-direction: column; gap: 2px; font-size: 12px; min-height: 3em; }
+.wz-lines .who { display: inline-block; width: 32px; font-weight: 600; color: var(--them); }
+.wz-lines [data-speaker="me"] .who { color: var(--me); }
+.wz-lines .interim { opacity: 0.6; }
+.wz-shot { max-width: 100%; max-height: 160px; object-fit: contain; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 4px; align-self: flex-start; }

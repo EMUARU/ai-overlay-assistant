@@ -121,6 +121,59 @@ pub type WhisperCache = std::sync::Mutex<
 #[cfg(not(feature = "whisper"))]
 pub type WhisperCache = std::sync::Mutex<Option<()>>;
 
+/// Capture only to show level meters (setup wizard, F9.15): no STT engine,
+/// so it costs nothing and needs no key or model. The devices are passed in
+/// because the wizard tests them before writing them to the settings.
+pub fn start_meter(
+    app: &AppHandle,
+    output_device: &str,
+    input_device: Option<&str>,
+    tunings: &Tunings,
+) -> Result<Vec<CaptureHandle>, String> {
+    let mut wanted = vec![(Speaker::Them, output_device)];
+    if let Some(input) = input_device {
+        wanted.push((Speaker::Me, input));
+    }
+    let mut captures = Vec::new();
+    for (speaker, device) in wanted {
+        // Nobody reads the audio: chunks are dropped by `try_send`.
+        let (tx, _) = mpsc::channel::<Vec<f32>>(1);
+        let level_app = app.clone();
+        let err_app = app.clone();
+        let capture = audio::start(
+            speaker,
+            device,
+            tx,
+            tunings.get(speaker),
+            move |e| emit_event(&err_app, speaker, SttEvent::Error(e)),
+            move |level| {
+                let _ = level_app.emit(
+                    "audio-level",
+                    AudioLevelPayload {
+                        speaker,
+                        level,
+                        threshold: 0.0,
+                    },
+                );
+            },
+        )
+        .map_err(|e| format!("{}：{e}", speaker_label(speaker)))?;
+        if let Some(w) = &capture.warning {
+            emit_event(app, speaker, SttEvent::Error(w.clone()));
+        }
+        captures.push(capture);
+    }
+    Ok(captures)
+}
+
+fn speaker_label(speaker: Speaker) -> &'static str {
+    if speaker == Speaker::Them {
+        "系統聲音"
+    } else {
+        "麥克風"
+    }
+}
+
 /// Start capturing and transcribing according to `settings`.
 pub fn start(
     app: &AppHandle,
@@ -224,16 +277,7 @@ pub fn start(
                 );
             },
         )
-        .map_err(|e| {
-            format!(
-                "{}：{e}",
-                if speaker == Speaker::Them {
-                    "系統聲音"
-                } else {
-                    "麥克風"
-                }
-            )
-        })?;
+        .map_err(|e| format!("{}：{e}", speaker_label(speaker)))?;
         if let Some(w) = &capture.warning {
             emit_event(app, speaker, SttEvent::Error(w.clone()));
         }

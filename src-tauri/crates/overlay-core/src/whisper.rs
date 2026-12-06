@@ -209,7 +209,7 @@ impl WhisperEngine {
 
 /// The device whisper.cpp picks for `use_gpu`: the first GPU or integrated
 /// GPU that ggml registered (none when Vulkan has no driver or no device).
-fn first_gpu() -> Option<String> {
+pub fn first_gpu() -> Option<String> {
     use whisper_rs::whisper_rs_sys as sys;
     // SAFETY: plain queries of ggml's backend registry; the returned strings
     // are owned by ggml and live for the whole process.

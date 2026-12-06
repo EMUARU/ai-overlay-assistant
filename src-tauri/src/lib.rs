@@ -34,6 +34,8 @@ pub struct AppState {
     /// Shortcut id -> action, for the global shortcut handler.
     shortcuts: Mutex<HashMap<u32, HotkeyAction>>,
     session: Mutex<Option<listening::Session>>,
+    /// Meter-only capture of the setup wizard's device step.
+    meter: Mutex<Vec<audio::CaptureHandle>>,
     whisper_cache: listening::WhisperCache,
     /// Live gain / sensitivity, kept in step with the settings.
     tunings: listening::Tunings,
@@ -279,6 +281,8 @@ fn start_listening_inner(app: &AppHandle) -> Result<(), String> {
     if session.is_some() {
         return Ok(());
     }
+    // A wizard meter test holds the same devices: listening replaces it.
+    stop_level_test_inner(&state);
     let settings = state.settings.lock().map_err(|_| "狀態鎖定失敗")?.clone();
     // Loading a Whisper model can take seconds: tell the UI now, so the
     // status line counts the wait (also for hotkey starts, #42).
@@ -325,6 +329,61 @@ fn stop_listening_inner(app: &AppHandle) {
 
 fn is_listening(state: &AppState) -> bool {
     state.session.lock().map(|s| s.is_some()).unwrap_or(false)
+}
+
+fn stop_level_test_inner(state: &AppState) {
+    let old = state
+        .meter
+        .lock()
+        .map(|mut m| std::mem::take(&mut *m))
+        .unwrap_or_default();
+    // Dropping joins the capture threads.
+    drop(old);
+}
+
+/// Setup wizard: show level meters for these devices without transcribing.
+/// Does nothing while listening (the session already reports levels).
+#[tauri::command]
+async fn start_level_test(
+    app: AppHandle,
+    output_device: String,
+    input_device: Option<String>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        if state.session.lock().map(|s| s.is_some()).unwrap_or(false) {
+            return Ok(());
+        }
+        stop_level_test_inner(&state);
+        let captures = listening::start_meter(&app, &output_device, input_device.as_deref(), &state.tunings)?;
+        *state.meter.lock().map_err(|_| "狀態鎖定失敗")? = captures;
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn stop_level_test(app: AppHandle) {
+    let _ =
+        tauri::async_runtime::spawn_blocking(move || stop_level_test_inner(&app.state::<AppState>())).await;
+}
+
+/// Name of the GPU local Whisper would use, for the wizard's model suggestion
+/// (small with a GPU, base without). None in builds without GPU support.
+#[tauri::command]
+async fn detect_gpu() -> Option<String> {
+    #[cfg(feature = "vulkan")]
+    {
+        tauri::async_runtime::spawn_blocking(overlay_core::whisper::first_gpu)
+            .await
+            .ok()
+            .flatten()
+    }
+    #[cfg(not(feature = "vulkan"))]
+    {
+        None
+    }
 }
 
 fn toggle_listening(app: &AppHandle) {
@@ -715,6 +774,7 @@ pub fn run() {
                 models_dir: data_dir.join("models"),
                 shortcuts: Mutex::new(HashMap::new()),
                 session: Mutex::new(None),
+                meter: Mutex::new(Vec::new()),
                 whisper_cache: Default::default(),
                 tunings,
                 click_through: AtomicBool::new(false),
@@ -793,6 +853,9 @@ pub fn run() {
             audio_devices,
             start_listening,
             stop_listening,
+            start_level_test,
+            stop_level_test,
+            detect_gpu,
             ui_state,
             set_click_through,
             whisper_models,

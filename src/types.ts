@@ -62,6 +62,8 @@ export interface Settings {
   stealth: boolean;
   proxy: string;
   hotkeys: Hotkeys;
+  /** The first-run setup wizard was finished (F9.15). */
+  setupCompleted: boolean;
   /** Per-action "only while listening" override; missing = the action's default (UX §9.2a). */
   hotkeysListeningOnly: Partial<Record<HotkeyAction, boolean>>;
   /** Hotkey scheme of the file (2 = UX §9.2a). */

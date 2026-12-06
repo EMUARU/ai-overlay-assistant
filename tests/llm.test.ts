@@ -31,6 +31,7 @@ const settings: Settings = {
   promptPreset: "interview",
   customPrompt: "",
   stealth: true,
+  setupCompleted: false,
   hotkeys: {} as Settings["hotkeys"],
   hotkeysListeningOnly: {},
   hotkeyScheme: 2,
