@@ -24,7 +24,8 @@ function chromium(): Chromium | null {
 const browser = chromium();
 
 const LONG_CODE = Array.from({ length: 60 }, (_, i) => `    x${i} = ${i}`).join("\n");
-const ANSWER = `### 思路\n**用雜湊表一次掃描。**\n- 先查再存\n\n### 程式碼\n\`\`\`python\ndef f():\n${LONG_CODE}\n\`\`\`\n\n### 複雜度\nO(n)\n\n### 測試\n- [] → []\n`;
+const LONG_LINE = "    vector<vector<int>> validArrangement(vector<vector<int>>& pairs, unordered_map<int, vector<int>>& graph) {";
+const ANSWER = `### 思路\n**用雜湊表一次掃描。**\n- 先查再存\n\n### 程式碼\n\`\`\`python\ndef f():\n${LONG_LINE}\n${LONG_CODE}\n\`\`\`\n\n### 複雜度\nO(n)\n\n### 測試\n- [] → []\n`;
 
 describe.skipIf(!browser)("coding layout in a real browser (UX §9.2c)", () => {
   async function rendered(): Promise<string> {
@@ -73,11 +74,19 @@ describe.skipIf(!browser)("coding layout in a real browser (UX §9.2c)", () => {
       await page.setContent(html);
       const r = await page.evaluate(() => {
         const x = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
-        return { pin: x("#answer .pin").left, tests: x("#answer .sec-tests").left, code: x("#answer .sec-code").left, codeTop: x("#answer .sec-code").top, pinTop: x("#answer .pin").top };
+        const pre = document.querySelector<HTMLElement>("#answer .sec-code pre")!;
+        const left = [...document.querySelectorAll<HTMLElement>("#answer .coding > .sec:not(.sec-code)")].map((e) => e.getBoundingClientRect());
+        const gaps = left.slice(1).map((r, i) => r.top - left[i].bottom);
+        return { pin: x("#answer .pin").left, tests: x("#answer .sec-tests").left, code: x("#answer .sec-code").left, codeTop: x("#answer .sec-code").top, pinTop: x("#answer .pin").top, gaps, preOverflow: pre.scrollWidth - pre.clientWidth };
       });
       expect(r.code).toBeGreaterThan(r.pin + 200);
       expect(r.tests).toBe(r.pin);
       expect(Math.abs(r.codeTop - r.pinTop)).toBeLessThan(5);
+      // 思路, 複雜度, 測試 stack tightly even though the code is much taller (user report: big gaps).
+      expect(r.gaps.length).toBeGreaterThanOrEqual(2);
+      for (const g of r.gaps) expect(g).toBeLessThan(20);
+      // Long code lines wrap instead of being cut off.
+      expect(r.preOverflow).toBeLessThanOrEqual(0);
     } finally {
       await b.close();
     }
