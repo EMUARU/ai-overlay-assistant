@@ -1,0 +1,63 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><style>
+body{margin:0;padding:24px;background:#8a929c;font-family:"Segoe UI","Noto Sans CJK TC","Microsoft JhengHei",sans-serif;display:flex;gap:28px;align-items:flex-start;color:#e6e6e6}
+.col{width:440px;display:flex;flex-direction:column;gap:8px}
+.cap{color:#fff;font-size:14px;line-height:1.5}.cap b{font-size:16px;display:block}
+.win{background:#3a3a3c;border:1px solid #555;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.tb{display:flex;align-items:center;gap:6px}.tb .t{font-weight:700;font-size:15px;flex:1}
+.ib{width:30px;height:26px;border:1px solid #5a5a5e;border-radius:6px;background:#444;display:flex;align-items:center;justify-content:center;font-size:13px}
+.ib.on{background:#4a5d7e;border-color:#6d8bc0}
+.wc{width:22px;text-align:center;color:#ccc}.sep{width:1px;height:20px;background:#555;margin:0 4px}
+.row{display:flex;gap:6px;align-items:center}
+.sel{flex:0 0 130px;border:1px solid #5a5a5e;border-radius:7px;background:#2c2c2e;padding:5px 8px;font-size:13px;display:flex;justify-content:space-between}
+.b{white-space:nowrap;border:1px solid #5a5a5e;border-radius:7px;background:#444;padding:5px 14px;font-size:13px}
+.b.p{background:#4a5d7e;border-color:#6d8bc0}
+.sp{flex:1}
+.pane{background:#444446;border-radius:9px;overflow:hidden}
+.ph{display:flex;align-items:center;gap:6px;padding:5px 10px;font-size:12.5px;color:#bbb;background:#4a4a4c}
+.ph .r{margin-left:auto;color:#999;font-size:12px}
+.pb{padding:8px 10px;font-size:13.5px;line-height:1.55}
+.who{color:#e3b341;margin-right:6px}
+.ans .first{font-weight:700;color:#fff}
+.ans ul{margin:4px 0 0;padding-left:18px;color:#ddd}
+.code{background:#2a2a2c;border:1px solid #555;border-radius:6px;font:12px Consolas,monospace;padding:8px;white-space:pre;position:relative;margin-top:6px;color:#dde}
+.code .cp{position:absolute;right:6px;top:4px;font:11px sans-serif;color:#aaa;border:1px solid #666;border-radius:4px;padding:0 5px}
+.inp{border:1px solid #5a5a5e;border-radius:7px;background:#2c2c2e;padding:7px 10px;font-size:13px;color:#888}
+.menu{position:absolute;background:#2f2f31;border:1px solid #666;border-radius:8px;padding:4px;font-size:13px;box-shadow:0 6px 16px rgba(0,0,0,.4);z-index:2}
+.menu div{padding:5px 10px;border-radius:5px}.menu .s{background:#4a5d7e}.menu hr{border:0;border-top:1px solid #555;margin:3px 0}
+.warn{font-size:12.5px;color:#e3b341;padding:0 2px}
+
+.lbl{font-size:11.5px;color:#9a9aa0;margin:8px 0 2px;letter-spacing:.5px}
+.say{font-weight:700;color:#fff;font-size:14.5px;line-height:1.5}
+.pts{margin:2px 0 0;padding-left:18px;color:#ddd;font-size:13px}
+.cx{font-size:13px;color:#ddd}
+.tests{font:12px Consolas,monospace;color:#ddd;line-height:1.7}
+.tests i{color:#999;font-style:normal;font-family:sans-serif;font-size:11.5px}
+.pin{position:sticky;top:0;background:#444446;padding-bottom:4px;border-bottom:1px solid #555}
+.two{display:flex;gap:10px}.two>div{flex:1;min-width:0}
+.hl{background:#5a3d3d;display:block}
+.add{background:#2f4a36;display:block}
+</style></head><body><div class="col"><div class="cap"><b>① 視窗窄：由上往下照講的順序</b>先講的「思路」固定在最上面，捲到程式碼或測試時也看得到。</div>
+<div class="win" style="height:640px"><div class="tb"><span class="t">AI Overlay</span><span class="ib on">🎙</span><span class="ib on">⚡</span><span class="ib on">👁</span><span class="ib">⚙</span><span class="sep"></span><span class="wc">—</span><span class="wc">✕</span></div><div class="row"><span class="sel" style="flex-basis:104px">技術面試 <span>▾</span></span><span class="b p">回答</span><span class="b">摘要</span><span class="b">反問</span><span class="sp"></span><span class="ib">⬇</span><span class="ib">🗑</span></div><div class="pane"><div class="ph">▾ 逐字稿</div><div class="pb"><span class="who">對方</span>畫面上這題你可以先講思路再寫嗎？</div></div>
+<div class="pane ans" style="flex:1"><div class="ph">回答<span class="r">◀ ▶　複製</span></div><div class="pb"><div class="pin"><div class="lbl" style="margin-top:0">思路</div><div class="say">用雜湊表記住看過的數，一次掃描就能找到配對。</div><ul class="pts"><li>掃到 n 時查 target−n 在不在表裡</li><li>先查再存，避免同一個數用兩次</li></ul></div><div class="lbl">程式碼</div><div class="code"><span class="cp">複製</span>def two_sum(nums, target):
+    seen = {}                # 值 → 索引
+    for i, n in enumerate(nums):
+        if target - n in seen:
+            return [seen[target - n], i]
+        seen[n] = i
+    return []</div><div class="lbl">複雜度</div><div class="cx">時間 O(n)・空間 O(n)　暴力法是 O(n²)</div><div class="lbl">測試</div><div class="tests">[2,7,11,15], 9 → [0,1]<br>[3,3], 6 → [0,1]　<i>重複值</i><br>[1,2], 7 → []　<i>沒有解</i></div></div></div>
+<div class="inp">輸入問題，Enter 送出</div></div></div><div class="col" style="width:780px"><div class="cap"><b>② 視窗寬：左邊講的、右邊寫的</b>不用捲動：左欄是要講的（思路、複雜度、測試），右欄是要打的程式碼。</div>
+<div class="win" style="height:470px"><div class="tb"><span class="t">AI Overlay</span><span class="ib on">🎙</span><span class="ib on">⚡</span><span class="ib on">👁</span><span class="ib">⚙</span><span class="sep"></span><span class="wc">—</span><span class="wc">✕</span></div><div class="row"><span class="sel" style="flex-basis:104px">技術面試 <span>▾</span></span><span class="b p">回答</span><span class="b">摘要</span><span class="b">反問</span><span class="sp"></span><span class="ib">⬇</span><span class="ib">🗑</span></div><div class="pane"><div class="ph">▾ 逐字稿</div><div class="pb"><span class="who">對方</span>畫面上這題你可以先講思路再寫嗎？</div></div>
+<div class="pane ans" style="flex:1"><div class="ph">回答<span class="r">◀ ▶　複製</span></div><div class="pb"><div class="two"><div><div class="lbl" style="margin-top:0">思路</div><div class="say">用雜湊表記住看過的數，一次掃描就能找到配對。</div><ul class="pts"><li>掃到 n 時查 target−n 在不在表裡</li><li>先查再存，避免同一個數用兩次</li></ul><div class="lbl">複雜度</div><div class="cx">時間 O(n)・空間 O(n)　暴力法是 O(n²)</div><div class="lbl">測試</div><div class="tests">[2,7,11,15], 9 → [0,1]<br>[3,3], 6 → [0,1]　<i>重複值</i><br>[1,2], 7 → []　<i>沒有解</i></div></div><div><div class="lbl" style="margin-top:0">程式碼</div><div class="code"><span class="cp">複製</span>def two_sum(nums, target):
+    seen = {}                # 值 → 索引
+    for i, n in enumerate(nums):
+        if target - n in seen:
+            return [seen[target - n], i]
+        seen[n] = i
+    return []</div></div></div></div></div>
+<div class="inp">輸入問題，Enter 送出</div></div>
+<div class="cap" style="margin-top:10px"><b>③ 畫面上已經有你的程式：只講錯在哪、只改那幾行</b></div>
+<div class="win"><div class="pane ans"><div class="ph">回答<span class="r">◀ ▶　複製</span></div><div class="pb"><div class="lbl" style="margin-top:0">問題</div><div class="say">第 4 行先存再查，[3,3] 會回傳 [0,0]。</div><div class="lbl">改成</div><div class="code"><span class="cp">複製</span><span class="hl">-       seen[n] = i
+-       if target - n in seen:</span><span class="add">+       if target - n in seen:
++           return [seen[target - n], i]
++       seen[n] = i</span></div></div></div></div>
+</div></body></html>
