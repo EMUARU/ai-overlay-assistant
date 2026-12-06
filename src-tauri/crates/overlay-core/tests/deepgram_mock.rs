@@ -205,6 +205,18 @@ async fn reconnects_after_drop() {
         .iter()
         .any(|e| matches!(e, SttEvent::Reconnecting { attempt: 1, .. })));
     assert_eq!(events.last(), Some(&SttEvent::Stopped));
+    // Times restart at 0 on the new connection; the client reports them from
+    // the session's first sample, so they include at least the 160 samples
+    // the dropped connection took (#36: latency stays measurable).
+    let starts: Vec<f64> = events
+        .iter()
+        .filter_map(|e| match e {
+            SttEvent::Transcript(t) => Some(t.start),
+            _ => None,
+        })
+        .collect();
+    assert!(!starts.is_empty());
+    assert!(starts.iter().all(|&s| s >= 160.0 / 16_000.0), "{starts:?}");
 }
 
 #[tokio::test]

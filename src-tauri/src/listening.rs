@@ -3,7 +3,7 @@
 use crate::audio::{self, CaptureHandle};
 use crate::secrets::{self, SecretName};
 use overlay_core::deepgram::{self, Backoff, DeepgramConfig};
-use overlay_core::latency::StreamClock;
+use overlay_core::latency::SampleClock;
 use overlay_core::settings::{Settings, SttEngine};
 use overlay_core::stt::{Speaker, SttEvent};
 use overlay_core::tuning::Tuning;
@@ -84,7 +84,7 @@ fn emit_event(app: &AppHandle, speaker: Speaker, event: SttEvent) {
 }
 
 /// Like `emit_event`, and measures how late final transcripts are (#36).
-fn emit_timed(app: &AppHandle, speaker: Speaker, event: SttEvent, clock: Option<StreamClock>) {
+fn emit_timed(app: &AppHandle, speaker: Speaker, event: SttEvent, clock: Option<&SampleClock>) {
     let status = |state: &'static str, message: String| SttStatusPayload {
         speaker,
         state,
@@ -161,6 +161,7 @@ pub fn start_meter(
             speaker,
             device,
             tx,
+            overlay_core::latency::SampleClock::new(),
             tunings.get(speaker),
             move |e| emit_event(&err_app, speaker, SttEvent::Error(e)),
             move |level| {
@@ -272,6 +273,8 @@ pub fn start(
             &settings.input_device
         };
         let tuning = tunings.get(speaker);
+        // When each chunk handed to the engine was captured (#36).
+        let clock = SampleClock::new();
         let level_tuning = tuning.clone();
         // A new session (maybe Deepgram) starts with no threshold until the
         // Whisper segmenter publishes one.
@@ -280,6 +283,7 @@ pub fn start(
             speaker,
             device,
             tx,
+            clock.clone(),
             tuning.clone(),
             move |e| emit_event(&err_app, speaker, SttEvent::Error(e)),
             move |level| {
@@ -299,10 +303,9 @@ pub fn start(
             emit_event(app, speaker, SttEvent::Error(w.clone()));
         }
         let ev_app = app.clone();
-        // The engines count audio time from the first captured sample. For
-        // Deepgram a reconnect restarts that count; StreamClock drops the
-        // implausible values that follow.
-        let clock = Some(StreamClock::new(Instant::now()));
+        // Engine times count the samples sent through `tx` (Deepgram re-bases
+        // them across reconnects); `clock` maps them back to capture time.
+        let clock = Some(clock);
         match &engine {
             Engine::Deepgram(cfg) => {
                 let cfg = (**cfg).clone();
@@ -310,7 +313,7 @@ pub fn start(
                     deepgram::run(
                         cfg,
                         rx,
-                        move |e| emit_timed(&ev_app, speaker, e, clock),
+                        move |e| emit_timed(&ev_app, speaker, e, clock.as_ref()),
                         Backoff::default(),
                     )
                     .await;
@@ -346,7 +349,7 @@ pub fn start(
                                             },
                                         );
                                     }
-                                    e => emit_timed(&ev_app, speaker, e, clock),
+                                    e => emit_timed(&ev_app, speaker, e, clock.as_ref()),
                                 }
                             },
                         )

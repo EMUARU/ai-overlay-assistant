@@ -271,7 +271,12 @@ async fn pump(
     cfg: &DeepgramConfig,
     audio: &mut mpsc::Receiver<Vec<f32>>,
     on_event: &mut (dyn FnMut(SttEvent) + Send),
+    consumed: &mut u64,
 ) -> PumpEnd {
+    // Deepgram counts `start` from this connection's first audio; report it
+    // from the session's first sample instead, so times stay comparable
+    // across reconnects (and map onto the capture clock, #36).
+    let offset = *consumed as f64 / 16_000.0;
     let mut keepalive = tokio::time::interval(cfg.keepalive.max(Duration::from_millis(10)) / 2);
     keepalive.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut last_sent = Instant::now();
@@ -283,6 +288,7 @@ async fn pump(
             chunk = audio.recv(), if audio_open => match chunk {
                 Some(samples) => {
                     if samples.is_empty() { continue; }
+                    *consumed += samples.len() as u64;
                     if let Err(e) = ws.send(Message::binary(i16_to_le_bytes(&f32_to_i16(&samples)))).await {
                         return PumpEnd::Dropped(e.to_string());
                     }
@@ -304,7 +310,8 @@ async fn pump(
             },
             msg = ws.next() => match msg {
                 Some(Ok(Message::Text(text))) => match parse_message(text.as_str()) {
-                    Ok(ServerMessage::Results(t)) => {
+                    Ok(ServerMessage::Results(mut t)) => {
+                        t.start += offset;
                         // Empty finals still matter: they clear an interim line.
                         if t.is_final || !t.text.is_empty() {
                             on_event(SttEvent::Transcript(t));
@@ -342,12 +349,14 @@ pub async fn run(
     backoff: Backoff,
 ) {
     let mut attempt = 0u32;
+    // Samples taken from `audio` so far, sent or dropped while offline.
+    let mut consumed = 0u64;
     loop {
         let reason = match connect(&cfg).await {
             Ok(mut ws) => {
                 attempt = 0;
                 on_event(SttEvent::Connected);
-                match pump(&mut ws, &cfg, &mut audio, &mut on_event).await {
+                match pump(&mut ws, &cfg, &mut audio, &mut on_event, &mut consumed).await {
                     PumpEnd::AudioEnded => {
                         let _ = ws.close(None).await;
                         on_event(SttEvent::Stopped);
@@ -376,10 +385,11 @@ pub async fn run(
             tokio::select! {
                 _ = tokio::time::sleep_until(deadline) => break,
                 chunk = audio.recv() => {
-                    if chunk.is_none() {
+                    let Some(chunk) = chunk else {
                         on_event(SttEvent::Stopped);
                         return;
-                    }
+                    };
+                    consumed += chunk.len() as u64;
                     // Audio spoken while offline is dropped: replaying it late
                     // would only confuse the live transcript.
                 }
