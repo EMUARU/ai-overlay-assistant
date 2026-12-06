@@ -87,8 +87,8 @@ Natively 的授權是 **Natively Personal Use Source License v1.0**（`LICENSE`�
 | 30 | 整場對話記憶、舊內容摘要化、追問解析 | `electron/llm/FollowUpResolver.ts`、`liveSessionMemory.ts` | 只保留最近逐字稿與本場問答 | ❌ | #15 | #15 |
 | 31 | 9 種情境（一般、技術面試、求職、業務、招募、團隊會議、講座、研討會、客服），每種有自己的會後樣板；可自建 | `electron/services/builtinModes.ts`、`ModesManager.ts` | 5 種（面試、技術面試、業務、一般、自訂），自訂只有一組 | 🔻 | 可存多組自訂情境；補「講座 / 上課」「招募（我是面試官）」；每個情境帶會後樣板 | N12 |
 | 32 | Skills：本機 SKILL.md、輸入 `/` 選技能 | `electron/services/SkillsManager.ts` | 缺 | ❌ | 和 N12 合併：自訂情境可匯入 / 匯出 Markdown 檔 | N12 |
-| 33 | 快速動作：該怎麼回、縮短、重點回顧、追問建議 | `electron/llm/*LLM.ts` | 有建議回答、分析螢幕、會議摘要、追問建議；缺「縮短」 | 🔻 | 回答區加「縮短 / 展開」，與 N1 共用 | N1 |
-| 34 | 用白話描述自己的浮動按鈕 | `electron/services/dynamic-actions/` | 缺 | ❌ | 和 N12 合併成「自訂動作」放在既有動作選單，不新增常駐按鈕（會議中操作要少） | N12 |
+| 33 | 快速動作：該怎麼回、縮短、重點回顧、追問建議 | `electron/llm/*LLM.ts` | 有回答（含畫面）、摘要、反問（UX §9）；缺「縮短」 | 🔻 | 「縮短 / 展開」做成快捷鍵，與 N1 共用 | N1 |
+| 34 | 用白話描述自己的浮動按鈕 | `electron/services/dynamic-actions/` | 缺 | ❌ | 和 N12 合併成「自訂動作」：用全域快捷鍵觸發，或在設定裡換掉操作列上的一顆按鈕；不加選單、不加常駐按鈕（UX §9：會議中一鍵、無選單、鍵盤優先） | N12 |
 | 35 | 回答不像聊天機器人（沒有開場白、不說教） | `electron/llm/humanLikeness.ts` | 有（F8.5 格式） | ＝ | 用 N2 的評測集量測 | — |
 | 36 | 圖解回答：系統設計、流程、時序、ER 圖、圖表，邊寫邊畫 | `electron/intelligence/DiagramIntelligenceService.ts`（Mermaid） | 缺 | ❌ | Mermaid 本機渲染（不連網）、消毒輸出、可匯出 SVG；系統設計題預設附圖 | N5 |
 | 37 | 截圖分析、多張截圖、截圖保留在後續提問 | `electron/services/screen/` | 有分析螢幕與「附上畫面」；一次一張、不保留 | 🔻 | 多張截圖累積（最多 N 張）、框選區域、貼上 / 拖放圖片 | N6 |
@@ -126,7 +126,7 @@ Natively 的授權是 **Natively Personal Use Source License v1.0**（`LICENSE`�
 |---|---|---|---|---|---|---|
 | 60 | 會議歷史（本機資料庫）：列表、搜尋、改名、刪除 | `electron/db/`、`MeetingPersistence.ts` | 缺；關掉就沒了 | ❌ | 本機 SQLite 儲存逐字稿與回答（不存錄音）；可關閉、一鍵刪除 | N13 |
 | 61 | 會後筆記依情境樣板、標題取自內容、長度隨會議長度 | `electron/services/meeting/MeetingSummaryV3.ts` | 有「會議摘要」動作，不存檔 | 🔻 | #18 依情境樣板，存進歷史 | #18 |
-| 62 | 會議中筆記本 + 快速指令（我錯過了什麼、重點、待辦） | `electron/services/meeting/MeetingRecipes.ts` | 缺 | ❌ | 「我錯過了什麼」放進既有動作選單；待辦併入 #23；不做另一個筆記視窗 | N1、#23 |
+| 62 | 會議中筆記本 + 快速指令（我錯過了什麼、重點、待辦） | `electron/services/meeting/MeetingRecipes.ts` | 缺 | ❌ | 操作列已有「摘要」：讓它在會議中優先整理最近幾分鐘（等於「我錯過了什麼」）；待辦併入 #23；不做另一個筆記視窗 | N1、#23 |
 | 63 | 跨會議問答（「上週他說 API 怎樣？」） | `electron/services/meeting/CrossMeetingRecall.ts` | 缺 | ❌ | 依賴 N13，P2 | N17 |
 | 64 | 匯出 Markdown / JSON / 純文字 / PDF / HTML | `electron/services/outputs/exportFiles.ts` | 只有「複製成 Markdown」 | 🔻 | 從歷史匯出 MD、JSON、TXT 檔 | N13 |
 | 65 | 依自己的語氣寫追蹤信 | `electron/services/meeting/FollowUpDraftGenerator.ts` | 缺 | ❌ | 會後報告加「寫感謝信 / 追蹤信」 | #18 |
@@ -174,7 +174,7 @@ Natively 的授權是 **Natively Personal Use Source License v1.0**（`LICENSE`�
 ## 4. 差距計畫
 
 原則：
-- **先追會議當下**，再追會後。會議中的操作維持最少：新功能優先放進既有的動作選單或設定，不加常駐按鈕。
+- **先追會議當下**，再追會後。會議中的操作維持最少：遵守 UX §9：每個功能一鍵、會議中沒有選單、每個動作都有快捷鍵（§9.2a）。新功能優先放進設定或快捷鍵，不加常駐按鈕。
 - **延遲、證據、來源這類數字不放在會議畫面**，放診斷面板或會後報告（草 2026-12-06 的偏好）。
 - 每一項的「超越」都要有可驗證的標準（測試、評測集或量測），寫在 Issue 的驗收條件裡。
 - 點數由開發者與審查者在規劃時各自估（AGILE.md），這裡只給大小（小 / 中 / 大）。
@@ -184,7 +184,7 @@ Natively 的授權是 **Natively Personal Use Source License v1.0**（`LICENSE`�
 | 代號 | 建議 Issue | 大小 | 追上 | 超越的地方 |
 |---|---|---|---|---|
 | #15 | 整場對話記憶（既有） | 中 | #30、#41 | 追問沿用上一題的測試集 |
-| N1 | 回答長度（短 / 標準 / 長）+ 回答區「縮短」「展開」+ 動作選單「我錯過了什麼」 | 小 | #29、#33、#62 | 三段都免費；每段有字數上限的提示詞測試 |
+| N1 | 回答長度（短 / 標準 / 長，設定）+「縮短」「展開」上一個回答（快捷鍵）+「摘要」在會議中先整理最近幾分鐘 | 小 | #29、#33、#62 | 三段都免費；每段有字數上限的提示詞測試 |
 | N2 | 自動回答 v2：問別人不答、連續問題合併、不確定時 Haiku 二次判斷（附 ADR）；標註集擴充到 200 句（中、英、夾雜、問別人） | 大 | #26、#27 | 免費、開源、不上傳；標註集與正確率公開在 CI 摘要 |
 | N3 | 回答更快、費用看得到：開始聆聽時預熱連線、背景資料進快取；每場 token 與估計費用 | 中 | #43、#67 | 用 #36 量測前後差異並寫進 TECHNICAL-HIGHLIGHTS |
 | #36 | 端到端延遲量測（既有，升 P0） | 大 | #44 | 方法公開、可重現 |
@@ -232,7 +232,7 @@ Natively 的授權是 **Natively Personal Use Source License v1.0**（`LICENSE`�
 | #52 | 加「依題型加權來源」 |
 | #53 | 來源顯示可在設定關閉 |
 | #13 | 加「實際按一次快捷鍵」步驟 |
-| #23 | 併入 N1 的動作選單 |
+| #23 | 待辦放進「摘要」的結果，不另加按鈕 |
 | #37 | 結果用來說明為什麼不用 Parakeet / Moonshine |
 
 ### 4.5 追上之後的對照（預期）
