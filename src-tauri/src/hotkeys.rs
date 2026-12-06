@@ -36,7 +36,7 @@ mod tests {
     #[test]
     fn default_hotkeys_parse() {
         let parsed = parse_all(&Hotkeys::default()).unwrap();
-        assert_eq!(parsed.len(), 10);
+        assert_eq!(parsed.len(), Hotkeys::default().entries().len());
     }
 
     #[test]
