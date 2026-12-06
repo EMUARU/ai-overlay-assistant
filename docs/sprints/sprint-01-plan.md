@@ -29,22 +29,23 @@ Sprint 目標不變：**面試當下用得安心**，加上「回答長短可以
 | — | [#13](https://github.com/EMUARU/ai-overlay-assistant/issues/13) 設定精靈（PR 63） | 8 | ✅ 2026-12-06 |
 | 1 | [#45](https://github.com/EMUARU/ai-overlay-assistant/issues/45) PR 範本與審查清單 | 1 | |
 | 2 | [#15](https://github.com/EMUARU/ai-overlay-assistant/issues/15) 整場對話記憶 | 5 | |
-| 3 | [#65](https://github.com/EMUARU/ai-overlay-assistant/issues/65) 回答長度、縮短 / 展開 | 5 | 新增（第一批） |
-| 4 | [#16](https://github.com/EMUARU/ai-overlay-assistant/issues/16) 匯入履歷 / 職缺（PDF、DOCX、TXT、MD） | 5 | |
-| 5 | [#36](https://github.com/EMUARU/ai-overlay-assistant/issues/36) 端到端延遲量測 | 8 | 原為彈性項目，升為承諾（第一批 P0；#67 要用它量前後差異） |
+| 3 | [#36](https://github.com/EMUARU/ai-overlay-assistant/issues/36) 端到端延遲量測 | 8 | 原為彈性項目，升為承諾（第一批 P0；Sprint 2 的 #67 要用它量前後差異，所以排在前面） |
+| 4 | [#65](https://github.com/EMUARU/ai-overlay-assistant/issues/65) 回答長度、縮短 / 展開 | 5 | 新增（第一批）；PR 寫 `Closes #23` |
+| 5 | [#16](https://github.com/EMUARU/ai-overlay-assistant/issues/16) 匯入履歷 / 職缺（PDF、DOCX、TXT、MD） | 5 | |
 | | **合計** | **49**（已完成 25，剩 24） | |
 
-承諾高於速度基準（39），因為 25 點在開始前就完成了；剩下的 24 點和 Sprint 0 一週的量相當。#36 排最後，若沒做完就移到 Sprint 2 第一個。
+承諾高於速度基準（39），因為 25 點在開始前就完成了；剩下的 24 點和 Sprint 0 一週的量相當。#36 排在 #65、#16 前面：Sprint 2 的 #67 依賴它，#65、#16 延到下一輪則不影響別的項目。實際瓶頸是草的實機驗收，該週時間不夠就把最後一項移到下一輪（AGILE 規則）。
 
 ### 0.3 之後的排序（暫定，每個 Sprint 開始時再確認）
 
 | Sprint | 期間 | 目標 | 項目 | 點數 |
 |---|---|---|---|---|
-| 2 | 12-14 ~ 12-20 | **回答更快、該答才答、真的看不到** | #67 預熱 / 快取 / 用量 5、#66 自動回答 v2 8、#69 Haiku 二次判斷 3、#68 隱形補洞 8、#70 系統匣 / 投影 / 相容表 5、#17 精簡模式 5 | 34 |
+| 2 | 12-14 ~ 12-20 | **回答更快、該答才答、真的看不到** | #67 預熱 / 快取 / 用量 5（必須在 #36 之後）、#66 自動回答 v2 8、#69 Haiku 二次判斷 3、#68 隱形補洞 8、#70 系統匣 / 投影 / 相容表 5、#17 精簡模式 5 | 34 |
 | 3 | 12-21 ~ 12-27 | **會後與資料來源** | #18 會後報告 5、#19 模擬面試 8、#20 即時翻譯 5、#51 / #52 / #53 知識庫 12、#28 Proxy 密碼 2 | 32 |
 | 4 | 12-28 ~ 01-03 | **加分項與技術深度** | #24 多螢幕 2、#25 主題 3、#21 關鍵字解釋 3、#26 語音指令 5、#37 Whisper 基準 5、#38 property / fuzz 5、#39 日誌 5、#40 覆蓋率門檻 1 | 29 |
 
 - 排序原則：第一批 P0 優先於 v0.3.0 的 P1，v0.3.0 的 P1 優先於 P2 與技術深度項目（PRD §優先序）。
+- [#28](https://github.com/EMUARU/ai-overlay-assistant/issues/28) Proxy 密碼明文是威脅模型找到的安全問題：Sprint 2 有空檔時先補它，再做 #17。
 - [#23](https://github.com/EMUARU/ai-overlay-assistant/issues/23) 會議待辦：#65 讓「摘要」最後列出待辦，取代獨立功能；#65 合併後建議關閉 #23。
 - [#57](https://github.com/EMUARU/ai-overlay-assistant/issues/57) 第三方授權聲明：第一次正式發佈前做，不排進 Sprint。
 - 第二批（P1：會議歷史、圖解、截圖強化、詞彙表等，COMPETITOR-NATIVELY §4.2）還沒開 Issue，等重新定位有結論再排。
