@@ -298,7 +298,10 @@ fn start_listening_inner(app: &AppHandle) -> Result<(), String> {
     }
     drop(session);
     // Meeting hotkeys exist only while listening (UX §9.2a).
-    let _ = register_hotkeys(app, &settings, true);
+    // Meeting keys are registered only now: a taken one is reported now (F2.6).
+    if let Ok(Some(warning)) = register_hotkeys(app, &settings, true) {
+        let _ = app.emit("app-error", warning);
+    }
     let _ = app.emit("listening", true);
     Ok(())
 }

@@ -1,7 +1,7 @@
 import type { Backend } from "./api";
 import { AutoAnswerer } from "./autoAnswer";
 import { CUSTOM_MODEL, DEEPGRAM_MODELS, compatibilityWarning, modelChoice } from "./deepgram";
-import { addedLines, decideLayout, type Layout, SECTION_LABEL, splitSections } from "./codingLayout";
+import { addedLines, decideLayout, diffLineKind, type Layout, SECTION_LABEL, splitSections } from "./codingLayout";
 import { checkHotkeys, DEFAULT_HOTKEYS, displayHotkey, HOTKEY_LABELS, listeningOnly } from "./hotkeys";
 import { Assistant } from "./llm";
 import { renderMarkdown } from "./markdown";
@@ -101,6 +101,8 @@ interface LogEntry {
   answer: string;
   /** The screenshot sent with this answer, so the user can see what the AI saw. */
   screenshot: Screenshot | null;
+  /** Shown with the technical-interview layout when it has the headings. */
+  coding: boolean;
 }
 
 export class App {
@@ -129,6 +131,8 @@ export class App {
   private answerLayout: Layout | null = null;
   /** The answer being shown is complete (not streaming). */
   private answerComplete = true;
+  /** The answer being shown may use the technical-interview layout. */
+  private answerCoding = false;
 
   constructor(
     private readonly doc: Document,
@@ -507,7 +511,8 @@ export class App {
   }
 
   async toggleTranscript(): Promise<void> {
-    const expanded = !modeState(this.settings).transcriptExpanded;
+    // From what is on screen, so a quick second press flips it back even before the first save returns.
+    const expanded = !this.el("#transcript-pane").classList.contains("expanded");
     this.applyTranscriptExpanded(expanded); // at once, even if saving is slow
     await this.changeSetting((s) => overridePatch(s, { transcriptExpanded: expanded }));
   }
@@ -527,16 +532,18 @@ export class App {
   /** No transcript for this long while there is sound = recognition looks stuck. */
   static readonly STALL_MS = 20_000;
   /**
-   * The microphone stayed under LOW_MIC_LEVEL this long: next to nothing on
-   * the meter even from room noise, so it is muted, the wrong device or the
-   * gain is far too low. (Silence alone stays above it on a working mic.)
+   * The microphone never went above LOW_MIC_LEVEL in this much listening
+   * time: muted, the wrong device or far too little gain. "Never" rather than
+   * "lately", because noise-suppressed mics output near silence while only
+   * the other side talks.
    */
-  static readonly LOW_MIC_MS = 30_000;
+  static readonly LOW_MIC_MS = 60_000;
   /** RMS (about -56 dBFS, the bottom of the meter). */
   static readonly LOW_MIC_LEVEL = 0.0015;
   private lastTranscriptAt = 0;
   private lastSoundAt = 0;
-  private micLoudAt = 0;
+  private micEverLoud = false;
+  private healthSince = 0;
   private stalled = false;
   private lowMic = false;
 
@@ -544,7 +551,8 @@ export class App {
     const now = Date.now();
     this.lastTranscriptAt = now;
     this.lastSoundAt = 0;
-    this.micLoudAt = now;
+    this.micEverLoud = false;
+    this.healthSince = now;
     this.stalled = false;
     this.lowMic = false;
   }
@@ -554,9 +562,9 @@ export class App {
     const now = Date.now();
     const threshold = this.thresholdOf(p.speaker);
     if (p.level > threshold) this.lastSoundAt = now;
-    if (p.speaker === "me" && p.level > App.LOW_MIC_LEVEL) this.micLoudAt = now;
+    if (p.speaker === "me" && p.level > App.LOW_MIC_LEVEL) this.micEverLoud = true;
     const stalled = this.lastSoundAt > 0 && now - this.lastSoundAt < 3000 && now - this.lastTranscriptAt > App.STALL_MS;
-    const lowMic = !!this.settings.captureMic && now - this.micLoudAt > App.LOW_MIC_MS;
+    const lowMic = !!this.settings.captureMic && !this.micEverLoud && now - this.healthSince > App.LOW_MIC_MS;
     if (stalled !== this.stalled || lowMic !== this.lowMic) {
       this.stalled = stalled;
       this.lowMic = lowMic;
@@ -947,7 +955,7 @@ export class App {
     this.viewIndex = next === last ? null : next;
     this.showShotButton(this.log[next].screenshot);
     this.el("#answer").scrollTop = 0;
-    this.showFinishedAnswer(this.log[next].answer);
+    this.showFinishedAnswer(this.log[next].answer, this.log[next].coding);
     this.renderHistoryNav();
   }
 
@@ -1062,6 +1070,7 @@ export class App {
       history: this.assistant.snapshot(),
       log: [...this.log],
       answerText: this.answerText,
+      answerCoding: this.answerCoding,
     };
     const hadContent = snapshot.lines.length > 0 || snapshot.log.length > 0;
     this.auto.reset();
@@ -1085,7 +1094,7 @@ export class App {
             this.assistant.restore(snapshot.history);
             this.log.unshift(...snapshot.log);
             this.renderTranscript();
-            if (!this.log.length) this.showFinishedAnswer(snapshot.answerText);
+            if (!this.log.length) this.showFinishedAnswer(snapshot.answerText, snapshot.answerCoding);
             if (this.log.length) this.showHistory(0);
           },
         },
@@ -1200,7 +1209,7 @@ export class App {
         code.replaceChildren(
           ...source.replace(/\n$/, "").split("\n").map((line) => {
             const span = this.doc.createElement("span");
-            span.className = line.startsWith("+") ? "diff-add" : line.startsWith("-") ? "diff-del" : "diff-ctx";
+            span.className = `diff-${diffLineKind(line)}`;
             span.textContent = `${line}\n`;
             return span;
           }),
@@ -1232,6 +1241,21 @@ export class App {
         const first = body.firstElementChild;
         if (first?.tagName === "P") first.classList.add("say", sec.key === "approach" ? "pin" : "lead");
       }
+      if (sec.key === "approach" && body.querySelector(".pin")) {
+        // The pinned line is a direct child of .coding, so it stays at the top
+        // of the whole answer while scrolling (sticky only sticks within its parent).
+        const pin = this.doc.createElement("div");
+        pin.className = "sec sec-lead pin";
+        const say = body.querySelector(".pin")!;
+        say.classList.remove("pin");
+        pin.append(label, say);
+        wrap.append(pin);
+        if (body.childElementCount) {
+          el.append(body);
+          wrap.append(el);
+        }
+        continue;
+      }
       el.append(label, body);
       wrap.append(el);
     }
@@ -1245,7 +1269,8 @@ export class App {
       this.renderPending = false;
       const box = this.el("#answer");
       // Decided at the first complete line and never changed (no reflow while streaming).
-      this.answerLayout ??= decideLayout(this.answerText, this.answerComplete);
+      // Only technical-interview answers and questions get the section layout.
+      this.answerLayout ??= this.answerCoding ? decideLayout(this.answerText, this.answerComplete) : "markdown";
       if (this.answerLayout === "sections") this.renderSections(box, this.answerText);
       else box.innerHTML = renderMarkdown(this.answerText);
       this.decorateCode(box);
@@ -1253,8 +1278,9 @@ export class App {
   }
 
   /** Show a finished answer (history, restore). */
-  private showFinishedAnswer(text: string): void {
+  private showFinishedAnswer(text: string, coding: boolean): void {
     this.answerText = text;
+    this.answerCoding = coding;
     this.answerComplete = true;
     this.answerLayout = null;
     this.renderAnswer();
@@ -1289,6 +1315,7 @@ export class App {
     this.answerText = "";
     this.answerComplete = false;
     this.answerLayout = null;
+    this.answerCoding = this.settings.promptPreset === "coding" && (mode === "assist" || mode === "ask");
     const box = this.el("#answer");
     const label = auto ? "自動回答" : MODE_LABEL[mode];
     // Answers stay anchored at the top: the first lines are the ones to say.
@@ -1312,7 +1339,7 @@ export class App {
       this.answerComplete = true;
       if (result.notice) this.answerText += `\n\n> ⚠ ${result.notice}`;
       if (!this.answerText.trim()) this.answerText = "（沒有回答內容）";
-      else this.log.push({ time: new Date(), label: question ? `${label}｜${question}` : label, answer: this.answerText, screenshot });
+      else this.log.push({ time: new Date(), label: question ? `${label}｜${question}` : label, answer: this.answerText, screenshot, coding: this.answerCoding });
       this.renderHistoryNav();
       this.renderAnswer();
       this.setBusy(false);

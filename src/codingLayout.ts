@@ -99,9 +99,16 @@ export function splitSections(text: string): Section[] {
 
 /** Lines a diff adds, without the "+" marker: what "複製新的行" copies. */
 export function addedLines(diff: string): string {
-  return diff
+  const added = diff
     .split("\n")
     .filter((l) => l.startsWith("+") && !l.startsWith("+++"))
-    .map((l) => l.slice(1))
-    .join("\n");
+    .map((l) => l.slice(1));
+  // Not a +/- diff after all: copy the whole block rather than nothing.
+  return added.length ? added.join("\n") : diff.replace(/\n$/, "");
+}
+
+/** Class of one diff line; "+++" / "---" file headers are context. */
+export function diffLineKind(line: string): "add" | "del" | "ctx" {
+  if (line.startsWith("+++") || line.startsWith("---")) return "ctx";
+  return line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : "ctx";
 }

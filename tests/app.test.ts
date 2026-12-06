@@ -2,80 +2,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Backend } from "../src/api";
 import { acceleratorFromEvent, App, SLOW_PREFIX } from "../src/app";
-import { AutoAnswerer } from "../src/autoAnswer";
-import { Assistant } from "../src/llm";
 import type { Settings } from "../src/types";
-import { fakeFetch, sseResponse, streamBody } from "./helpers";
-
-const html = readFileSync(resolve(__dirname, "../index.html"), "utf8");
-const body = html.slice(html.indexOf("<body>") + 6, html.indexOf("</body>"));
-
-import { TEST_SETTINGS as defaults } from "./settings";
-
-function fakeBackend(overrides: Partial<Backend> = {}) {
-  const handlers = new Map<string, (p: unknown) => void>();
-  const backend: Backend = {
-    getSettings: vi.fn(async () => structuredClone(defaults)),
-    saveSettings: vi.fn(async () => {}),
-    secretStatus: vi.fn(async () => ({ anthropic: "missing" as const, deepgram: "stored" as const })),
-    setSecret: vi.fn(async () => ({ anthropic: "stored" as const, deepgram: "stored" as const })),
-    getAnthropicKey: vi.fn(async () => "sk-ant-test"),
-    captureScreen: vi.fn(async () => ({ mediaType: "image/jpeg" as const, data: "SU1H", width: 4, height: 3 })),
-    audioDevices: vi.fn(async () => ({
-      outputs: ["喇叭 (Realtek)", "耳機 (USB)"],
-      inputs: ["麥克風 (USB)"],
-      defaultOutput: "喇叭 (Realtek)",
-      defaultInput: "麥克風 (USB)",
-    })),
-    startListening: vi.fn(async () => {}),
-    stopListening: vi.fn(async () => {}),
-    uiState: vi.fn(async () => ({ listening: false, clickThrough: false, settingsBackup: null })),
-    setClickThrough: vi.fn(async () => {}),
-    whisperModels: vi.fn(async () => [
-      { id: "small" as const, file: "ggml-small.bin", size: 1, sha256: "x", label: "small", installed: true },
-      { id: "base" as const, file: "ggml-base.bin", size: 1, sha256: "x", label: "base", installed: false },
-    ]),
-    downloadModel: vi.fn(async () => {}),
-    cancelDownload: vi.fn(async () => {}),
-    hideOverlay: vi.fn(async () => {}),
-    toggleMaximize: vi.fn(async () => true),
-    quitApp: vi.fn(async () => {}),
-    startResize: vi.fn(async () => {}),
-    resetWindow: vi.fn(async () => {}),
-    appVersion: vi.fn(async () => "0.2.0"),
-    frontendReady: vi.fn(async () => {}),
-    on: vi.fn(async (event: string, h: (p: never) => void) => {
-      handlers.set(event, h as (p: unknown) => void);
-      return () => handlers.delete(event);
-    }),
-    ...overrides,
-  };
-  const emit = (event: string, payload: unknown) => handlers.get(event)?.(payload);
-  return { backend, emit };
-}
-
-async function setup(overrides: Partial<Backend> = {}, chunks = ["**建議**：先談專案經驗"]) {
-  document.body.innerHTML = body;
-  const { backend, emit } = fakeBackend(overrides);
-  const f = fakeFetch(() => sseResponse(streamBody(chunks)));
-  const assistant = new Assistant({ getApiKey: () => backend.getAnthropicKey(), fetch: f.fetch });
-  const copied: string[] = [];
-  const app = new App(document, {
-    backend,
-    assistant,
-    schedule: (fn) => fn(),
-    // Zero delay so the auto-answer fires on the next tick in tests.
-    autoAnswerer: (onTrigger) => new AutoAnswerer({ delayMs: 0, cooldownMs: 0, onTrigger }),
-    copyText: async (t) => {
-      copied.push(t);
-    },
-  });
-  await app.init();
-  app.auto.setDelay(0);
-  return { app, backend, emit, requests: f.requests, copied };
-}
+import { defaults, setup } from "./appHarness";
 
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel)!;
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -918,6 +847,16 @@ describe("meeting screen (UX §9.2)", () => {
     expect(pane.classList.contains("expanded")).toBe(true);
   });
 
+  it("a quick second press of the transcript key flips it back before the first save returns", async () => {
+    let release!: () => void;
+    const { emit } = await setup({ saveSettings: vi.fn(() => new Promise<void>((r) => (release = r))) });
+    emit("hotkey", "toggleTranscript");
+    emit("hotkey", "toggleTranscript");
+    expect($("#transcript-pane").classList.contains("expanded")).toBe(false);
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    release();
+  });
+
   it("the settings page has the per-mode switches; 自動回答 off in one mode stays in that mode", async () => {
     const { app } = await setup();
     $("#btn-settings").click();
@@ -994,29 +933,32 @@ describe("answers with code (UX §9.2b, §9.2c)", () => {
     "### 複雜度\n時間 O(n)、空間 O(n)\n\n### 測試\n- [3,3], 6 → [0,1]（重複值）\n",
   ];
 
+  const codingMode = { getSettings: vi.fn(async () => ({ ...structuredClone(defaults), promptPreset: "coding" as const })) };
+  const labels = () => [...document.querySelectorAll("#answer .sec-label")].map((l) => l.textContent);
+
   it("splits a coding answer into 思路 / 程式碼 / 複雜度 / 測試 with code inline and a copy button", async () => {
-    const { copied } = await setup(undefined, coding);
+    const { copied } = await setup(codingMode, coding);
     $("#actions [data-mode=assist]").click();
-    await vi.waitFor(() => expect(document.querySelectorAll("#answer .sec")).toHaveLength(4));
-    const labels = [...document.querySelectorAll("#answer .sec-label")].map((l) => l.textContent);
-    expect(labels).toEqual(["思路", "程式碼", "複雜度", "測試"]);
-    const pin = $("#answer .sec-approach .pin");
-    expect(pin.textContent).toBe("用雜湊表記住看過的數，一次掃描。");
-    expect(document.querySelectorAll("#answer .pin")).toHaveLength(1); // only the bold line
+    await vi.waitFor(() => expect(labels()).toEqual(["思路", "程式碼", "複雜度", "測試"]));
+    // The pinned line is a direct child of .coding, so it sticks for the whole answer.
+    const pin = $("#answer .coding > .pin");
+    expect(pin.querySelector(".say")!.textContent).toBe("用雜湊表記住看過的數，一次掃描。");
+    expect(pin.textContent).not.toContain("先查再存"); // only the bold line
+    expect($("#answer .sec-approach").textContent).toContain("先查再存");
+    expect(document.querySelectorAll("#answer .pin")).toHaveLength(1);
     const copy = $("#answer .sec-code pre .copy-code");
     copy.click();
     await vi.waitFor(() => expect(copied.at(-1)).toContain("def two_sum"));
   });
 
   it("accepts English headings", async () => {
-    await setup(undefined, ["## Approach\n**Hash map.**\n\n## Code\n```js\nf()\n```\n\n## Complexity\nO(n)\n\n## Tests\n- [] → []\n"]);
+    await setup(codingMode, ["## Approach\n**Hash map.**\n\n## Code\n```js\nf()\n```\n\n## Complexity\nO(n)\n\n## Tests\n- [] → []\n"]);
     $("#actions [data-mode=assist]").click();
-    await vi.waitFor(() => expect(document.querySelectorAll("#answer .sec")).toHaveLength(4));
-    expect($("#answer .sec-label").textContent).toBe("思路");
+    await vi.waitFor(() => expect(labels()).toEqual(["思路", "程式碼", "複雜度", "測試"]));
   });
 
   it("falls back to Markdown when the first line is not a heading", async () => {
-    await setup(undefined, ["**結論先講**：這是概念題。\n", "### 思路\n不會變成分區\n"]);
+    await setup(codingMode, ["**結論先講**：這是概念題。\n", "### 思路\n不會變成分區\n"]);
     $("#actions [data-mode=assist]").click();
     await vi.waitFor(() => expect($("#answer").textContent).toContain("不會變成分區"));
     expect(document.querySelector("#answer .coding")).toBeNull();
@@ -1024,7 +966,7 @@ describe("answers with code (UX §9.2b, §9.2c)", () => {
   });
 
   it("waits for the first full line before choosing, then never reflows", async () => {
-    const { app } = await setup(undefined, ["### 思", "路\n**一句話**\n", "\n### 程式碼\n```py\nx\n```\n"]);
+    const { app } = await setup(codingMode, ["### 思", "路\n**一句話**\n", "\n### 程式碼\n```py\nx\n```\n"]);
     const layouts: (string | null)[] = [];
     const render = (app as unknown as { renderAnswer: () => void }).renderAnswer.bind(app);
     (app as unknown as { renderAnswer: () => void }).renderAnswer = () => {
@@ -1032,7 +974,7 @@ describe("answers with code (UX §9.2b, §9.2c)", () => {
       layouts.push(document.querySelector("#answer .coding") ? "sections" : "markdown");
     };
     $("#actions [data-mode=assist]").click();
-    await vi.waitFor(() => expect(document.querySelectorAll("#answer .sec")).toHaveLength(2));
+    await vi.waitFor(() => expect(labels()).toEqual(["思路", "程式碼"]));
     // Half a heading shows as plain text; from the first full line on it is sections only.
     expect(layouts[0]).toBe("markdown");
     const first = layouts.indexOf("sections");
@@ -1040,7 +982,7 @@ describe("answers with code (UX §9.2b, §9.2c)", () => {
   });
 
   it("a fix shows removed and added lines and copies only the new ones", async () => {
-    const { copied } = await setup(undefined, [
+    const { copied } = await setup(codingMode, [
       "### 問題\n**第 4 行先存再查，[3,3] 會回傳 [0,0]。**\n\n### 改成（取代第 4–5 行）\n```diff\n-    seen[n] = i\n-    if t - n in seen:\n+    if t - n in seen:\n+        return [seen[t - n], i]\n+    seen[n] = i\n```\n",
     ]);
     $("#actions [data-mode=assist]").click();
@@ -1053,6 +995,33 @@ describe("answers with code (UX §9.2b, §9.2c)", () => {
     await vi.waitFor(() => expect(copied.at(-1)).toBe("    if t - n in seen:\n        return [seen[t - n], i]\n    seen[n] = i"));
   });
 
+  it("the section layout is only for technical-interview answers and questions", async () => {
+    const { app, requests } = await setup(undefined, ["### 問題\n**客戶的問題是價格。**\n"]);
+    $("#actions [data-mode=assist]").click();
+    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    await vi.waitFor(() => expect($("#answer h3")?.textContent).toBe("問題"));
+    expect(document.querySelector("#answer .coding")).toBeNull();
+    // 摘要 in the coding mode stays Markdown too.
+    await app.switchMode("coding");
+    $("#actions [data-mode=summary]").click();
+    await vi.waitFor(() => expect(requests).toHaveLength(2));
+    await vi.waitFor(() => expect($("#answer h3")?.textContent).toBe("問題"));
+    expect(document.querySelector("#answer .coding")).toBeNull();
+    // 回答 in the coding mode uses it, and going back in history keeps each answer's own layout.
+    $("#actions [data-mode=assist]").click();
+    await vi.waitFor(() => expect(document.querySelector("#answer .coding")).not.toBeNull());
+    $("#btn-prev").click();
+    expect(document.querySelector("#answer .coding")).toBeNull();
+  });
+
+  it("a diff without +/- lines copies the whole block", async () => {
+    const { copied } = await setup(codingMode, ["### 改成\n```diff\nfoo()\n```\n"]);
+    $("#actions [data-mode=assist]").click();
+    await vi.waitFor(() => expect(document.querySelector("#answer .copy-code")).not.toBeNull());
+    $("#answer .copy-code").click();
+    await vi.waitFor(() => expect(copied.at(-1)).toBe("foo()"));
+  });
+
   it("code in an ordinary answer stays inline with its own copy button", async () => {
     await setup(undefined, ["**用 RAII。**\n\n```cpp\nstd::lock_guard g(m);\n```\n"]);
     $("#actions [data-mode=assist]").click();
@@ -1062,7 +1031,7 @@ describe("answers with code (UX §9.2b, §9.2c)", () => {
 });
 
 describe("notice line (UX §9.2 item 2, §9.5)", () => {
-  it("a quiet microphone shows a notice that opens the tuning panel", async () => {
+  it("a microphone that never picked anything up shows a notice that opens the tuning panel", async () => {
     const { app, emit } = await setup({ getSettings: vi.fn(async () => ({ ...structuredClone(defaults), captureMic: true })) });
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
@@ -1072,12 +1041,6 @@ describe("notice line (UX §9.2 item 2, §9.5)", () => {
       vi.advanceTimersByTime(App.LOW_MIC_MS + 1000);
       emit("audio-level", { speaker: "me", level: 0.0005, threshold: 0 });
       expect($("#notice").textContent).toBe("麥克風收音很小，點這裡調整");
-      // Sound comes back: the notice goes away.
-      emit("transcript", { speaker: "me", text: "喂", isFinal: true, start: 0, duration: 1 });
-      emit("audio-level", { speaker: "me", level: 0.02, threshold: 0 });
-      expect($("#notice").hidden).toBe(true);
-      vi.advanceTimersByTime(App.LOW_MIC_MS + 1000);
-      emit("audio-level", { speaker: "me", level: 0.0005, threshold: 0 });
     } finally {
       vi.useRealTimers();
     }
@@ -1086,6 +1049,22 @@ describe("notice line (UX §9.2 item 2, §9.5)", () => {
     expect($("#tune-popover").hidden).toBe(false);
     expect($("#tune-popover .tune-title").textContent).toContain("麥克風");
     expect(app.listening).toBe(true);
+  });
+
+  it("a noise-suppressed mic that went quiet after the user spoke is not flagged (review 🟡5)", async () => {
+    const { emit } = await setup({ getSettings: vi.fn(async () => ({ ...structuredClone(defaults), captureMic: true })) });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      emit("listening", true);
+      emit("audio-level", { speaker: "me", level: 0.02, threshold: 0 }); // the user said something once
+      emit("transcript", { speaker: "me", text: "好", isFinal: true, start: 0, duration: 1 });
+      vi.advanceTimersByTime(App.LOW_MIC_MS * 3); // then only the other side talks
+      emit("transcript", { speaker: "them", text: "很長的題目", isFinal: true, start: 1, duration: 1 });
+      emit("audio-level", { speaker: "me", level: 0, threshold: 0 });
+      expect($("#notice").hidden).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("no transcript while there is sound: offers to listen again, keeping the transcript", async () => {
