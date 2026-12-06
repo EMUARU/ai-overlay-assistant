@@ -1378,7 +1378,8 @@ export class App {
       if (!current()) return; // a newer run (or stop) arrived while capturing
       this.showShotButton(screenshot);
       const transcript = this.store.recentText(this.settings.transcriptContextChars);
-      const result = await this.assistant.ask({ mode, question, transcript, screenshot }, this.settings, {
+      const asked = this.store.lastFinal("them");
+      const result = await this.assistant.ask({ mode, question, transcript, screenshot, asked }, this.settings, {
         onText: (delta) => {
           if (!current()) return;
           this.answerText += delta;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSystemPrompt, buildUserContent, historyText, PRESETS } from "../src/prompt";
+import { answerGist, ASKED_CHARS, buildSystemPrompt, buildUserContent, historyText, MEMORY_DIGEST_CHARS, memoryDigest, PRESETS } from "../src/prompt";
 
 const base = { answerLanguage: "繁體中文", userContext: "", promptPreset: "interview" as const, customPrompt: "" };
 
@@ -114,5 +114,41 @@ describe("UX §9.4 / §9.2c prompts", () => {
   it("summary and follow-up keep their own jobs", () => {
     expect(text("summary")).toContain("待辦事項");
     expect(text("followup")).toContain("問對方");
+  });
+});
+
+describe("whole-session memory (#15)", () => {
+  it("history keeps what the other side asked when there is no typed question", () => {
+    expect(historyText({ mode: "assist", transcript: "x", asked: "你為什麼離職？" })).toBe("［回答］對方：你為什麼離職？");
+    expect(historyText({ mode: "ask", question: "再短一點", transcript: "x", asked: "你為什麼離職？" })).toBe("［提問］再短一點");
+    const long = "前".repeat(500) + "最後的問題？";
+    const h = historyText({ mode: "assist", transcript: "x", asked: long });
+    expect(h.length).toBeLessThanOrEqual("［回答］對方：".length + ASKED_CHARS);
+    expect(h.endsWith("最後的問題？")).toBe(true);
+  });
+
+  it("an answer's gist is its first line of prose, without Markdown or code", () => {
+    expect(answerGist("**我在上一份工作把延遲從 2 秒降到 300 毫秒。**\n- 細節")).toBe("我在上一份工作把延遲從 2 秒降到 300 毫秒。");
+    expect(answerGist("### 思路\n**用雜湊表一次掃描。**\n```python\nx=1\n```")).toBe("用雜湊表一次掃描。");
+    expect(answerGist("```js\nconst a = 1;\n```")).toBe("（程式碼）");
+    expect(answerGist("- 第一點 `code`")).toBe("第一點 code");
+    expect(answerGist("字".repeat(300))).toHaveLength(160);
+  });
+
+  it("the digest stays under its limit, keeps the newest turns and says how many were left out", () => {
+    const turns = Array.from({ length: 80 }, (_, i) => ({ user: `［回答］對方：第 ${i} 題問什麼？`, answer: `**第 ${i} 題的答案${"很".repeat(100)}長。**` }));
+    const d = memoryDigest(turns);
+    expect(d.length).toBeLessThanOrEqual(MEMORY_DIGEST_CHARS + 40);
+    expect(d).toContain("第 79 題問什麼");
+    expect(d).not.toContain("第 0 題問什麼");
+    expect(d.split("\n")[0]).toMatch(/^- （更早的 \d+ 題省略）$/);
+    expect(memoryDigest([])).toBe("");
+  });
+
+  it("the turn carries the digest before the transcript, and the system prompt asks for consistency", () => {
+    const blocks = buildUserContent({ mode: "assist", transcript: "對方：那你剛剛說的專案呢？" }, "- 問：［回答］對方：介紹專案\n  答：做了結帳系統");
+    const text = (blocks.at(-1) as { text: string }).text;
+    expect(text).toMatch(/^<earlier_answers>[\s\S]*做了結帳系統[\s\S]*<\/earlier_answers>\n\n<transcript>/);
+    expect(buildSystemPrompt({ answerLanguage: "繁體中文", userContext: "", promptPreset: "interview", customPrompt: "" })).toContain("要和之前的回答一致");
   });
 });

@@ -1,9 +1,11 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { buildSystemPrompt, buildUserContent, historyText, type TurnInput } from "./prompt";
+import { buildSystemPrompt, buildUserContent, historyText, memoryDigest, type MemoryTurn, type TurnInput } from "./prompt";
 import type { Settings } from "./types";
 
-/** Keep this many past question/answer pairs for follow-ups. */
-export const MAX_HISTORY_TURNS = 8;
+/** The newest question/answer pairs sent word for word (#15). */
+export const RECENT_TURNS = 4;
+/** Pairs kept for the whole session; older ones go into the digest, then drop off. */
+export const MAX_MEMORY_TURNS = 60;
 
 /** Models that support the server-side refusal fallback. */
 const FALLBACK_MODELS = new Set(["claude-opus-5-5", "claude-sonnet-5-5"]);
@@ -59,7 +61,8 @@ export function describeError(err: unknown): string {
  * new one starts.
  */
 export class Assistant {
-  private history: Anthropic.Beta.BetaMessageParam[] = [];
+  /** Every finished turn this session (until cleared), oldest first. */
+  private history: MemoryTurn[] = [];
   private controller: AbortController | null = null;
   private client: Anthropic | null = null;
   private clientKey: string | null = null;
@@ -71,7 +74,7 @@ export class Assistant {
   }
 
   get turns(): number {
-    return this.history.length / 2;
+    return this.history.length;
   }
 
   abort(): void {
@@ -85,13 +88,23 @@ export class Assistant {
   }
 
   /** History, for undoing a clear. */
-  snapshot(): Anthropic.Beta.BetaMessageParam[] {
+  snapshot(): MemoryTurn[] {
     return [...this.history];
   }
 
-  /** Put cleared history back before any turns since (whole turns only). */
-  restore(history: readonly Anthropic.Beta.BetaMessageParam[]): void {
-    this.history = [...history, ...this.history];
+  /** Put cleared history back before any turns since. */
+  restore(history: readonly MemoryTurn[]): void {
+    this.history = [...history, ...this.history].slice(-MAX_MEMORY_TURNS);
+  }
+
+  /** Messages for the next request: a digest of older turns, the newest ones verbatim. */
+  private conversation(turn: TurnInput): Anthropic.Beta.BetaMessageParam[] {
+    const split = Math.max(0, this.history.length - RECENT_TURNS);
+    const recent = this.history.slice(split).flatMap((t): Anthropic.Beta.BetaMessageParam[] => [
+      { role: "user", content: t.user },
+      { role: "assistant", content: t.answer },
+    ]);
+    return [...recent, { role: "user", content: buildUserContent(turn, memoryDigest(this.history.slice(0, split))) }];
   }
 
   private newClient(key: string): Anthropic {
@@ -141,10 +154,7 @@ export class Assistant {
     let text = "";
     try {
       const client = await this.getClient();
-      const messages: Anthropic.Beta.BetaMessageParam[] = [
-        ...this.history,
-        { role: "user", content: buildUserContent(turn) },
-      ];
+      const messages = this.conversation(turn);
       const fallback = FALLBACK_MODELS.has(settings.llmModel);
       const stream = client.beta.messages.stream(
         {
@@ -178,12 +188,8 @@ export class Assistant {
         notice = "回答太長，已被截斷。";
       }
       if (message.stop_reason !== "refusal" && text) {
-        this.history.push(
-          { role: "user", content: historyText(turn) },
-          { role: "assistant", content: text },
-        );
-        const max = MAX_HISTORY_TURNS * 2;
-        if (this.history.length > max) this.history = this.history.slice(-max);
+        this.history.push({ user: historyText(turn), answer: text });
+        if (this.history.length > MAX_MEMORY_TURNS) this.history = this.history.slice(-MAX_MEMORY_TURNS);
       }
       return { text, notice };
     } catch (err) {
