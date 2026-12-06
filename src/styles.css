@@ -337,3 +337,9 @@ button.notice.clickable:hover { text-decoration: underline; background: transpar
 .wz-lines [data-speaker="me"] .who { color: var(--me); }
 .wz-lines .interim { opacity: 0.6; }
 .wz-shot { max-width: 100%; max-height: 160px; object-fit: contain; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 4px; align-self: flex-start; }
+
+/* Diagnostics: latency table (#36). */
+.latency-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.latency-table th, .latency-table td { padding: 2px 4px; text-align: right; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.latency-table th:first-child, .latency-table td:first-child { text-align: left; }
+.latency-table tr.total td { font-weight: 600; }

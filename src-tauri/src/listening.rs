@@ -3,11 +3,13 @@
 use crate::audio::{self, CaptureHandle};
 use crate::secrets::{self, SecretName};
 use overlay_core::deepgram::{self, Backoff, DeepgramConfig};
+use overlay_core::latency::StreamClock;
 use overlay_core::settings::{Settings, SttEngine};
 use overlay_core::stt::{Speaker, SttEvent};
 use overlay_core::tuning::Tuning;
 use serde::Serialize;
 use std::path::Path;
+use std::time::Instant;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::mpsc;
 
@@ -44,6 +46,12 @@ pub struct TranscriptPayload {
     pub is_final: bool,
     pub start: f64,
     pub duration: f64,
+    /// Finals: milliseconds from the end of this speech to now (#36).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latency_ms: Option<u32>,
+    /// Local engines: milliseconds spent decoding (real-time factor, #36).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decode_ms: Option<u32>,
 }
 
 /// RMS level (0..1) of captured audio, every 100 ms per speaker.
@@ -72,6 +80,11 @@ pub struct Session {
 }
 
 fn emit_event(app: &AppHandle, speaker: Speaker, event: SttEvent) {
+    emit_timed(app, speaker, event, None);
+}
+
+/// Like `emit_event`, and measures how late final transcripts are (#36).
+fn emit_timed(app: &AppHandle, speaker: Speaker, event: SttEvent, clock: Option<StreamClock>) {
     let status = |state: &'static str, message: String| SttStatusPayload {
         speaker,
         state,
@@ -82,6 +95,10 @@ fn emit_event(app: &AppHandle, speaker: Speaker, event: SttEvent) {
             "transcript",
             TranscriptPayload {
                 speaker,
+                latency_ms: clock
+                    .filter(|_| t.is_final)
+                    .and_then(|c| c.latency_ms(t.start, t.duration, Instant::now())),
+                decode_ms: t.decode_secs.map(|s| (s * 1000.0).round() as u32),
                 text: t.text,
                 is_final: t.is_final,
                 start: t.start,
@@ -282,6 +299,10 @@ pub fn start(
             emit_event(app, speaker, SttEvent::Error(w.clone()));
         }
         let ev_app = app.clone();
+        // The engines count audio time from the first captured sample. For
+        // Deepgram a reconnect restarts that count; StreamClock drops the
+        // implausible values that follow.
+        let clock = Some(StreamClock::new(Instant::now()));
         match &engine {
             Engine::Deepgram(cfg) => {
                 let cfg = (**cfg).clone();
@@ -289,7 +310,7 @@ pub fn start(
                     deepgram::run(
                         cfg,
                         rx,
-                        move |e| emit_event(&ev_app, speaker, e),
+                        move |e| emit_timed(&ev_app, speaker, e, clock),
                         Backoff::default(),
                     )
                     .await;
@@ -325,7 +346,7 @@ pub fn start(
                                             },
                                         );
                                     }
-                                    e => emit_event(&ev_app, speaker, e),
+                                    e => emit_timed(&ev_app, speaker, e, clock),
                                 }
                             },
                         )

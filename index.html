@@ -311,6 +311,20 @@
             <div class="row"><button type="button" id="btn-reset-hotkeys" class="small">恢復預設快捷鍵</button></div>
           </details>
 
+          <details id="diagnostics">
+            <summary>診斷：延遲</summary>
+            <p class="muted">最近 50 次回答各段花的時間（p50 = 一半的回答比這快，p95 = 最慢的 5% 從這裡開始）。只記數字，不記逐字稿內容。</p>
+            <table id="latency-table" class="latency-table">
+              <thead><tr><th>階段</th><th>次數</th><th>p50</th><th>p95</th></tr></thead>
+              <tbody></tbody>
+            </table>
+            <p id="latency-env" class="muted"></p>
+            <div class="row">
+              <button type="button" id="btn-export-diag" class="small">複製診斷資料（JSON）</button>
+              <button type="button" id="btn-clear-diag" class="small">清除量測</button>
+            </div>
+          </details>
+
           <details>
             <summary>網路與隱私</summary>
             <label>Proxy（選填，例如 http://127.0.0.1:7890；留空 = 使用系統設定）

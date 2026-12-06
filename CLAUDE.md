@@ -17,6 +17,7 @@ index.html, src/              frontend (Vite + TS, no framework)
   status.ts                   one-line summary of engine / model / state
   deepgram.ts                 Deepgram model catalog + language check (mirror of settings.rs)
   tuning.ts                   gain / sensitivity helpers (mirror of tuning.rs)
+  latency.ts                  end-to-end answer latency, p50/p95, diagnostics export
   modes.ts                    per-mode switches (auto answer, screen, transcript) over mode defaults
   hotkeys.ts                  hotkey names, defaults, conflict / duplicate checks (mirror of settings.rs)
   codingLayout.ts             technical-interview answer sections (approach / code / complexity / tests)
@@ -38,6 +39,7 @@ src-tauri/
     models.rs                 Whisper model catalog + SHA-256 verified downloader
     settings.rs               Settings model, validation, atomic load/save
     vision.rs                 screenshot resize to Claude vision limits + JPEG
+    latency.rs                speech-end -> final-text latency on the monotonic clock
     window_state.rs           remember window position / size, re-place on a monitor that still exists
   src/                        Tauri app (thin glue, Windows-only device code behind cfg(windows))
     lib.rs                    state, commands, hotkeys, tray, window behaviour

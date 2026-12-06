@@ -148,6 +148,7 @@ pub fn parse_message(text: &str) -> Result<ServerMessage, serde_json::Error> {
                 is_final: r.is_final,
                 start: r.start,
                 duration: r.duration,
+                decode_secs: None,
             })
         }
         "UtteranceEnd" => ServerMessage::UtteranceEnd,
@@ -417,7 +418,8 @@ mod tests {
                 text: "你好世界".into(),
                 is_final: true,
                 start: 2.25,
-                duration: 1.5
+                duration: 1.5,
+                decode_secs: None,
             })
         );
     }

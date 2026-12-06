@@ -22,6 +22,10 @@ pub struct Transcript {
     /// Start of the audio this text covers, seconds since the stream began.
     pub start: f64,
     pub duration: f64,
+    /// Local engines: seconds spent decoding this audio (for the real-time
+    /// factor in the diagnostics panel, #36). `None` for cloud engines.
+    #[serde(skip)]
+    pub decode_secs: Option<f64>,
 }
 
 /// What an engine reports while running.
