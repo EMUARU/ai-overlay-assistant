@@ -342,3 +342,4 @@ button.resize-grip {
   background: transparent; border: none; color: var(--muted); cursor: se-resize; opacity: 0.6;
 }
 button.resize-grip:hover { opacity: 1; }
+.banner-text { white-space: pre-line; }

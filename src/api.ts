@@ -15,7 +15,8 @@ import type {
 /** Everything the UI needs from the Rust side. Tests pass a fake. */
 export interface Backend {
   getSettings(): Promise<Settings>;
-  saveSettings(settings: Settings): Promise<void>;
+  /** Resolves with a warning when some hotkeys are held by another program (the rest work). */
+  saveSettings(settings: Settings): Promise<string | null | void>;
   secretStatus(): Promise<SecretStatus>;
   setSecret(name: "anthropic" | "deepgram", value: string): Promise<SecretStatus>;
   getAnthropicKey(): Promise<string | null>;

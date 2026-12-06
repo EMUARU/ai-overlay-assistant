@@ -1029,4 +1029,28 @@ describe("hotkeys another program holds (PR 60 user report)", () => {
     expect($("#banner").hidden).toBe(false);
     expect($("#banner").textContent).toContain("Ctrl+Alt+R（重新開始聆聽）");
   });
+
+  it("keeps the hotkey warning next to the other startup notices", async () => {
+    await setup({
+      uiState: vi.fn(async () => ({ listening: false, clickThrough: false, settingsBackup: "C:\\x.bak", hotkeyWarning: "快捷鍵 Ctrl+Alt+R 被其他程式占用" })),
+    });
+    const text = $("#banner").textContent!;
+    expect(text).toContain("設定檔損毀");
+    expect(text).toContain("Ctrl+Alt+R");
+    expect(text).toContain("尚未設定 Anthropic 金鑰");
+    expect($("#banner").classList.contains("error")).toBe(true);
+  });
+
+  it("shows the warning save_settings returns after the settings form closes", async () => {
+    const warning = "快捷鍵 Ctrl+Alt+R（重新開始聆聽）被其他程式占用";
+    const { app } = await setup({
+      saveSettings: vi.fn(async () => warning),
+      uiState: vi.fn(async () => ({ listening: true, clickThrough: false, settingsBackup: null })),
+    });
+    await app.openSettings();
+    expect(await app.saveSettings()).toBe(true);
+    expect($("#banner").hidden).toBe(false);
+    expect($("#banner").textContent).toContain("Ctrl+Alt+R");
+    expect($("#banner").textContent).not.toContain("下次開始聆聽");
+  });
 });

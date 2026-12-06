@@ -377,17 +377,23 @@ fn get_settings(state: State<AppState>) -> Result<Settings, String> {
 }
 
 #[tauri::command]
-fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> Result<(), String> {
+/// Ok carries a warning when some new hotkeys are held by another program.
+fn save_settings(
+    app: AppHandle,
+    state: State<AppState>,
+    settings: Settings,
+) -> Result<Option<String>, String> {
     settings.validate().map_err(|e| e.join("；"))?;
     hotkeys::parse_all(&settings.hotkeys).map_err(|e| e.join("；"))?;
     let old = state.settings.lock().map_err(|_| "狀態鎖定失敗")?.clone();
     settings::save(&state.settings_path, &settings).map_err(|e| e.to_string())?;
-    if old.hotkeys != settings.hotkeys {
-        // Parsing was checked above, so only a taken combo can be reported.
-        if let Ok(Some(warning)) = register_hotkeys(&app, &settings.hotkeys) {
-            let _ = app.emit("app-error", warning);
-        }
-    }
+    // Parsing was checked above, so only a taken combo can be reported. The UI
+    // shows it from the return value (an event would be cleared by the form).
+    let warning = if old.hotkeys != settings.hotkeys {
+        register_hotkeys(&app, &settings.hotkeys).ok().flatten()
+    } else {
+        None
+    };
     *state.settings.lock().map_err(|_| "狀態鎖定失敗")? = settings.clone();
     // Gain and sensitivity apply at once, also to a running session.
     state.tunings.apply(&settings);
@@ -395,7 +401,7 @@ fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> 
         apply_stealth(&app, settings.stealth);
     }
     let _ = app.emit("settings-changed", settings);
-    Ok(())
+    Ok(warning)
 }
 
 #[derive(Serialize)]

@@ -32,6 +32,7 @@ import type {
   Speaker,
 } from "./types";
 
+/** Keep in step with `label()` in src-tauri/src/hotkeys.rs (used in the "taken hotkey" warning). */
 export const HOTKEY_LABELS: Record<HotkeyAction, string> = {
   toggleOverlay: "顯示 / 隱藏",
   assist: "建議回答",
@@ -240,14 +241,20 @@ export class App {
       }),
     ]);
 
-    if (ui.hotkeyWarning) this.showBanner(ui.hotkeyWarning, "error");
+    // One banner slot: put every startup notice in it rather than letting the last one win.
+    const notices: string[] = [];
+    let error = false;
     if (ui.settingsBackup) {
-      this.showBanner(`設定檔損毀，已備份到 ${ui.settingsBackup} 並改用預設值。`, "error");
+      notices.push(`設定檔損毀，已備份到 ${ui.settingsBackup} 並改用預設值。`);
+      error = true;
+    }
+    if (ui.hotkeyWarning) {
+      notices.push(ui.hotkeyWarning);
+      error = true;
     }
     const keys = await b.secretStatus();
-    if (keys.anthropic === "missing") {
-      this.showBanner("尚未設定 Anthropic 金鑰：按右上角 ⚙ 設定。", "info", true);
-    }
+    if (keys.anthropic === "missing") notices.push("尚未設定 Anthropic 金鑰：按右上角 ⚙ 設定。");
+    if (notices.length) this.showBanner(notices.join("\n"), error ? "error" : "info", true);
     await b.frontendReady();
   }
 
@@ -625,8 +632,9 @@ export class App {
   private async changeSetting(patch: Partial<Settings>): Promise<boolean> {
     const next = { ...this.settings, ...patch };
     try {
-      await this.backend.saveSettings(next);
+      const warning = await this.backend.saveSettings(next);
       this.settings = next;
+      if (warning) this.showBanner(warning, "error");
       this.applyAuto(next);
       this.applyAppearance(next);
       this.syncLiveControls();
@@ -1349,14 +1357,16 @@ export class App {
         const input = this.el<HTMLInputElement>(`#key-${name}`);
         if (input.value.trim()) await this.backend.setSecret(name, input.value.trim());
       }
-      await this.backend.saveSettings(next);
+      const warning = await this.backend.saveSettings(next);
       this.settings = next;
       this.applyAppearance(next);
       this.applyAuto(next);
       this.renderStatus();
       this.closeSettings();
       this.hideBanner();
-      if (this.listening) this.showBanner("語音辨識設定會在下次開始聆聽時生效。", "info");
+      // A taken hotkey matters more than the restart hint, and must stay until read.
+      if (warning) this.showBanner(warning, "error");
+      else if (this.listening) this.showBanner("語音辨識設定會在下次開始聆聽時生效。", "info");
       return true;
     } catch (e) {
       errBox.textContent = String(e);

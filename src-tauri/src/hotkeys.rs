@@ -28,7 +28,8 @@ pub fn parse_all(hotkeys: &Hotkeys) -> Result<Vec<(HotkeyAction, Shortcut)>, Vec
     }
 }
 
-/// The action's name as the settings page shows it.
+/// The action's name as the settings page shows it (keep in step with
+/// `HOTKEY_LABELS` in src/app.ts).
 pub fn label(action: HotkeyAction) -> &'static str {
     match action {
         HotkeyAction::ToggleOverlay => "顯示 / 隱藏",
@@ -73,7 +74,7 @@ pub fn register_each<E: std::fmt::Display>(
     }
     let warning = (!failed.is_empty()).then(|| {
         format!(
-            "快捷鍵 {} 被其他程式占用，暫時不能用；其他快捷鍵正常。可以到設定 → 快捷鍵換一組。",
+            "快捷鍵 {} 被其他程式占用，暫時不能用；其他快捷鍵正常。可以到設定 → 快捷鍵換一組，或關掉占用的程式後重開本程式。",
             failed.join("、")
         )
     });
