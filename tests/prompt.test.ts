@@ -201,3 +201,8 @@ describe("answer length (#65)", () => {
   });
 });
 
+it("a table-only answer is remembered as （表格）, a code-only one as （程式碼）", () => {
+  expect(answerGist("| 方案 | 延遲 |\n|---|---|\n| A | 1ms |")).toBe("（表格）");
+  expect(answerGist("```ts\nconst a = 1;\n```")).toBe("（程式碼）");
+});
+

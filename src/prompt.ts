@@ -214,12 +214,14 @@ export function answerGist(answer: string, max = DIGEST_ANSWER_CHARS): string {
   const cut = (text: string) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
   let inCode = false;
   let firstHeading = "";
+  let sawTable = false;
   for (const raw of answer.split("\n")) {
     const line = raw.trim();
     if (line.startsWith("```")) {
       inCode = !inCode;
       continue;
     }
+    if (line.startsWith("|")) sawTable ||= !inCode;
     if (inCode || !line || /^#{1,6}\s/.test(line) || line.startsWith(">") || line.startsWith("|")) continue;
     // A bold sub-heading alone on its line (maybe with a note in brackets) has no content yet.
     const heading = /^\*\*([^*]+)\*\*\s*([（(][^）)]*[）)])?\s*[:：]?$/.exec(line);
@@ -231,7 +233,7 @@ export function answerGist(answer: string, max = DIGEST_ANSWER_CHARS): string {
     if (!text) continue;
     return cut(text);
   }
-  return firstHeading ? cut(firstHeading) : "（程式碼）";
+  return firstHeading ? cut(firstHeading) : sawTable ? "（表格）" : "（程式碼）";
 }
 
 /**
