@@ -6,7 +6,7 @@
 | 狀態 | **草 2026-12-06 核准**（決定見 §6）。第一批（§4.1）開 Issue 開工 |
 | 日期 | 2026-12-06 |
 | 調查對象 | [Natively-AI-assistant/natively-cluely-ai-assistant](https://github.com/Natively-AI-assistant/natively-cluely-ai-assistant)，main 分支 commit `46f9f1b`（2026-12-05），README 標示最新版 v3.3.0 |
-| 相關文件 | [PRD v0.3.0](PRD-v0.3.0.md)、[SPEC](../SPEC.md)、產品定位提案（PR 59，尚未合併） |
+| 相關文件 | [PRD v0.3.0](PRD-v0.3.0.md)、[SPEC](../SPEC.md)、[產品定位](POSITIONING.md)（PR 59，第二版提案） |
 
 草 的要求：「Natively 的每個功能，我們都要做到相同或更高的等級。」
 這份文件把 Natively 的功能逐項列出，標出我們現在的位置，說明要怎麼追上或超越，最後整理成差距計畫與建議的新 Issue。
@@ -259,7 +259,7 @@ Natively 的授權是 **Natively Personal Use Source License v1.0**（`LICENSE`�
 | 「隱形的證據：Natively 無公開」 | 有單元測試，沒有實際截圖驗證（這次搜尋範圍內） | 維持，但寫清楚差別 |
 | 方案 C「每個賣點都有證據」 | 仍成立，但差異要縮小到「Windows 上」「隱形與自動回答的證據公開且免費」 | 方案 C 的說法改成「在 Windows 上、免費、每個賣點都有證據」 |
 
-這些修正應該在 PR 59 合併前完成。
+這些修正應該在 PR 59 合併前完成。PR 59 第二版已處理：不再主張「只有我們有證據」，證據改為工程紀律，差異只講 Windows 與隱形的實際截圖驗證（[POSITIONING.md §6](POSITIONING.md)）。
 
 ## 6. 草 的決定（2026-12-06）
 
