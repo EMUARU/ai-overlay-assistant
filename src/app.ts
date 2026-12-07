@@ -1548,6 +1548,9 @@ export class App {
   }
 
   closeSettings(): void {
+    // Leaving while a hotkey field is focused: blur it so the hotkeys come back.
+    const active = this.doc.activeElement;
+    if (active instanceof HTMLElement && active.closest("#hotkey-fields")) active.blur();
     this.el("#settings-view").hidden = true;
     this.el("#main-view").hidden = false;
     this.applyAppearance(this.settings);
@@ -1636,6 +1639,9 @@ export class App {
         this.renderHotkeyChecks();
       });
       input.addEventListener("input", () => this.renderHotkeyChecks());
+      // While recording, the global hotkeys would catch the combo first.
+      input.addEventListener("focus", () => void this.backend.setHotkeysSuspended(true).catch(() => {}));
+      input.addEventListener("blur", () => void this.backend.setHotkeysSuspended(false).catch(() => {}));
       const scope = this.doc.createElement("label");
       scope.className = "check hotkey-scope";
       const box = this.doc.createElement("input");

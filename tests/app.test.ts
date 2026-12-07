@@ -1516,3 +1516,20 @@ describe("shorter / longer and answer length (#65)", () => {
   });
 });
 
+describe("recording a hotkey in Settings (#65 real-machine feedback)", () => {
+  it("global hotkeys are off while a hotkey field has focus, so the combo is recorded", async () => {
+    const { app, backend } = await setup();
+    await app.openSettings();
+    const input = document.querySelector<HTMLInputElement>('input[name="hotkey.shorter"]')!;
+    input.focus();
+    expect(backend.setHotkeysSuspended).toHaveBeenLastCalledWith(true);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "S", code: "KeyS", ctrlKey: true, shiftKey: true, altKey: true }));
+    expect(input.value).toBe("Ctrl+Alt+Shift+S");
+    input.blur();
+    expect(backend.setHotkeysSuspended).toHaveBeenLastCalledWith(false);
+    input.focus();
+    app.closeSettings(); // leaving with the field focused brings them back too
+    expect(backend.setHotkeysSuspended).toHaveBeenLastCalledWith(false);
+  });
+});
+
