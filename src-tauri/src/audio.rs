@@ -99,6 +99,7 @@ pub fn start(
     speaker: Speaker,
     device_name_wanted: &str,
     tx: mpsc::Sender<Vec<f32>>,
+    clock: overlay_core::latency::SampleClock,
     tuning: std::sync::Arc<overlay_core::tuning::Tuning>,
     on_error: impl Fn(String) + Send + 'static,
     on_level: impl Fn(f32) + Send + 'static,
@@ -172,6 +173,7 @@ pub fn start(
                 macro_rules! stream_for {
                     ($t:ty) => {{
                         let tx = tx.clone();
+                        let clock = clock.clone();
                         let tuning = tuning.clone();
                         device.build_input_stream::<$t, _, _>(
                             config.clone(),
@@ -185,7 +187,13 @@ pub fn start(
                                     // Gain first: the meter, VAD and STT all see it.
                                     overlay_core::tuning::apply_gain(&mut out, tuning.gain.get());
                                     meter.push(&out, &on_level);
-                                    let _ = tx.try_send(out);
+                                    // Note when each chunk the engine will see was captured:
+                                    // loopback sends nothing during silence, so engine time
+                                    // alone drifts from the clock (#36).
+                                    let samples = out.len();
+                                    if tx.try_send(out).is_ok() {
+                                        clock.record(samples, std::time::Instant::now());
+                                    }
                                 }
                             },
                             err_cb,
@@ -240,6 +248,7 @@ pub fn start(
     _speaker: Speaker,
     _device: &str,
     _tx: mpsc::Sender<Vec<f32>>,
+    _clock: overlay_core::latency::SampleClock,
     _tuning: std::sync::Arc<overlay_core::tuning::Tuning>,
     _on_error: impl Fn(String) + Send + 'static,
     _on_level: impl Fn(f32) + Send + 'static,

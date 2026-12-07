@@ -6,6 +6,7 @@
 
 pub mod deepgram;
 pub mod dsp;
+pub mod latency;
 pub mod models;
 pub mod net;
 pub mod settings;

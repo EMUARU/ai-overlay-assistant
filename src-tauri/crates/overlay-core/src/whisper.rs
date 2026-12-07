@@ -328,6 +328,7 @@ pub fn run_blocking(
                     is_final: false,
                     start,
                     duration,
+                    decode_secs: None,
                 }));
                 let began = std::time::Instant::now();
                 // A final (even an empty one) replaces the "transcribing" line.
@@ -344,6 +345,7 @@ pub fn run_blocking(
                     is_final: true,
                     start,
                     duration,
+                    decode_secs: Some(began.elapsed().as_secs_f64()),
                 }));
                 // Falling behind real time: the transcript would lag more and more.
                 if began.elapsed().as_secs_f64() > duration.max(1.0) * 1.5 {

@@ -1400,3 +1400,35 @@ describe("setup wizard (#13, F9.15, UX §3.3)", () => {
   });
 
 });
+
+describe("latency diagnostics (#36)", () => {
+  it("times each answer and shows p50/p95 in settings; export has no transcript text", async () => {
+    const { app, emit, copied } = await setup();
+    emit("stt-status", { speaker: "them", state: "connected", message: "GPU：RTX 3060" });
+    emit("transcript", { speaker: "them", text: "請介紹你的秘密專案", isFinal: true, start: 0, duration: 2, latencyMs: 420, decodeMs: 300 });
+    emit("hotkey", "assist");
+    await vi.waitFor(() => expect($("#btn-stop").hidden).toBe(true));
+    expect(app.latency.all()).toHaveLength(1);
+    const s = app.latency.all()[0];
+    expect(s.trigger).toBe("manual");
+    expect(s.stt).toBe(420);
+    expect(s.total).toBeGreaterThanOrEqual(420);
+    await app.openSettings();
+    const rows = [...document.querySelectorAll("#latency-table tbody tr")].map((r) => r.textContent ?? "");
+    expect(rows[0]).toContain("說完 → 文字定稿");
+    expect(rows[0]).toContain("0.42 秒");
+    expect(rows.at(-1)).toContain("Whisper 即時倍率");
+    $("#btn-export-diag").click();
+    await vi.waitFor(() => expect(copied.at(-1)).toContain("ai-overlay-diagnostics"));
+    expect(copied.at(-1)).not.toContain("秘密");
+    expect(JSON.parse(copied.at(-1)!).env.llmModel).toBe("claude-opus-5-5");
+    $("#btn-clear-diag").click();
+    expect(app.latency.all()).toHaveLength(0);
+  });
+
+  it("the meeting screen shows no latency numbers (UX rule: no metrics in the meeting UI)", async () => {
+    await setup();
+    expect($("#main-view").textContent).not.toMatch(/p50|延遲|秒/);
+  });
+});
+

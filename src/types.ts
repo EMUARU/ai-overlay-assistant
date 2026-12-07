@@ -101,6 +101,10 @@ export interface TranscriptPayload {
   isFinal: boolean;
   start: number;
   duration: number;
+  /** Finals: milliseconds from the end of the speech to the text arriving (#36). */
+  latencyMs?: number;
+  /** Local Whisper: milliseconds spent decoding (real-time factor, #36). */
+  decodeMs?: number;
 }
 
 export interface SttStatusPayload {

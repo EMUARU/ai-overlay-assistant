@@ -3,6 +3,7 @@ import { AutoAnswerer } from "./autoAnswer";
 import { CUSTOM_MODEL, DEEPGRAM_MODELS, compatibilityWarning, modelChoice } from "./deepgram";
 import { addedLines, decideLayout, diffLineKind, type Layout, SECTION_LABEL, splitSections } from "./codingLayout";
 import { checkHotkeys, DEFAULT_HOTKEYS, displayHotkey, HOTKEY_LABELS, listeningOnly } from "./hotkeys";
+import { diagnosticsJson, LatencyTracker, SEGMENT_LABEL, SEGMENTS } from "./latency";
 import { Assistant } from "./llm";
 import { SetupWizard, shouldAutoOpen } from "./wizard";
 import { renderMarkdown } from "./markdown";
@@ -94,6 +95,8 @@ export interface AppDeps {
   /** Builds the auto-answer timer; tests inject fake timers. */
   autoAnswerer?: (onTrigger: (q: string) => void) => AutoAnswerer;
   copyText?: (text: string) => Promise<void>;
+  /** Monotonic clock for latency measurement (#36); tests inject a fake. */
+  now?: () => number;
 }
 
 interface LogEntry {
@@ -135,6 +138,12 @@ export class App {
   /** The answer being shown may use the technical-interview layout. */
   private answerCoding = false;
   readonly wizard: SetupWizard;
+  /** End-to-end latency of answers (#36, settings → 診斷). */
+  readonly latency: LatencyTracker;
+  /** The answer whose first on-screen text is still to be timed. */
+  private latencyRun: number | null = null;
+  /** Where local Whisper last ran ("GPU：…" / "CPU…"), for the diagnostics export. */
+  private sttBackend = "";
 
   constructor(
     private readonly doc: Document,
@@ -146,6 +155,7 @@ export class App {
     const onTrigger = (q: string) => this.onAutoTrigger(q);
     this.auto = deps.autoAnswerer?.(onTrigger) ?? new AutoAnswerer({ delayMs: 1200, onTrigger });
     this.copyText = deps.copyText ?? ((t) => navigator.clipboard.writeText(t));
+    this.latency = new LatencyTracker(deps.now);
     this.wizard = new SetupWizard(doc, {
       backend: this.backend,
       settings: () => this.settings,
@@ -205,6 +215,7 @@ export class App {
     await Promise.all([
       b.on<TranscriptPayload>("transcript", (p) => {
         this.store.apply(p);
+        if (p.isFinal) this.latency.onFinal(p);
         this.lastTranscriptAt = Date.now();
         if (this.stalled) {
           this.stalled = false;
@@ -358,6 +369,11 @@ export class App {
     this.el("#btn-cancel-download").addEventListener("click", () => void this.backend.cancelDownload());
     this.el("#btn-refresh-devices").addEventListener("click", () => void this.loadDevices(true));
     this.el("#btn-test-key").addEventListener("click", () => void this.testKey());
+    this.el("#btn-export-diag").addEventListener("click", () => void this.exportDiagnostics());
+    this.el("#btn-clear-diag").addEventListener("click", () => {
+      this.latency.clear();
+      this.renderDiagnostics();
+    });
     this.el("#btn-run-wizard").addEventListener("click", () => {
       this.closeSettings();
       void this.wizard.open();
@@ -402,6 +418,7 @@ export class App {
   // ---- status -------------------------------------------------------------
 
   private onSttStatus(p: SttStatusPayload): void {
+    if (p.speaker === "them" && p.state === "connected" && p.message) this.sttBackend = p.message;
     // An audio-device warning must not hide the engine's connection state.
     const prev = this.sttState[p.speaker];
     const slow = p.state === "error" && p.message.startsWith(SLOW_PREFIX);
@@ -1325,6 +1342,12 @@ export class App {
       if (this.answerLayout === "sections") this.renderSections(box, this.answerText);
       else box.innerHTML = renderMarkdown(this.answerText);
       this.decorateCode(box);
+      // The first text of a new answer is now in the page: time it (#36).
+      if (this.latencyRun !== null && this.answerText) {
+        this.latency.rendered(this.latencyRun);
+        this.latencyRun = null;
+        this.renderDiagnostics();
+      }
     });
   }
 
@@ -1373,6 +1396,8 @@ export class App {
     box.scrollTop = 0;
     box.innerHTML = `<div class="placeholder">${label}：思考中…</div>`;
     this.setBusy(true);
+    const lat = this.latency.start(auto ? "auto" : "manual");
+    this.latencyRun = lat;
     try {
       const screenshot = await this.screenshotFor(mode);
       if (!current()) return; // a newer run (or stop) arrived while capturing
@@ -1382,6 +1407,7 @@ export class App {
       const result = await this.assistant.ask({ mode, question, transcript, screenshot, asked }, this.settings, {
         onText: (delta) => {
           if (!current()) return;
+          this.latency.firstToken(lat);
           this.answerText += delta;
           this.renderAnswer();
         },
@@ -1427,8 +1453,62 @@ export class App {
       (v) => (this.el("#app-version").textContent = `版本 ${v}`),
       () => {},
     );
+    this.renderDiagnostics();
     this.el("#main-view").hidden = true;
     this.el("#settings-view").hidden = false;
+  }
+
+  // ---- diagnostics: latency (#36) ------------------------------------------
+
+  private renderDiagnostics(): void {
+    const sum = this.latency.summary();
+    const secs = (ms: number | null) => (ms === null ? "—" : `${(ms / 1000).toFixed(2)} 秒`);
+    const rows = SEGMENTS.map((k) => {
+      const tr = this.doc.createElement("tr");
+      if (k === "total") tr.className = "total";
+      for (const text of [SEGMENT_LABEL[k], String(sum[k].n), secs(sum[k].p50), secs(sum[k].p95)]) {
+        const td = this.doc.createElement("td");
+        td.textContent = text;
+        tr.append(td);
+      }
+      return tr;
+    });
+    if (sum.rtf.n) {
+      const tr = this.doc.createElement("tr");
+      const x = (v: number | null) => (v === null ? "—" : `${v.toFixed(2)}×`);
+      for (const text of ["Whisper 即時倍率（越小越快）", String(sum.rtf.n), x(sum.rtf.p50), x(sum.rtf.p95)]) {
+        const td = this.doc.createElement("td");
+        td.textContent = text;
+        tr.append(td);
+      }
+      rows.push(tr);
+    }
+    this.el("#latency-table tbody").replaceChildren(...rows);
+    const env = this.diagnosticsEnv();
+    this.el("#latency-env").textContent =
+      `語音辨識：${env.sttEngine === "whisper" ? `本機 Whisper ${env.sttModel}${env.sttBackend ? `（${env.sttBackend}）` : ""}` : `Deepgram ${env.sttModel}`}` +
+      ` · AI：${env.llmModel}（effort ${env.llmEffort}）`;
+  }
+
+  /** Settings that explain the numbers. Never keys, transcript or background text. */
+  private diagnosticsEnv(): Record<string, string | number | boolean | null> {
+    const s = this.settings;
+    return {
+      sttEngine: s.sttEngine,
+      sttModel: s.sttEngine === "whisper" ? s.whisperModel : s.deepgramModel,
+      sttBackend: s.sttEngine === "whisper" ? this.sttBackend || null : null,
+      sttLanguage: s.sttLanguage,
+      llmModel: s.llmModel,
+      llmEffort: s.llmEffort,
+      autoAnswerDelayMs: s.autoAnswerDelayMs,
+      mode: s.promptPreset,
+      attachScreen: modeState(s).attachScreen,
+    };
+  }
+
+  private async exportDiagnostics(): Promise<void> {
+    const version = await this.backend.appVersion().catch(() => "?");
+    await this.copy(diagnosticsJson(this.latency, { appVersion: version, ...this.diagnosticsEnv() }), "已複製診斷資料");
   }
 
   closeSettings(): void {
