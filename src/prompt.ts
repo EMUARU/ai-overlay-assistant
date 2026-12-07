@@ -23,7 +23,7 @@ const MODE_TASK: Record<Exclude<Mode, "ask">, string> = {
     "整理對話給我：",
     "1. **最近幾分鐘**（我可能沒聽到的部分）：2–3 點，最新的在最後。",
     "2. **整場重點**：討論了什麼、做了哪些決定。",
-    "3. **待辦事項**（誰、做什麼、何時）放在最後；沒有就省略這一段。",
+    "3. **待辦事項**放在最後，用 Markdown 勾選清單，一項一行：`- [ ] 負責人：事項（期限）`；沒提到負責人或期限就省略那部分；沒有待辦就省略這一段。",
   ].join("\n"),
   followup: "建議我接下來可以問對方的 3 個好問題，每個附一句為什麼要問。",
 };
@@ -116,8 +116,14 @@ export const PRESETS: Record<PromptPreset, PresetInfo> = {
 
 /** Extra rule per answer length (#65); standard keeps the mode's format as written. */
 export const LENGTH_RULE: Record<AnswerLength, string> = {
-  short:
-    "回答長度：短。只寫第一行（可以直接說出口的一句）加最多 2 個條列，總長 60 字內；程式題照樣給完整可執行的程式碼，但說明壓到最少。",
+  // Positioning G1 "cue card" (草 approved 2026-12-07). Not used in the
+  // technical-interview mode, whose sectioned layout needs its headings.
+  short: [
+    "回答長度：短（提詞卡）。取代上面的回答格式：",
+    "- 第一行是 3–6 個口語關鍵詞，或一句短句（粗體），讓我看一眼就講得出口。",
+    "- 下面最多 2 點。",
+    "- 全篇口說體：短句，每句 25 字內；沒有開場白；不用「此外」「綜上所述」「首先」這類書面連接詞；不加小標題。",
+  ].join("\n"),
   standard: "",
   long: "回答長度：長。在原本的格式之後展開：步驟、具體例子、取捨或替代做法，總長 400 字內；第一行仍然是可以直接說出口的答案。",
 };
@@ -160,7 +166,9 @@ export function buildSystemPrompt(
     "",
     preset.instructions || GENERAL_FORMAT,
   ];
-  const length = LENGTH_RULE[modeState({ promptPreset: s.promptPreset, modeOverrides: s.modeOverrides ?? {} }).answerLength];
+  const answerLength = modeState({ promptPreset: s.promptPreset, modeOverrides: s.modeOverrides ?? {} }).answerLength;
+  // The cue card would break the technical-interview sections (UX §9.2c).
+  const length = answerLength === "short" && s.promptPreset === "coding" ? "" : LENGTH_RULE[answerLength];
   if (length) parts.push("", length);
   const custom = s.customPrompt.trim();
   if (custom) {

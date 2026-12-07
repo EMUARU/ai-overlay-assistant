@@ -166,20 +166,26 @@ describe("whole-session memory (#15)", () => {
 describe("answer length (#65)", () => {
   const base = { answerLanguage: "繁體中文", userContext: "", customPrompt: "" };
   it("each mode remembers its own length; standard adds nothing", () => {
-    for (const preset of ["interview", "coding", "sales", "meeting", "custom"] as const) {
+    for (const preset of ["interview", "sales", "meeting", "custom"] as const) {
       const std = buildSystemPrompt({ ...base, promptPreset: preset, modeOverrides: {} });
       expect(std).not.toContain("回答長度：");
       const short = buildSystemPrompt({ ...base, promptPreset: preset, modeOverrides: { [preset]: { answerLength: "short" } } });
       expect(short).toContain(LENGTH_RULE.short);
-      expect(short).toContain("60 字內");
+      expect(short).toContain("提詞卡");
+      expect(short).toContain("3–6 個口語關鍵詞");
+      expect(short).toContain("每句 25 字內");
       const long = buildSystemPrompt({ ...base, promptPreset: preset, modeOverrides: { [preset]: { answerLength: "long" } } });
       expect(long).toContain("400 字內");
       // Another mode's choice doesn't leak in.
-      const other = buildSystemPrompt({ ...base, promptPreset: preset, modeOverrides: { [preset === "coding" ? "sales" : "coding"]: { answerLength: "long" } } });
+      const other = buildSystemPrompt({ ...base, promptPreset: preset, modeOverrides: { [preset === "sales" ? "meeting" : "sales"]: { answerLength: "long" } } });
       expect(other).not.toContain("回答長度：");
     }
-    // Short still gives working code in the technical-interview mode.
-    expect(LENGTH_RULE.short).toContain("完整可執行的程式碼");
+    // The technical-interview mode keeps its sections: no cue card, but 長 applies.
+    const coding = (answerLength: "short" | "long") =>
+      buildSystemPrompt({ ...base, promptPreset: "coding", modeOverrides: { coding: { answerLength } } });
+    expect(coding("short")).not.toContain("回答長度：");
+    expect(coding("short")).toContain("### 思路");
+    expect(coding("long")).toContain("回答長度：長");
   });
 
   it("typed 短一點 / 詳細一點 are rewrite requests; real questions are not", () => {
@@ -198,6 +204,7 @@ describe("answer length (#65)", () => {
     expect(recent).toBeGreaterThan(0);
     expect(recent).toBeLessThan(whole);
     expect(whole).toBeLessThan(todo);
+    expect(text).toContain("- [ ] 負責人：事項（期限）"); // copyable Markdown checklist (#23)
   });
 });
 
