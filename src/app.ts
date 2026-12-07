@@ -298,6 +298,8 @@ export class App {
     if (keys.anthropic === "missing" && !autoOpen) notices.push("尚未設定 Anthropic 金鑰：按右上角 ⚙ 設定。");
     if (notices.length) this.showBanner(notices.join("\n"), error ? "error" : "info", true);
     if (autoOpen) await this.wizard.open();
+    // A reload while a hotkey field was focused would leave them off.
+    void b.setHotkeysSuspended(false).catch(() => {});
     await b.frontendReady();
   }
 
@@ -1395,7 +1397,10 @@ export class App {
   async rewrite(direction: "shorter" | "longer"): Promise<void> {
     // The answer on screen, which may be an older one (`,` / `.` browsing).
     const entry = this.log[this.viewIndex ?? this.log.length - 1];
-    if (!entry) return;
+    if (!entry) {
+      this.showBanner(`還沒有回答可以${direction === "shorter" ? "改短" : "展開"}`, "info");
+      return;
+    }
     const original = entry.label.replace(/^(改短|展開)｜/, "");
     await this.run("ask", undefined, false, {
       screenshot: entry.screenshot ?? null,

@@ -48,6 +48,9 @@ pub struct AppState {
     /// All global hotkeys are off while a hotkey field in Settings is being
     /// recorded, so pressing a combo records it instead of running it.
     hotkeys_suspended: AtomicBool,
+    /// Held for the whole of `register_hotkeys`, so a suspend can't interleave
+    /// with a listening start that re-registers.
+    hotkey_lock: Mutex<()>,
     /// Set when the settings file was corrupt and moved aside at startup.
     settings_backup: Mutex<Option<PathBuf>>,
     /// Hotkeys moved to the UX §9.2a scheme at this start (shown once).
@@ -458,6 +461,7 @@ fn on_hotkey(app: &AppHandle, action: HotkeyAction) {
 fn register_hotkeys(app: &AppHandle, settings: &Settings, listening: bool) -> Result<Option<String>, String> {
     let parsed = hotkeys::parse_all(&settings.hotkeys).map_err(|e| e.join("；"))?;
     let state = app.state::<AppState>();
+    let _guard = state.hotkey_lock.lock().map_err(|_| "狀態鎖定失敗")?;
     let active = if state.hotkeys_suspended.load(Ordering::SeqCst) {
         Vec::new()
     } else {
@@ -811,6 +815,7 @@ pub fn run() {
                 frontend_ready: AtomicBool::new(false),
                 hotkey_warning: Mutex::new(None),
                 hotkeys_suspended: AtomicBool::new(false),
+                hotkey_lock: Mutex::new(()),
                 settings_backup: Mutex::new(loaded.backup),
                 hotkeys_migrated: loaded.hotkeys_migrated,
                 stealth_item: Mutex::new(None),

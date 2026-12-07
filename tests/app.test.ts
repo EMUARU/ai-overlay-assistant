@@ -1531,5 +1531,13 @@ describe("recording a hotkey in Settings (#65 real-machine feedback)", () => {
     app.closeSettings(); // leaving with the field focused brings them back too
     expect(backend.setHotkeysSuspended).toHaveBeenLastCalledWith(false);
   });
+
+  it("starts with hotkeys on; shorter with no answer yet says so", async () => {
+    const { emit, backend, requests } = await setup();
+    expect(backend.setHotkeysSuspended).toHaveBeenCalledWith(false);
+    emit("hotkey", "shorter");
+    expect($("#banner").textContent).toContain("還沒有回答可以改短");
+    expect(requests).toHaveLength(0);
+  });
 });
 
