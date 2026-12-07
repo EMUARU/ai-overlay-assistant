@@ -1439,16 +1439,42 @@ describe("shorter / longer and answer length (#65)", () => {
     emit("hotkey", "assist");
     await vi.waitFor(() => expect($("#btn-stop").hidden).toBe(true));
     expect(backend.captureScreen).toHaveBeenCalledOnce();
+    // The other side moves on before the user presses shorter.
+    emit("transcript", { speaker: "them", text: "那你的缺點呢", isFinal: true, start: 2, duration: 1 });
     emit("hotkey", "shorter");
     await vi.waitFor(() => expect(requests).toHaveLength(2));
     await vi.waitFor(() => expect($("#btn-stop").hidden).toBe(true));
     expect(backend.captureScreen).toHaveBeenCalledOnce(); // reused, not captured again
     const msgs = requests[1].body.messages;
-    expect(msgs[0].content).toBe("［回答］對方：介紹一下你自己（附截圖）"); // the question being rewritten
     const now = msgs.at(-1).content;
     expect(now[0].source.data).toBe("SU1H");
-    expect(now.at(-1).text).toContain("把你上一個回答改短");
-    expect($("#history-pos").title).toContain("改短");
+    const task = now.at(-1).text as string;
+    expect(task).toContain("裡的回答改短");
+    expect(task).toMatch(/<answer>\n[\s\S]+\n<\/answer>/); // the answer being rewritten is in the request
+    expect($("#history-pos").title).toContain("改短｜");
+    // Memory keeps one version per question: the rewrite replaced the answer.
+    emit("hotkey", "assist");
+    await vi.waitFor(() => expect(requests).toHaveLength(3));
+    const third = requests[2].body.messages;
+    expect(third).toHaveLength(3); // one earlier pair + this turn
+    expect(third[0].content).toBe("［回答］對方：介紹一下你自己（附截圖）");
+    expect(JSON.stringify(third)).not.toContain("改短");
+  });
+
+  it("rewriting an older answer (browsed with , / .) targets that answer", async () => {
+    const { emit, requests } = await setup();
+    emit("hotkey", "assist");
+    await vi.waitFor(() => expect($("#btn-stop").hidden).toBe(true));
+    emit("hotkey", "followup");
+    await vi.waitFor(() => expect($("#history-pos").textContent).toBe("2/2"));
+    emit("hotkey", "prevAnswer");
+    expect($("#history-pos").textContent).toBe("1/2");
+    emit("hotkey", "longer");
+    await vi.waitFor(() => expect(requests).toHaveLength(3));
+    const task = requests[2].body.messages.at(-1).content.at(-1).text as string;
+    expect(task).toContain("裡的回答展開");
+    expect(task).toContain("原本的題目：回答");
+    expect(task).not.toContain("原本的題目：反問");
   });
 
   it("typing 詳細一點 expands the last answer; with no answer yet it is just a question", async () => {
@@ -1463,10 +1489,10 @@ describe("shorter / longer and answer length (#65)", () => {
     await vi.waitFor(() => expect($("#btn-stop").hidden).toBe(true));
     await ask("詳細一點");
     await vi.waitFor(() => expect(requests).toHaveLength(2));
-    expect(requests[1].body.messages.at(-1).content.at(-1).text).toContain("把你上一個回答展開");
+    expect(requests[1].body.messages.at(-1).content.at(-1).text).toContain("裡的回答展開");
   });
 
-  it("the length setting is saved for the current mode and changes the prompt", async () => {
+  it("the length setting is saved for the current mode and goes with answers, not 摘要", async () => {
     const { app, backend, requests } = await setup();
     await app.openSettings();
     const sel = document.querySelector<HTMLSelectElement>('select[name="answerLength"]')!;
@@ -1479,7 +1505,14 @@ describe("shorter / longer and answer length (#65)", () => {
     app.closeSettings();
     $("#actions [data-mode=assist]").click();
     await vi.waitFor(() => expect(requests).toHaveLength(1));
-    expect(requests[0].body.system[0].text).toContain("回答長度：短");
+    expect(requests[0].body.messages.at(-1).content.at(-1).text).toContain("回答長度：短");
+    expect(requests[0].body.system[0].text).not.toContain("回答長度：");
+    await vi.waitFor(() => expect($("#btn-stop").hidden).toBe(true));
+    $("#actions [data-mode=summary]").click();
+    await vi.waitFor(() => expect(requests).toHaveLength(2));
+    const summary = requests[1].body.messages.at(-1).content.at(-1).text as string;
+    expect(summary).toContain("待辦事項");
+    expect(summary).not.toContain("回答長度：");
   });
 });
 

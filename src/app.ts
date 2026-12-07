@@ -8,7 +8,7 @@ import { Assistant } from "./llm";
 import { SetupWizard, shouldAutoOpen } from "./wizard";
 import { renderMarkdown } from "./markdown";
 import { modeState, overridePatch, switchModePatch } from "./modes";
-import { MODE_LABEL, PRESETS, REWRITE_TASK, rewriteRequest } from "./prompt";
+import { MODE_LABEL, PRESETS, type RewriteTarget, rewriteRequest } from "./prompt";
 import { summarize } from "./status";
 import { SPEAKER_LABEL, TranscriptStore } from "./transcript";
 import {
@@ -1393,12 +1393,15 @@ export class App {
    * screenshot (no new capture); the previous answer is in the conversation.
    */
   async rewrite(direction: "shorter" | "longer"): Promise<void> {
+    // The answer on screen, which may be an older one (`,` / `.` browsing).
     const entry = this.log[this.viewIndex ?? this.log.length - 1];
     if (!entry) return;
-    await this.run("ask", REWRITE_TASK[direction], false, {
+    const original = entry.label.replace(/^(改短|展開)｜/, "");
+    await this.run("ask", undefined, false, {
       screenshot: entry.screenshot ?? null,
-      label: direction === "shorter" ? "改短" : "展開",
+      label: `${direction === "shorter" ? "改短" : "展開"}｜${original}`,
       coding: entry.coding,
+      rewrite: { direction, answer: entry.answer, label: original, coding: entry.coding },
     });
   }
 
@@ -1407,7 +1410,7 @@ export class App {
     mode: Mode,
     question?: string,
     auto = false,
-    reuse?: { screenshot: Screenshot | null; label: string; coding: boolean },
+    reuse?: { screenshot: Screenshot | null; label: string; coding: boolean; rewrite?: RewriteTarget },
   ): Promise<void> {
     if (!auto) this.auto.cancel(); // a manual request wins over a pending auto answer
     const gen = ++this.runGen;
@@ -1434,8 +1437,10 @@ export class App {
       if (!current()) return; // a newer run (or stop) arrived while capturing
       this.showShotButton(screenshot);
       const transcript = this.store.recentText(this.settings.transcriptContextChars);
-      const asked = this.store.lastFinal("them");
-      const result = await this.assistant.ask({ mode, question, transcript, screenshot, asked }, this.settings, {
+      // A rewrite is about the shown answer, not whatever was said since.
+      const asked = reuse?.rewrite ? undefined : this.store.lastFinal("them");
+      const rewrite = reuse?.rewrite;
+      const result = await this.assistant.ask({ mode, question, transcript, screenshot, asked, rewrite }, this.settings, {
         onText: (delta) => {
           if (!current()) return;
           this.latency.firstToken(lat);

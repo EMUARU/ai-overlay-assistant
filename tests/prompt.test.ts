@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LENGTH_RULE, REWRITE_TASK, rewriteRequest, answerGist, ASKED_CHARS, buildSystemPrompt, buildUserContent, historyText, MEMORY_DIGEST_CHARS, memoryDigest, PRESETS } from "../src/prompt";
+import { LENGTH_RULE, lengthRule, REWRITE_TASK, REWRITE_TASK_CODING, rewriteRequest, answerGist, ASKED_CHARS, buildSystemPrompt, buildUserContent, historyText, MEMORY_DIGEST_CHARS, memoryDigest, PRESETS } from "../src/prompt";
 
 const base = { answerLanguage: "繁體中文", userContext: "", promptPreset: "interview" as const, customPrompt: "" };
 
@@ -165,33 +165,57 @@ describe("whole-session memory (#15)", () => {
 
 describe("answer length (#65)", () => {
   const base = { answerLanguage: "繁體中文", userContext: "", customPrompt: "" };
-  it("each mode remembers its own length; standard adds nothing", () => {
+  const text = (t: Parameters<typeof buildUserContent>[0]) =>
+    (buildUserContent(t).at(-1) as { text: string }).text;
+
+  it("each mode remembers its own length; standard adds nothing; never in the system prompt", () => {
     for (const preset of ["interview", "sales", "meeting", "custom"] as const) {
-      const std = buildSystemPrompt({ ...base, promptPreset: preset, modeOverrides: {} });
-      expect(std).not.toContain("回答長度：");
-      const short = buildSystemPrompt({ ...base, promptPreset: preset, modeOverrides: { [preset]: { answerLength: "short" } } });
-      expect(short).toContain(LENGTH_RULE.short);
-      expect(short).toContain("提詞卡");
-      expect(short).toContain("3–6 個口語關鍵詞");
-      expect(short).toContain("每句 25 字內");
-      const long = buildSystemPrompt({ ...base, promptPreset: preset, modeOverrides: { [preset]: { answerLength: "long" } } });
-      expect(long).toContain("400 字內");
+      const s = (answerLength: "short" | "standard" | "long") => ({ promptPreset: preset, modeOverrides: { [preset]: { answerLength } } });
+      expect(lengthRule(s("standard"), "assist")).toBe("");
+      expect(lengthRule(s("short"), "assist")).toBe(LENGTH_RULE.short);
+      expect(LENGTH_RULE.short).toContain("3–6 個口語關鍵詞");
+      expect(LENGTH_RULE.short).toContain("每句 25 字內");
+      expect(lengthRule(s("long"), "ask")).toContain("400 字內");
       // Another mode's choice doesn't leak in.
-      const other = buildSystemPrompt({ ...base, promptPreset: preset, modeOverrides: { [preset === "sales" ? "meeting" : "sales"]: { answerLength: "long" } } });
-      expect(other).not.toContain("回答長度：");
+      const other = { promptPreset: preset, modeOverrides: { [preset === "sales" ? "meeting" : "sales"]: { answerLength: "long" as const } } };
+      expect(lengthRule(other, "assist")).toBe("");
+      // The system prompt is the same for every length (cacheable, #67).
+      expect(buildSystemPrompt({ ...base, ...s("short") })).toBe(buildSystemPrompt({ ...base, ...s("standard") }));
     }
     // The technical-interview mode keeps its sections: no cue card, but 長 applies.
-    const coding = (answerLength: "short" | "long") =>
-      buildSystemPrompt({ ...base, promptPreset: "coding", modeOverrides: { coding: { answerLength } } });
-    expect(coding("short")).not.toContain("回答長度：");
-    expect(coding("short")).toContain("### 思路");
-    expect(coding("long")).toContain("回答長度：長");
+    expect(lengthRule({ promptPreset: "coding", modeOverrides: { coding: { answerLength: "short" } } }, "assist")).toBe("");
+    expect(lengthRule({ promptPreset: "coding", modeOverrides: { coding: { answerLength: "long" } } }, "assist")).toContain("回答長度：長");
+  });
+
+  it("the length applies to answers only: 摘要 and 反問 keep their own formats", () => {
+    const short = { promptPreset: "meeting" as const, modeOverrides: { meeting: { answerLength: "short" as const } } };
+    expect(lengthRule(short, "summary")).toBe("");
+    expect(lengthRule(short, "followup")).toBe("");
+    const answer = text({ mode: "assist", transcript: "x", lengthRule: lengthRule(short, "assist") });
+    expect(answer).toMatch(/<task>[\s\S]*提詞卡[\s\S]*<\/task>/);
+  });
+
+  it("a rewrite carries the answer it rewrites and its question; no length rule", () => {
+    const t = text({
+      mode: "ask",
+      transcript: "對方：那你怎麼做監控？",
+      lengthRule: LENGTH_RULE.long,
+      rewrite: { direction: "shorter", answer: "**用 Redis 做快取**\n- 讀多寫少", label: "回答｜介紹快取設計", coding: false },
+    });
+    expect(t).toContain(REWRITE_TASK.shorter);
+    expect(t).toContain("<answer>\n**用 Redis 做快取**\n- 讀多寫少\n</answer>");
+    expect(t).toContain("原本的題目：回答｜介紹快取設計");
+    expect(t).toContain("不要改答逐字稿裡更新的問題");
+    expect(t).not.toContain("回答長度：");
+    const coding = text({ mode: "ask", transcript: "", rewrite: { direction: "shorter", answer: "### 思路", label: "回答", coding: true } });
+    expect(coding).toContain(REWRITE_TASK_CODING.shorter);
+    expect(coding).toContain("小標題一字不改");
   });
 
   it("typed 短一點 / 詳細一點 are rewrite requests; real questions are not", () => {
-    for (const t of ["短一點", "再短一點", "簡短一點", "精簡點", "Shorter"]) expect(rewriteRequest(t), t).toBe("shorter");
-    for (const t of ["詳細一點", "再詳細一點", "展開", "長一點", "more detail"]) expect(rewriteRequest(t), t).toBe("longer");
-    for (const t of ["短期目標是什麼？", "詳細說明 CAP 定理", "怎麼展開這個專案"]) expect(rewriteRequest(t), t).toBeNull();
+    for (const t of ["短一點", "再短一點", "簡短一點", "精簡點", "Shorter", "說短一點", "短一點好嗎", "短一點？"]) expect(rewriteRequest(t), t).toBe("shorter");
+    for (const t of ["詳細一點", "再詳細一點", "展開", "長一點", "more detail", "講詳細一點", "詳細一點？"]) expect(rewriteRequest(t), t).toBe("longer");
+    for (const t of ["短期目標是什麼？", "詳細說明 CAP 定理", "怎麼展開這個專案", "簡單一點的方法是什麼", "長一點的版本"]) expect(rewriteRequest(t), t).toBeNull();
     expect(REWRITE_TASK.shorter).toContain("同一題");
     expect(REWRITE_TASK.longer).toContain("第一行不變");
   });
