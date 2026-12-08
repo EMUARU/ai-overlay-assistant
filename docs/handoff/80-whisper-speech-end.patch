@@ -1,0 +1,237 @@
+diff --git a/src-tauri/crates/overlay-core/src/stt.rs b/src-tauri/crates/overlay-core/src/stt.rs
+index ebaf789..f51150e 100644
+--- a/src-tauri/crates/overlay-core/src/stt.rs
++++ b/src-tauri/crates/overlay-core/src/stt.rs
+@@ -19,7 +19,10 @@ pub struct Transcript {
+     pub text: String,
+     /// `false` while the engine may still revise this text.
+     pub is_final: bool,
+-    /// Start of the audio this text covers, seconds since the stream began.
++    /// Seconds since the stream began. `start + duration` is where the speech
++    /// ended (used for latency, #36). `duration` is the audio the engine
++    /// processed; for Whisper it includes the VAD's trailing pause, so its
++    /// `start` is shifted back by that pause (and can be slightly negative).
+     pub start: f64,
+     pub duration: f64,
+     /// Local engines: seconds spent decoding this audio (for the real-time
+diff --git a/src-tauri/crates/overlay-core/src/stt_queue.rs b/src-tauri/crates/overlay-core/src/stt_queue.rs
+index 690621d..43de720 100644
+--- a/src-tauri/crates/overlay-core/src/stt_queue.rs
++++ b/src-tauri/crates/overlay-core/src/stt_queue.rs
+@@ -11,7 +11,8 @@
+ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+ use std::sync::mpsc::{Receiver, Sender, TryRecvError};
+ 
+-/// One finished utterance: 16 kHz samples and the sample index where it ended.
++/// One finished utterance: 16 kHz samples and the stream position (samples)
++/// where its speech ended, before the VAD's trailing silence (#36).
+ pub type Utterance = (Vec<f32>, usize);
+ 
+ /// Queued utterances are merged into one model run up to this length.
+diff --git a/src-tauri/crates/overlay-core/src/vad.rs b/src-tauri/crates/overlay-core/src/vad.rs
+index a47dae4..dcee22c 100644
+--- a/src-tauri/crates/overlay-core/src/vad.rs
++++ b/src-tauri/crates/overlay-core/src/vad.rs
+@@ -44,6 +44,17 @@ impl Default for VadConfig {
+     }
+ }
+ 
++/// A finished segment with where it sits in the stream (#36).
++#[derive(Debug, Clone, PartialEq)]
++pub struct Segment {
++    pub samples: Vec<f32>,
++    /// Stream position (samples since the first one pushed) of `samples[0]`.
++    pub start: u64,
++    /// Stream position right after the last frame that counted as speech:
++    /// excludes the trailing silence the segmenter waited for.
++    pub speech_end: u64,
++}
++
+ #[derive(Debug, Clone)]
+ pub struct Segmenter {
+     cfg: VadConfig,
+@@ -56,6 +67,10 @@ pub struct Segmenter {
+     in_speech: bool,
+     speech_frames: u32,
+     silence_frames: u32,
++    /// Samples run through `frame` so far.
++    pos: u64,
++    seg_start: u64,
++    speech_end: u64,
+ }
+ 
+ impl Segmenter {
+@@ -71,6 +86,9 @@ impl Segmenter {
+             in_speech: false,
+             speech_frames: 0,
+             silence_frames: 0,
++            pos: 0,
++            seg_start: 0,
++            speech_end: 0,
+             cfg,
+         }
+     }
+@@ -93,6 +111,16 @@ impl Segmenter {
+ 
+     /// Feed samples; returns every segment completed by them.
+     pub fn push(&mut self, samples: &[f32]) -> Vec<Vec<f32>> {
++        self.push_timed(samples).into_iter().map(|s| s.samples).collect()
++    }
++
++    /// End of stream: return the segment in progress, if it has enough speech.
++    pub fn flush(&mut self) -> Option<Vec<f32>> {
++        self.flush_timed().map(|s| s.samples)
++    }
++
++    /// Like `push`, with each segment's position in the stream.
++    pub fn push_timed(&mut self, samples: &[f32]) -> Vec<Segment> {
+         self.pending.extend_from_slice(samples);
+         let mut done = Vec::new();
+         let mut offset = 0;
+@@ -107,9 +135,10 @@ impl Segmenter {
+         done
+     }
+ 
+-    /// End of stream: return the segment in progress, if it has enough speech.
+-    pub fn flush(&mut self) -> Option<Vec<f32>> {
++    /// Like `flush`, with the segment's position in the stream.
++    pub fn flush_timed(&mut self) -> Option<Segment> {
+         let rest = std::mem::take(&mut self.pending);
++        self.pos += rest.len() as u64;
+         if self.in_speech {
+             self.segment.extend_from_slice(&rest);
+             return self.finish();
+@@ -137,11 +166,16 @@ impl Segmenter {
+         speech
+     }
+ 
+-    fn frame(&mut self, frame: &[f32]) -> Option<Vec<f32>> {
++    fn frame(&mut self, frame: &[f32]) -> Option<Segment> {
+         let speech = self.is_speech(frame);
++        self.pos += frame.len() as u64;
++        if speech {
++            self.speech_end = self.pos;
++        }
+         if !self.in_speech {
+             if speech {
+                 self.in_speech = true;
++                self.seg_start = self.pos - (frame.len() + self.pre_roll.len()) as u64;
+                 self.segment.clear();
+                 self.segment.extend(self.pre_roll.drain(..));
+                 self.segment.extend_from_slice(frame);
+@@ -172,6 +206,7 @@ impl Segmenter {
+             // Cut here and keep listening: the speaker has not paused.
+             let seg = self.finish();
+             self.in_speech = true;
++            self.seg_start = self.pos;
+             self.speech_frames = 0;
+             self.silence_frames = 0;
+             return seg;
+@@ -179,9 +214,14 @@ impl Segmenter {
+         None
+     }
+ 
+-    fn finish(&mut self) -> Option<Vec<f32>> {
++    fn finish(&mut self) -> Option<Segment> {
+         self.in_speech = false;
+-        let seg = std::mem::take(&mut self.segment);
++        let samples = std::mem::take(&mut self.segment);
++        let seg = Segment {
++            start: self.seg_start,
++            speech_end: self.speech_end.max(self.seg_start),
++            samples,
++        };
+         let enough = self.speech_frames >= self.ms_to_frames(self.cfg.min_speech_ms);
+         self.speech_frames = 0;
+         self.silence_frames = 0;
+@@ -362,4 +402,42 @@ mod tests {
+         }
+         assert_eq!(whole, pieces);
+     }
++
++    #[test]
++    fn segment_reports_where_speech_ended_not_the_silence_after_it() {
++        let mut s = Segmenter::new(VadConfig::default());
++        let mut segs = s.push_timed(&silence(1_000));
++        segs.extend(s.push_timed(&speech(1_200)));
++        segs.extend(s.push_timed(&silence(1_000)));
++        assert_eq!(segs.len(), 1);
++        let seg = &segs[0];
++        let frame = 16_000 * VadConfig::default().frame_ms as u64 / 1000;
++        // Speech ran from 1.0 s to 2.2 s; the segment closed ~0.7 s later.
++        assert!(seg.speech_end.abs_diff(35_200) <= frame, "{}", seg.speech_end);
++        // The segment itself still holds the ~0.7 s of silence (Whisper needs no less).
++        let tail = seg.start + seg.samples.len() as u64 - seg.speech_end;
++        assert!((700 * 16..=700 * 16 + 2 * frame).contains(&tail), "{tail}");
++        assert!(
++            seg.start <= 16_000 && seg.start + 16 * VadConfig::default().pre_roll_ms as u64 >= 16_000 - frame
++        );
++    }
++
++    #[test]
++    fn positions_continue_across_segments_and_cuts() {
++        let mut s = Segmenter::new(VadConfig::default());
++        let mut segs = s.push_timed(&speech(600));
++        segs.extend(s.push_timed(&silence(1_000)));
++        segs.extend(s.push_timed(&speech(16_000)));
++        segs.extend(s.flush_timed());
++        assert!(segs.len() >= 3, "{}", segs.len());
++        for w in segs.windows(2) {
++            assert!(w[1].start >= w[0].start + w[0].samples.len() as u64 - 16 * 300);
++        }
++        let cut = &segs[1];
++        assert_eq!(
++            cut.speech_end,
++            cut.start + cut.samples.len() as u64,
++            "a length cut has no silence tail"
++        );
++    }
+ }
+diff --git a/src-tauri/crates/overlay-core/src/whisper.rs b/src-tauri/crates/overlay-core/src/whisper.rs
+index bf097e2..26bc402 100644
+--- a/src-tauri/crates/overlay-core/src/whisper.rs
++++ b/src-tauri/crates/overlay-core/src/whisper.rs
+@@ -293,22 +293,25 @@ pub fn run_blocking(
+     std::thread::scope(|scope| {
+         scope.spawn(move || {
+             let mut segmenter = Segmenter::new(VadConfig::default());
+-            let mut consumed = 0usize;
+             while let Some(chunk) = audio.blocking_recv() {
+                 // Sensitivity can change while listening.
+                 segmenter.set_min_rms(tuning.min_rms.get());
+-                consumed += chunk.len();
+-                let segments = segmenter.push(&chunk);
++                let segments = segmenter.push_timed(&chunk);
+                 // Show the real threshold on the meter (it rises with noise).
+                 tuning.threshold.set(segmenter.threshold());
++                // Positions count the samples received, which is what the
++                // capture clock records: the latency is measured from the end
++                // of the speech, not from when the VAD's pause wait ran out.
+                 for seg in segments {
+-                    if !stt_queue::enqueue(&seg_tx, gate, high_priority, (seg, consumed)) {
++                    let end = seg.speech_end as usize;
++                    if !stt_queue::enqueue(&seg_tx, gate, high_priority, (seg.samples, end)) {
+                         return;
+                     }
+                 }
+             }
+-            if let Some(seg) = segmenter.flush() {
+-                stt_queue::enqueue(&seg_tx, gate, high_priority, (seg, consumed));
++            if let Some(seg) = segmenter.flush_timed() {
++                let end = seg.speech_end as usize;
++                stt_queue::enqueue(&seg_tx, gate, high_priority, (seg.samples, end));
+             }
+         });
+         let mut slow_segments = 0u32;
+@@ -320,8 +323,10 @@ pub fn run_blocking(
+             high_priority,
+             || std::thread::sleep(Duration::from_millis(30)),
+             |seg, end| {
++                // `duration` is all the audio decoded (for the real-time factor);
++                // `start + duration` is where the speech ended (for latency).
+                 let duration = seg.len() as f64 / 16_000.0;
+-                let start = end.saturating_sub(seg.len()) as f64 / 16_000.0;
++                let start = end as f64 / 16_000.0 - duration;
+                 // Visible feedback: speech was heard and is being transcribed.
+                 on_event(SttEvent::Transcript(Transcript {
+                     text: TRANSCRIBING.into(),
