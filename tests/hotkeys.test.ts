@@ -13,7 +13,7 @@ describe("hotkeys mirror the backend", () => {
     for (const [action, combo] of Object.entries(DEFAULT_HOTKEYS)) {
       expect(body, action).toContain(`${snake(action)}: "${combo}".into()`);
     }
-    expect(Object.keys(DEFAULT_HOTKEYS)).toHaveLength(17);
+    expect(Object.keys(DEFAULT_HOTKEYS)).toHaveLength(19);
   });
 
   it("labels equal label() in src-tauri/src/hotkeys.rs", () => {

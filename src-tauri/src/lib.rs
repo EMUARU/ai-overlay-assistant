@@ -45,6 +45,9 @@ pub struct AppState {
     pub(crate) frontend_ready: AtomicBool,
     /// Hotkeys another program holds (they are skipped), for the UI.
     hotkey_warning: Mutex<Option<String>>,
+    /// All global hotkeys are off while a hotkey field in Settings is being
+    /// recorded, so pressing a combo records it instead of running it.
+    hotkeys_suspended: AtomicBool,
     /// Set when the settings file was corrupt and moved aside at startup.
     settings_backup: Mutex<Option<PathBuf>>,
     /// Hotkeys moved to the UX §9.2a scheme at this start (shown once).
@@ -418,7 +421,11 @@ fn toggle_listening(app: &AppHandle) {
 fn on_hotkey(app: &AppHandle, action: HotkeyAction) {
     match action {
         HotkeyAction::ToggleOverlay => toggle_overlay(app),
-        HotkeyAction::Assist | HotkeyAction::Summary | HotkeyAction::Followup => {
+        HotkeyAction::Assist
+        | HotkeyAction::Summary
+        | HotkeyAction::Followup
+        | HotkeyAction::Shorter
+        | HotkeyAction::Longer => {
             show_overlay(app, false);
             let _ = app.emit("hotkey", action);
         }
@@ -444,15 +451,23 @@ fn on_hotkey(app: &AppHandle, action: HotkeyAction) {
     }
 }
 
+/// No lock here: the global-shortcut plugin runs register/unregister on the
+/// main thread and blocks off-main callers until it does, so a mutex held
+/// across it can deadlock with main-thread commands (PR 81 review). A rare
+/// suspend/start-listening race remains; see docs/HANDOFF.md.
 /// Register the hotkeys for the current state: "only while listening" keys
 /// only while listening (UX §9.2a), so other programs get them back.
 /// Err only when they don't parse; a combo another program holds is skipped
 /// (the rest still work) and reported in the Ok value.
 fn register_hotkeys(app: &AppHandle, settings: &Settings, listening: bool) -> Result<Option<String>, String> {
     let parsed = hotkeys::parse_all(&settings.hotkeys).map_err(|e| e.join("；"))?;
-    let active = hotkeys::active(settings, &parsed, listening);
-    let gs = app.global_shortcut();
     let state = app.state::<AppState>();
+    let active = if state.hotkeys_suspended.load(Ordering::SeqCst) {
+        Vec::new()
+    } else {
+        hotkeys::active(settings, &parsed, listening)
+    };
+    let gs = app.global_shortcut();
     let _ = gs.unregister_all();
     let (map, warning) = hotkeys::register_each(&settings.hotkeys, &active, |s| gs.register(s));
     *state.shortcuts.lock().map_err(|_| "狀態鎖定失敗")? = map;
@@ -461,6 +476,18 @@ fn register_hotkeys(app: &AppHandle, settings: &Settings, listening: bool) -> Re
 }
 
 // ---- commands ------------------------------------------------------------------
+
+/// Settings: a hotkey field got (true) or lost (false) focus. While true no
+/// global hotkey is registered, so the field receives the keys (#65 review:
+/// recording Ctrl+Shift+Alt+… while listening ran the action instead).
+#[tauri::command]
+fn set_hotkeys_suspended(app: AppHandle, state: State<AppState>, suspended: bool) -> Result<(), String> {
+    if state.hotkeys_suspended.swap(suspended, Ordering::SeqCst) == suspended {
+        return Ok(());
+    }
+    let settings = state.settings.lock().map_err(|_| "狀態鎖定失敗")?.clone();
+    register_hotkeys(&app, &settings, is_listening(&state)).map(|_| ())
+}
 
 #[tauri::command]
 fn get_settings(state: State<AppState>) -> Result<Settings, String> {
@@ -787,6 +814,7 @@ pub fn run() {
                 downloading: AtomicBool::new(false),
                 frontend_ready: AtomicBool::new(false),
                 hotkey_warning: Mutex::new(None),
+                hotkeys_suspended: AtomicBool::new(false),
                 settings_backup: Mutex::new(loaded.backup),
                 hotkeys_migrated: loaded.hotkeys_migrated,
                 stealth_item: Mutex::new(None),
@@ -851,6 +879,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_settings,
             save_settings,
+            set_hotkeys_suspended,
             secret_status,
             set_secret,
             get_anthropic_key,

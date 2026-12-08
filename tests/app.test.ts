@@ -164,7 +164,7 @@ describe("App", () => {
     $("#btn-settings").click();
     await vi.waitFor(() => expect($("#settings-view").hidden).toBe(false));
     expect($("#main-view").hidden).toBe(true);
-    expect(document.querySelectorAll("#hotkey-fields input:not([type=checkbox])")).toHaveLength(17);
+    expect(document.querySelectorAll("#hotkey-fields input:not([type=checkbox])")).toHaveLength(19);
     await vi.waitFor(() => expect($("#app-version").textContent).toBe("版本 0.2.0"));
     await vi.waitFor(() => expect(($("#output-device") as HTMLSelectElement).options.length).toBe(3));
     expect($("#output-device").textContent).toContain("Windows 預設（喇叭 (Realtek)）");
@@ -1429,6 +1429,115 @@ describe("latency diagnostics (#36)", () => {
   it("the meeting screen shows no latency numbers (UX rule: no metrics in the meeting UI)", async () => {
     await setup();
     expect($("#main-view").textContent).not.toMatch(/p50|延遲|秒/);
+  });
+});
+
+describe("shorter / longer and answer length (#65)", () => {
+  it("the shorter key rewrites the answer on screen with the same screenshot, no new capture", async () => {
+    const { emit, backend, requests } = await setup();
+    emit("transcript", { speaker: "them", text: "介紹一下你自己", isFinal: true, start: 0, duration: 1 });
+    emit("hotkey", "assist");
+    await vi.waitFor(() => expect($("#btn-stop").hidden).toBe(true));
+    expect(backend.captureScreen).toHaveBeenCalledOnce();
+    // The other side moves on before the user presses shorter.
+    emit("transcript", { speaker: "them", text: "那你的缺點呢", isFinal: true, start: 2, duration: 1 });
+    emit("hotkey", "shorter");
+    await vi.waitFor(() => expect(requests).toHaveLength(2));
+    await vi.waitFor(() => expect($("#btn-stop").hidden).toBe(true));
+    expect(backend.captureScreen).toHaveBeenCalledOnce(); // reused, not captured again
+    const msgs = requests[1].body.messages;
+    const now = msgs.at(-1).content;
+    expect(now[0].source.data).toBe("SU1H");
+    const task = now.at(-1).text as string;
+    expect(task).toContain("裡的回答改短");
+    expect(task).toMatch(/<answer>\n[\s\S]+\n<\/answer>/); // the answer being rewritten is in the request
+    expect($("#history-pos").title).toContain("改短｜");
+    // Memory keeps one version per question: the rewrite replaced the answer.
+    emit("hotkey", "assist");
+    await vi.waitFor(() => expect(requests).toHaveLength(3));
+    const third = requests[2].body.messages;
+    expect(third).toHaveLength(3); // one earlier pair + this turn
+    expect(third[0].content).toBe("［回答］對方：介紹一下你自己（附截圖）");
+    expect(JSON.stringify(third)).not.toContain("改短");
+  });
+
+  it("rewriting an older answer (browsed with , / .) targets that answer", async () => {
+    const { emit, requests } = await setup();
+    emit("hotkey", "assist");
+    await vi.waitFor(() => expect($("#btn-stop").hidden).toBe(true));
+    emit("hotkey", "followup");
+    await vi.waitFor(() => expect($("#history-pos").textContent).toBe("2/2"));
+    emit("hotkey", "prevAnswer");
+    expect($("#history-pos").textContent).toBe("1/2");
+    emit("hotkey", "longer");
+    await vi.waitFor(() => expect(requests).toHaveLength(3));
+    const task = requests[2].body.messages.at(-1).content.at(-1).text as string;
+    expect(task).toContain("裡的回答展開");
+    expect(task).toContain("原本的題目：回答");
+    expect(task).not.toContain("原本的題目：反問");
+  });
+
+  it("typing 詳細一點 expands the last answer; with no answer yet it is just a question", async () => {
+    const { requests } = await setup();
+    const ask = async (q: string) => {
+      ($("#prompt") as HTMLInputElement).value = q;
+      $("#ask").dispatchEvent(new Event("submit", { cancelable: true }));
+    };
+    await ask("詳細一點");
+    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0].body.messages.at(-1).content.at(-1).text).toContain("<task>\n詳細一點");
+    await vi.waitFor(() => expect($("#btn-stop").hidden).toBe(true));
+    await ask("詳細一點");
+    await vi.waitFor(() => expect(requests).toHaveLength(2));
+    expect(requests[1].body.messages.at(-1).content.at(-1).text).toContain("裡的回答展開");
+  });
+
+  it("the length setting is saved for the current mode and goes with answers, not 摘要", async () => {
+    const { app, backend, requests } = await setup();
+    await app.openSettings();
+    const sel = document.querySelector<HTMLSelectElement>('select[name="answerLength"]')!;
+    expect(sel.value).toBe("standard");
+    sel.value = "short";
+    sel.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalled());
+    const saved = (backend.saveSettings as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0] as Settings;
+    expect(saved.modeOverrides.interview).toEqual({ answerLength: "short" });
+    app.closeSettings();
+    $("#actions [data-mode=assist]").click();
+    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0].body.messages.at(-1).content.at(-1).text).toContain("回答長度：短");
+    expect(requests[0].body.system[0].text).not.toContain("回答長度：");
+    await vi.waitFor(() => expect($("#btn-stop").hidden).toBe(true));
+    $("#actions [data-mode=summary]").click();
+    await vi.waitFor(() => expect(requests).toHaveLength(2));
+    const summary = requests[1].body.messages.at(-1).content.at(-1).text as string;
+    expect(summary).toContain("待辦事項");
+    expect(summary).not.toContain("回答長度：");
+  });
+});
+
+describe("recording a hotkey in Settings (#65 real-machine feedback)", () => {
+  it("global hotkeys are off while a hotkey field has focus, so the combo is recorded", async () => {
+    const { app, backend } = await setup();
+    await app.openSettings();
+    const input = document.querySelector<HTMLInputElement>('input[name="hotkey.shorter"]')!;
+    input.focus();
+    expect(backend.setHotkeysSuspended).toHaveBeenLastCalledWith(true);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "S", code: "KeyS", ctrlKey: true, shiftKey: true, altKey: true }));
+    expect(input.value).toBe("Ctrl+Alt+Shift+S");
+    input.blur();
+    expect(backend.setHotkeysSuspended).toHaveBeenLastCalledWith(false);
+    input.focus();
+    app.closeSettings(); // leaving with the field focused brings them back too
+    expect(backend.setHotkeysSuspended).toHaveBeenLastCalledWith(false);
+  });
+
+  it("starts with hotkeys on; shorter with no answer yet says so", async () => {
+    const { emit, backend, requests } = await setup();
+    expect(backend.setHotkeysSuspended).toHaveBeenCalledWith(false);
+    emit("hotkey", "shorter");
+    expect($("#banner").textContent).toContain("還沒有回答可以改短");
+    expect(requests).toHaveLength(0);
   });
 });
 

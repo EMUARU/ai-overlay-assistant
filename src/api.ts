@@ -29,6 +29,8 @@ export interface Backend {
   stopLevelTest(): Promise<void>;
   /** The GPU local Whisper would use; null without one (or in a CPU-only build). */
   detectGpu(): Promise<string | null>;
+  /** Turn all global hotkeys off while a hotkey field is being recorded. */
+  setHotkeysSuspended(suspended: boolean): Promise<void>;
   uiState(): Promise<UiState>;
   setClickThrough(enabled: boolean): Promise<void>;
   whisperModels(): Promise<ModelStatus[]>;
@@ -60,6 +62,7 @@ export const tauriBackend: Backend = {
   startLevelTest: (outputDevice, inputDevice) => invoke("start_level_test", { outputDevice, inputDevice }),
   stopLevelTest: () => invoke("stop_level_test"),
   detectGpu: () => invoke("detect_gpu"),
+  setHotkeysSuspended: (suspended) => invoke("set_hotkeys_suspended", { suspended }),
   uiState: () => invoke("ui_state"),
   setClickThrough: (enabled) => invoke("set_click_through", { enabled }),
   whisperModels: () => invoke("whisper_models"),

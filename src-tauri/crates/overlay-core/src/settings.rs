@@ -68,6 +68,8 @@ pub struct Hotkeys {
     pub toggle_listening: String,
     pub toggle_overlay: String,
     pub toggle_stealth: String,
+    pub shorter: String,
+    pub longer: String,
 }
 
 impl Default for Hotkeys {
@@ -90,6 +92,9 @@ impl Default for Hotkeys {
             toggle_listening: "Ctrl+Shift+Alt+A".into(),
             toggle_overlay: "Ctrl+Shift+Alt+H".into(),
             toggle_stealth: "Ctrl+Shift+Alt+P".into(),
+            // Minus / plus: rewrite the last answer shorter / longer (#65).
+            shorter: "Ctrl+Shift+Alt+Minus".into(),
+            longer: "Ctrl+Shift+Alt+Equal".into(),
         }
     }
 }
@@ -115,6 +120,8 @@ pub enum HotkeyAction {
     ToggleListening,
     ToggleOverlay,
     ToggleStealth,
+    Shorter,
+    Longer,
 }
 
 impl HotkeyAction {
@@ -132,7 +139,7 @@ impl HotkeyAction {
 pub const HOTKEY_SCHEME: u32 = 2;
 
 impl Hotkeys {
-    pub fn entries(&self) -> [(HotkeyAction, &str); 17] {
+    pub fn entries(&self) -> [(HotkeyAction, &str); 19] {
         use HotkeyAction::*;
         [
             (Assist, &self.assist),
@@ -152,6 +159,8 @@ impl Hotkeys {
             (ToggleListening, &self.toggle_listening),
             (ToggleOverlay, &self.toggle_overlay),
             (ToggleStealth, &self.toggle_stealth),
+            (Shorter, &self.shorter),
+            (Longer, &self.longer),
         ]
     }
 
@@ -175,6 +184,8 @@ impl Hotkeys {
             ToggleListening => &mut self.toggle_listening,
             ToggleOverlay => &mut self.toggle_overlay,
             ToggleStealth => &mut self.toggle_stealth,
+            Shorter => &mut self.shorter,
+            Longer => &mut self.longer,
         }
     }
 
@@ -244,7 +255,40 @@ impl Hotkeys {
         }
         changed
     }
+
+    /// Actions added after a file was saved take their defaults (serde
+    /// `default`); if a key the user picked for another action already uses
+    /// that default, the new action gets a free key instead, so validation
+    /// never discards the file. Returns true when anything changed.
+    fn free_added_defaults(&mut self, added: &[HotkeyAction]) -> bool {
+        let mut changed = false;
+        for &action in added {
+            let mine = normalize_hotkey(self.get_mut(action));
+            let clash = self
+                .entries()
+                .iter()
+                .any(|(a, c)| *a != action && normalize_hotkey(c) == mine);
+            if !clash {
+                continue;
+            }
+            let free = (1..=12).map(|n| format!("Ctrl+Shift+Alt+F{n}")).find(|f| {
+                !self
+                    .entries()
+                    .iter()
+                    .any(|(_, c)| normalize_hotkey(c) == normalize_hotkey(f))
+            });
+            if let Some(f) = free {
+                *self.get_mut(action) = f;
+                changed = true;
+            }
+        }
+        changed
+    }
 }
+
+/// Hotkey actions added after scheme 2 (#65): files without them load with
+/// the defaults, moved aside on a clash.
+const ADDED_ACTIONS: &[HotkeyAction] = &[HotkeyAction::Shorter, HotkeyAction::Longer];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -310,10 +354,21 @@ pub struct Settings {
     pub mode_overrides: std::collections::BTreeMap<String, ModeOverride>,
 }
 
+/// Answer length per mode (#65); the prompt adds a rule for short / long.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AnswerLength {
+    Short,
+    Standard,
+    Long,
+}
+
 /// One mode's user overrides (UX §9.3). `None` = the mode's default.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ModeOverride {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answer_length: Option<AnswerLength>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_answer: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -554,6 +609,7 @@ pub fn load(path: &Path) -> Loaded {
             hotkeys_migrated = s.hotkeys.migrate_to_scheme_2();
             s.hotkey_scheme = HOTKEY_SCHEME;
         }
+        s.hotkeys.free_added_defaults(ADDED_ACTIONS);
         // The global auto-answer switch becomes the current mode's value.
         if s.mode_overrides.is_empty() && s.auto_answer != mode_defaults(&s.prompt_preset).0 {
             s.mode_overrides.insert(
@@ -881,6 +937,43 @@ mod tests {
         };
         save(&path, &done).unwrap();
         assert!(load(&path).settings.setup_completed);
+    }
+
+    #[test]
+    fn file_from_before_answer_length_loads_with_new_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut old = serde_json::to_value(Settings::default()).unwrap();
+        let hk = old["hotkeys"].as_object_mut().unwrap();
+        hk.remove("shorter");
+        hk.remove("longer");
+        // The user had put "clear" on the key that is now "shorter"'s default.
+        hk.insert("clearSession".into(), "Ctrl+Shift+Alt+Minus".into());
+        std::fs::write(&path, old.to_string()).unwrap();
+        let l = load(&path);
+        assert!(l.backup.is_none(), "must not discard the file");
+        let h = &l.settings.hotkeys;
+        assert_eq!(h.clear_session, "Ctrl+Shift+Alt+Minus", "the user's key stays");
+        assert_eq!(h.shorter, "Ctrl+Shift+Alt+F1", "the new action moves aside");
+        assert_eq!(h.longer, "Ctrl+Shift+Alt+Equal");
+        assert!(l.settings.validate().is_ok());
+    }
+
+    #[test]
+    fn answer_length_round_trips_per_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        write_old(&path, |v| {
+            v["modeOverrides"] = serde_json::json!({ "coding": { "answerLength": "short" } });
+        });
+        let s = load(&path).settings;
+        assert_eq!(
+            s.mode_overrides["coding"].answer_length,
+            Some(AnswerLength::Short)
+        );
+        save(&path, &s).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains(r#""answerLength": "short""#) || text.contains(r#""answerLength":"short""#));
     }
 
     #[test]

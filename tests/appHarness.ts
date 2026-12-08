@@ -37,6 +37,7 @@ export function fakeBackend(overrides: Partial<Backend> = {}) {
     startLevelTest: vi.fn(async () => {}),
     stopLevelTest: vi.fn(async () => {}),
     detectGpu: vi.fn(async () => null),
+    setHotkeysSuspended: vi.fn(async () => {}),
     uiState: vi.fn(async () => ({ listening: false, clickThrough: false, settingsBackup: null })),
     setClickThrough: vi.fn(async () => {}),
     whisperModels: vi.fn(async () => [

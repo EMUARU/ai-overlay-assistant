@@ -23,6 +23,8 @@ export const HOTKEY_LABELS: Record<HotkeyAction, string> = {
   toggleListening: "開始 / 停止聆聽",
   toggleOverlay: "顯示 / 隱藏視窗",
   toggleStealth: "隱身開 / 關",
+  shorter: "上一個回答改短",
+  longer: "上一個回答展開",
 };
 
 /** Same as `Hotkeys::default()` in settings.rs. */
@@ -44,6 +46,8 @@ export const DEFAULT_HOTKEYS: Hotkeys = {
   toggleListening: "Ctrl+Shift+Alt+A",
   toggleOverlay: "Ctrl+Shift+Alt+H",
   toggleStealth: "Ctrl+Shift+Alt+P",
+  shorter: "Ctrl+Shift+Alt+Minus",
+  longer: "Ctrl+Shift+Alt+Equal",
 };
 
 /** Always registered by default; the rest only while listening (`listening_only_by_default`). */
@@ -131,5 +135,7 @@ export function displayHotkey(combo: string): string {
   return combo
     .replace(/Comma$/, ",")
     .replace(/Period$/, ".")
+    .replace(/Minus$/, "-")
+    .replace(/Equal$/, "=")
     .replace(/Arrow(Up|Down|Left|Right)$/, (_, d: string) => ({ Up: "↑", Down: "↓", Left: "←", Right: "→" })[d] ?? d);
 }
