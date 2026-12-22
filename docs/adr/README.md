@@ -19,5 +19,6 @@
 | [0012](0012-local-document-extraction.md) | 履歷 / 職缺在本機用純 Rust 函式庫抽文字 | 已採用 |
 | [0013](0013-second-opinion-small-model.md) | 規則拿不準時可選擇請 Haiku 再判斷一次（預設關閉） | 已採用 |
 | [0014](0014-knowledge-base-storage.md) | 知識庫切段後存成本機 JSON，不加密、不用資料庫 | 已採用 |
+| [0015](0015-live-translation.md) | 即時翻譯用 Claude Haiku，不用語音供應商（預設關閉） | 已採用 |
 
 新的 ADR 從 [0000-template.md](0000-template.md) 複製。

@@ -22,6 +22,8 @@ export const TEST_SETTINGS: Settings = {
   autoAnswerDelayMs: 1200,
   autoAnswerSecondOpinion: false,
   showSources: false,
+  translate: false,
+  translateTo: "zh-TW",
   userNames: "",
   opacity: 0.85,
   fontSize: 13,

@@ -219,4 +219,4 @@ graph LR
 
 - ~~Q1 精簡模式的快捷鍵~~：已決定（2026-12-06 使用者核准）`Ctrl+Alt+C`，寫入 SPEC F2；設定精靈開啟條件同日核准，寫入 SPEC F9.15。
 - ~~Q2 #14 是否允許在規則判斷不確定時呼叫小模型（Haiku）二次判斷？~~：已決定（#69，[ADR 0013](../adr/0013-second-opinion-small-model.md)）可選擇開啟，預設關閉。
-- Q3 #20 翻譯用 Claude 還是 Deepgram 的翻譯功能？影響費用與資料流，開工前由架構師評估。
+- Q3 #20 翻譯用 Claude 還是 Deepgram 的翻譯功能？→ 已決定（ADR 0015）：用 Claude Haiku，Deepgram 即時辨識沒有翻譯功能。

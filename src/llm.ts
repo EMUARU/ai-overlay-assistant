@@ -1,11 +1,12 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { buildSecondOpinion, buildSystemPrompt, buildUserContent, earlierTranscriptMessages, historyText, lengthRule, memoryDigest, type MemoryTurn, type SecondOpinionInput, type TurnInput } from "./prompt";
 import { splitSources } from "./sources";
+import { buildTranslation, readTranslation, TRANSLATE_TIMEOUT_MS, type TranslateInput } from "./translate";
 import type { Mode, Settings } from "./types";
 import { UsageMeter } from "./usage";
 
-/** Small, fast model for the yes/no check of an unsure question (#69, ADR 0013). */
-export const SECOND_OPINION_MODEL = "claude-haiku-5-5";
+/** Small, fast model: yes/no check of an unsure question (#69, ADR 0013), live translation (#20, ADR 0015). */
+export const SMALL_MODEL = "claude-haiku-5-5";
 /** Later than this, the rules decide: the other side is waiting. */
 export const SECOND_OPINION_TIMEOUT_MS = 1200;
 
@@ -198,23 +199,8 @@ export class Assistant {
     });
     const { system, content } = buildSecondOpinion(input);
     const ask = async (): Promise<boolean | null> => {
-      const client = await this.getClient();
-      const message = await client.messages.create(
-        {
-          model: SECOND_OPINION_MODEL,
-          max_tokens: 10,
-          thinking: { type: "disabled" },
-          output_config: { effort: "low" },
-          system,
-          messages: [{ role: "user", content }],
-        },
-        { signal: controller.signal, maxRetries: 0, ...workspaceOptions(settings) },
-      );
-      this.lastContact = this.now();
-      this.usage.add(SECOND_OPINION_MODEL, message.model, message.usage, true);
-      if (message.stop_reason === "refusal") return null;
-      const reply = message.content.map((b) => (b.type === "text" ? b.text : "")).join("");
-      const word = /^\W*(yes|no)\b/i.exec(reply)?.[1].toLowerCase();
+      const reply = await this.askSmall(system, content, 10, settings, { signal: controller.signal, maxRetries: 0 });
+      const word = /^\W*(yes|no)\b/i.exec(reply ?? "")?.[1].toLowerCase();
       return word ? word === "yes" : null;
     };
     try {
@@ -222,6 +208,49 @@ export class Assistant {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /**
+   * Translate one transcript line (#20, ADR 0015). Leaves a running answer
+   * alone. Empty when there is nothing to show: the line is in the target
+   * language already, or the reply was refused or cut off.
+   */
+  async translate(line: TranslateInput, settings: Settings, signal: AbortSignal): Promise<string> {
+    const { system, content } = buildTranslation(line, settings.translateTo);
+    // A line is at most a few hundred characters; twice that in tokens is plenty.
+    const maxTokens = 200 + line.text.length * 2;
+    try {
+      const reply = await this.askSmall(system, content, maxTokens, settings, { signal, maxRetries: 1, timeout: TRANSLATE_TIMEOUT_MS });
+      return readTranslation(reply ?? "", line.text);
+    } catch (err) {
+      throw new AssistantError(describeError(err));
+    }
+  }
+
+  /** One short request to the small model, beside any running answer. `null` = refused or cut off. */
+  private async askSmall(
+    system: string,
+    content: string,
+    maxTokens: number,
+    settings: Settings,
+    options: { signal: AbortSignal; maxRetries: number; timeout?: number },
+  ): Promise<string | null> {
+    const client = await this.getClient();
+    const message = await client.messages.create(
+      {
+        model: SMALL_MODEL,
+        max_tokens: maxTokens,
+        thinking: { type: "disabled" },
+        output_config: { effort: "low" },
+        system,
+        messages: [{ role: "user", content }],
+      },
+      { ...options, ...workspaceOptions(settings) },
+    );
+    this.lastContact = this.now();
+    this.usage.add(SMALL_MODEL, message.model, message.usage, true);
+    if (message.stop_reason === "refusal" || message.stop_reason === "max_tokens") return null;
+    return message.content.map((b) => (b.type === "text" ? b.text : "")).join("");
   }
 
   /**

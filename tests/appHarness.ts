@@ -91,6 +91,6 @@ export async function setup(overrides: Partial<Backend> = {}, chunks = ["**å»ºè­
   });
   await app.init();
   app.auto.setDelay(0);
-  return { app, backend, emit, requests: f.requests, lookups: lookups.requests, copied };
+  return { app, assistant, backend, emit, requests: f.requests, lookups: lookups.requests, copied };
 }
 

@@ -29,6 +29,9 @@ pub fn deepgram_supports(model: &str, stt_language: &str) -> Option<bool> {
         .map(|(_, langs)| langs.contains(&stt_language))
 }
 
+/// Languages the live translation offers (#20); names are in `src/translate.ts`.
+pub const TRANSLATE_LANGUAGES: &[&str] = &["zh-TW", "zh-CN", "en", "ja", "ko"];
+
 /// Built-in answer styles; the instructions for each live in the frontend (`src/prompt.ts`).
 pub const PROMPT_PRESETS: &[&str] = &["interview", "coding", "sales", "meeting", "custom"];
 
@@ -345,6 +348,11 @@ pub struct Settings {
     /// List the knowledge base passages an answer used below it (#53). Off by
     /// default: in a meeting it is noise.
     pub show_sources: bool,
+    /// Translate what the other side says, below each finished line (#20). Off
+    /// by default: every line goes to Claude once more.
+    pub translate: bool,
+    /// Language to translate into: one of `TRANSLATE_LANGUAGES`.
+    pub translate_to: String,
     /// What others call the user (separated by `、` or commas): a question that
     /// names someone else is not answered automatically (#66).
     pub user_names: String,
@@ -463,6 +471,8 @@ impl Default for Settings {
             auto_answer_delay_ms: 1_200,
             auto_answer_second_opinion: false,
             show_sources: false,
+            translate: false,
+            translate_to: "zh-TW".into(),
             user_names: String::new(),
             opacity: 0.85,
             font_size: 13,
@@ -578,6 +588,9 @@ impl Settings {
         }
         if self.answer_language.trim().is_empty() {
             errors.push("回答語言不可為空".into());
+        }
+        if !TRANSLATE_LANGUAGES.contains(&self.translate_to.as_str()) {
+            errors.push(format!("不支援的翻譯語言：{}", self.translate_to));
         }
         let mut seen: Vec<(String, HotkeyAction)> = Vec::new();
         for (action, combo) in self.hotkeys.entries() {
@@ -816,6 +829,22 @@ mod tests {
     }
 
     #[test]
+    fn only_known_translation_languages_are_accepted() {
+        for lang in TRANSLATE_LANGUAGES {
+            let s = Settings {
+                translate_to: (*lang).into(),
+                ..Settings::default()
+            };
+            assert!(s.validate().is_ok(), "{lang}");
+        }
+        let s = Settings {
+            translate_to: "xx".into(),
+            ..Settings::default()
+        };
+        assert!(s.validate().is_err());
+    }
+
+    #[test]
     fn serializes_camel_case_and_round_trips() {
         let s = Settings::default();
         let json = serde_json::to_value(&s).unwrap();
@@ -827,6 +856,8 @@ mod tests {
         assert_eq!(json["autoAnswerDelayMs"], 1200);
         assert_eq!(json["autoAnswerSecondOpinion"], false);
         assert_eq!(json["showSources"], false);
+        assert_eq!(json["translate"], false);
+        assert_eq!(json["translateTo"], "zh-TW");
         assert_eq!(json["userNames"], "");
         assert_eq!(json["fontSize"], 13);
         assert_eq!(json["anthropicWorkspaceId"], "");
