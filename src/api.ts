@@ -26,7 +26,8 @@ export interface Backend {
   getAnthropicKey(): Promise<string | null>;
   captureScreen(): Promise<Screenshot>;
   audioDevices(): Promise<DeviceList>;
-  startListening(): Promise<void>;
+  /** `micOnly`: only the microphone, also when the settings leave it off (mock interview, #19). */
+  startListening(micOnly?: boolean): Promise<void>;
   stopListening(): Promise<void>;
   /** Setup wizard: level meters for these devices without speech recognition (null input = no mic). */
   startLevelTest(outputDevice: string, inputDevice: string | null): Promise<void>;
@@ -72,7 +73,7 @@ export const tauriBackend: Backend = {
   getAnthropicKey: () => invoke("get_anthropic_key"),
   captureScreen: () => invoke("capture_screen"),
   audioDevices: () => invoke("audio_devices"),
-  startListening: () => invoke("start_listening"),
+  startListening: (micOnly = false) => invoke("start_listening", { micOnly }),
   stopListening: () => invoke("stop_listening"),
   startLevelTest: (outputDevice, inputDevice) => invoke("start_level_test", { outputDevice, inputDevice }),
   stopLevelTest: () => invoke("stop_level_test"),

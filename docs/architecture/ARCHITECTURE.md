@@ -227,7 +227,7 @@ graph LR
 | #16 匯入 PDF | `overlay-core` 新模組（PDF / TXT / MD 文字抽取）+ 一個命令 | 檔案只在本機讀取，抽出的文字存進背景資料設定 | 是：PDF 函式庫選擇（Rust 端 vs. 前端 pdf.js；授權、體積、安全性） |
 | #17 精簡模式 | `app.ts` / `styles.css` 加模式；`lib.rs` 調整視窗大小；新快捷鍵 | 無 | 否 |
 | #18 會後報告 | `src/report.ts`（每個模式的報告樣板）；`app.ts` 顯示，沿用複製與匯出 | 整場逐字稿一次送 Claude（使用者按下才送） | 否 |
-| #19 模擬面試 | `src/mockInterview.ts`（出題 → 聽我回答 → 評分狀態機） | 模擬模式下自動回答關閉；只用麥克風逐字稿 | 否 |
+| #19 模擬面試 | `src/mockInterview.ts`（出題 → 聽我回答 → 評分狀態機） | 獨立畫面，自動回答與對話記憶都不參與；`start_listening` 多一個 `micOnly`，只開麥克風 | 否 |
 | #20 即時翻譯 | `src/translate.ts`（節流佇列，只送「對方」定稿句） | 每句定稿多一次 Claude 呼叫（節流、可關） | 是：用 Claude 或 STT 供應商的翻譯（PRD Q3） |
 | #21 術語解釋 | `src/glossary.ts`（快取） | 使用者點擊時送一個詞給 Claude；同一詞不重送 | 否 |
 | #22 知識庫 | `overlay_core::knowledge`：本機切段、存放、關鍵字比對；`src/knowledge.ts`：設定頁清單 | 只把挑中的片段放進提示詞，整個資料庫不上傳 | ADR 0014 |

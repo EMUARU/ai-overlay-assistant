@@ -416,3 +416,12 @@ body.compact #panel { height: auto; padding: 5px 8px; background: rgba(20, 20, 2
 .sources .source { padding: 0; border: 0; background: none; color: var(--muted, #a0a0a8); text-align: left; text-decoration: underline; overflow-wrap: anywhere; font-size: 11px; }
 .sources .source[aria-expanded="true"] { color: inherit; }
 .source-text { flex-basis: 100%; max-height: 120px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+/* ---- mock interview (#19, UX §3.6) ---- */
+.mock { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.mock[hidden] { display: none; }
+.mock-head { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.mock-head button { margin-left: auto; }
+.mock-question { font-size: calc(var(--font-size) + 1px); font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30%; overflow-y: auto; }
+.mock textarea { resize: vertical; min-height: 72px; }
+.mock-mic { font-size: 12px; }
+.mock-feedback { flex: 1; min-height: 0; overflow-y: auto; font-size: var(--font-size); }

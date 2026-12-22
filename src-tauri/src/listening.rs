@@ -199,11 +199,13 @@ pub fn start(
     models_dir: &Path,
     whisper_cache: &WhisperCache,
     tunings: &Tunings,
+    mic_only: bool,
 ) -> Result<Session, String> {
-    let mut speakers = vec![Speaker::Them];
-    if settings.capture_mic {
-        speakers.push(Speaker::Me);
-    }
+    let speakers = match (mic_only, settings.capture_mic) {
+        (true, _) => vec![Speaker::Me],
+        (false, true) => vec![Speaker::Them, Speaker::Me],
+        (false, false) => vec![Speaker::Them],
+    };
 
     // Validate the engine before opening any device.
     enum Engine {

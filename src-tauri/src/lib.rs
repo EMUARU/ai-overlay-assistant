@@ -392,7 +392,8 @@ fn apply_click_through(app: &AppHandle, enabled: bool) -> Result<(), String> {
 
 // ---- listening -----------------------------------------------------------------
 
-fn start_listening_inner(app: &AppHandle) -> Result<(), String> {
+/// `mic_only`: hear the user and nobody else, whatever the settings say (#19).
+fn start_listening_inner(app: &AppHandle, mic_only: bool) -> Result<(), String> {
     let state = app.state::<AppState>();
     let mut session = state.session.lock().map_err(|_| "狀態鎖定失敗")?;
     if session.is_some() {
@@ -410,6 +411,7 @@ fn start_listening_inner(app: &AppHandle) -> Result<(), String> {
         &state.models_dir,
         &state.whisper_cache,
         &state.tunings,
+        mic_only,
     ) {
         Ok(s) => {
             *session = Some(s);
@@ -607,7 +609,7 @@ fn toggle_listening(app: &AppHandle) {
         // UI thread, which runs the hotkey handler.
         let app = app.clone();
         std::thread::spawn(move || {
-            if let Err(e) = start_listening_inner(&app) {
+            if let Err(e) = start_listening_inner(&app, false) {
                 show_overlay(&app, false);
                 let _ = app.emit("app-error", e);
             }
@@ -792,9 +794,9 @@ async fn audio_devices() -> audio::DeviceList {
 }
 
 #[tauri::command]
-async fn start_listening(app: AppHandle) -> Result<(), String> {
+async fn start_listening(app: AppHandle, mic_only: Option<bool>) -> Result<(), String> {
     // Loading a Whisper model can take seconds; do not block the UI thread.
-    tauri::async_runtime::spawn_blocking(move || start_listening_inner(&app))
+    tauri::async_runtime::spawn_blocking(move || start_listening_inner(&app, mic_only.unwrap_or(false)))
         .await
         .map_err(|e| e.to_string())?
 }
