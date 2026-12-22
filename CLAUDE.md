@@ -49,6 +49,7 @@ src-tauri/
     vision.rs                 screenshot resize to Claude vision limits + JPEG
     document.rs               PDF / DOCX / TXT / MD text extraction for resume import (local only)
     knowledge.rs              knowledge base: split documents into passages, store locally
+    knowledge_search.rs       keyword search (BM25, CJK bigrams) that picks passages for a question
     latency.rs                speech-end -> final-text latency on the monotonic clock
     mirror.rs                 hide the window while the display is duplicated to a projector
     window_state.rs           remember window position / size, re-place on a monitor that still exists
