@@ -7,7 +7,7 @@ import { CUSTOM_MODEL, DEEPGRAM_MODELS, compatibilityWarning, modelChoice } from
 import { addedLines, decideLayout, diffLineKind, type Layout, SECTION_LABEL, splitSections } from "./codingLayout";
 import { checkHotkeys, DEFAULT_HOTKEYS, displayHotkey, HOTKEY_LABELS, hotkeyKey, listeningOnly } from "./hotkeys";
 import { PRICE_DATE, type UsageTotals } from "./usage";
-import { diagnosticsJson, LatencyTracker, SEGMENT_LABEL, SEGMENTS } from "./latency";
+import { diagnosticsJson, fileStamp, LatencyTracker, SEGMENT_LABEL, SEGMENTS } from "./latency";
 import { Assistant } from "./llm";
 import { SetupWizard, shouldAutoOpen } from "./wizard";
 import { renderMarkdown } from "./markdown";
@@ -475,6 +475,7 @@ export class App {
     this.el("#btn-cancel-download").addEventListener("click", () => void this.backend.cancelDownload());
     this.el("#btn-refresh-devices").addEventListener("click", () => void this.loadDevices(true));
     this.el("#btn-test-key").addEventListener("click", () => void this.testKey());
+    this.el("#btn-export-log").addEventListener("click", () => void this.exportLog());
     this.el("#btn-export-diag").addEventListener("click", () => void this.exportDiagnostics());
     this.knowledge.bind();
     this.el("#import-resume").addEventListener("click", () => this.pickImport("resume"));
@@ -1942,9 +1943,27 @@ export class App {
     };
   }
 
-  private async exportDiagnostics(): Promise<void> {
+  private async diagnostics(): Promise<string> {
     const version = await this.backend.appVersion().catch(() => "?");
-    await this.copy(diagnosticsJson(this.latency, { appVersion: version, ...this.diagnosticsEnv() }, this.assistant.usage.export()), "已複製診斷資料");
+    return diagnosticsJson(this.latency, { appVersion: version, ...this.diagnosticsEnv() }, this.assistant.usage.export());
+  }
+
+  private async exportDiagnostics(): Promise<void> {
+    await this.copy(await this.diagnostics(), "已複製診斷資料");
+  }
+
+  /** Log, settings and devices as a zip in the Downloads folder (#39). */
+  private async exportLog(): Promise<void> {
+    const button = this.el<HTMLButtonElement>("#btn-export-log");
+    button.disabled = true;
+    try {
+      const path = await this.backend.exportDiagnostics(fileStamp(new Date()), await this.diagnostics());
+      this.showBanner(`診斷資料已存到 ${path}`, "info");
+    } catch (e) {
+      this.showBanner(String(e), "error");
+    } finally {
+      button.disabled = false;
+    }
   }
 
   closeSettings(): void {
@@ -2023,6 +2042,7 @@ export class App {
       "translateTo",
       "wakeWord",
       "theme",
+      "logLevel",
       "userNames",
       "userContext",
       "proxy",
@@ -2181,6 +2201,7 @@ export class App {
       captureMonitor: this.field("captureMonitor").value,
       wakeWord: this.field("wakeWord").value.trim(),
       theme: this.field("theme").value as Settings["theme"],
+      logLevel: this.field("logLevel").value as Settings["logLevel"],
       fontSize: Number(this.field("fontSize").value),
       transcriptFontSize: Number(this.field("transcriptFontSize").value),
       proxy: this.field("proxy").value.trim(),

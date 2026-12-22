@@ -252,7 +252,7 @@
 
 - [ ] D1 延遲（記錄中位數）：Deepgram 逐字稿 __ 秒；Whisper 逐字稿 __ 秒；自動回答首字 __ 秒；手動回答首字 __ 秒。
 - [ ] D2 連續聆聽 60 分鐘：記憶體開始 __ MB → 結束 __ MB；會議軟體不卡頓。
-- [ ] D3 使用後 `%APPDATA%\dev.personal.ai-overlay-assistant\` 沒有日誌檔；`settings.json` 沒有金鑰（#28 合併後也沒有 Proxy 密碼）。
+- [ ] D3 使用後按「匯出診斷資料」，打開 zip：日誌沒有會議內容與金鑰；`settings.json` 沒有金鑰（#28 合併後也沒有 Proxy 密碼）。
 
 ### 簽核
 

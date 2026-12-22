@@ -74,6 +74,8 @@ export interface Settings {
   userNames: string;
   /** Colours of the window (#25). */
   theme: Theme;
+  /** How much goes into the local log (#39). */
+  logLevel: "off" | "error" | "info" | "debug";
   opacity: number;
   fontSize: number;
   transcriptFontSize: number;

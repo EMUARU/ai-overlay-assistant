@@ -10,6 +10,7 @@ pub mod dsp;
 pub mod knowledge;
 pub mod knowledge_search;
 pub mod latency;
+pub mod logs;
 pub mod mirror;
 pub mod models;
 pub mod monitors;

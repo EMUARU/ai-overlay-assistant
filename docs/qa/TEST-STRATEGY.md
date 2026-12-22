@@ -13,7 +13,7 @@
 | Q1 | **分享螢幕、錄影、截圖時看不到浮動視窗**（使用者第一優先） | CI 冒煙測試實際截圖比對 + 使用者在 Teams / Zoom / Meet / OBS 實測 | 自動：有；人工：v0.1 起每版要做 |
 | Q2 | **在對的時間自動回答**：真正的問題會觸發、寒暄與陳述句不觸發 | 標註例句集的正確率（#14：≥ 40 句，正確率寫進測試） | 目前只有少量規則測試 |
 | Q3 | **夠快**：對方說話後約 1 秒出現逐字稿；問完後第一個字出現時間（基準在第一次實測後寫回） | N1 延遲量測（§5.1），寫進驗收紀錄 | 只有 Whisper 速度比較，沒有端到端延遲基準 |
-| Q4 | **安全與隱私**：金鑰不落地、模型輸出不能注入腳本、不寫日誌、只走加密連線 | 單元測試 + 程式審查清單（§5.4） | 有測試；審查清單本文件新增 |
+| Q4 | **安全與隱私**：金鑰不落地、模型輸出不能注入腳本、日誌不含內容、只走加密連線 | 單元測試 + 程式審查清單（§5.4） | 有測試；審查清單本文件新增 |
 
 不追求的目標：100% 覆蓋率、跨平台（macOS / Linux 在範圍外）、對抗監考 / 防作弊軟體（ADR 0002 明確不做）。
 
@@ -28,7 +28,7 @@
 | R1 防截圖失效（某次顯示視窗沒重套 `WDA_EXCLUDEFROMCAPTURE`、Windows 更新改行為、多螢幕） | 2 | 3 | **6** | 冒煙測試讀回 affinity + 截圖對照組；每版人工在 4 種分享 / 錄影工具驗證；顯示、隱藏、切換隱身後都要測 |
 | R2 自動回答誤觸發（寒暄、自言自語）或漏觸發（多句描述後才問） | 3 | 2 | **6** | `autoAnswer` 單元測試 + 標註例句集（#14）；人工用面試影片實測 |
 | R3 語音辨識延遲太高（Whisper 在弱 CPU、Deepgram 網路差） | 3 | 2 | **6** | Whisper 速度比較測試（CI 摘要）；F4b.6 慢速提示（程式審查）；人工在使用者電腦量 N1 |
-| R4 API 金鑰外洩（寫進 `settings.json`、日誌、網址、錯誤訊息） | 1 | 3 | 3 | 設定檔不含金鑰測試、Deepgram 金鑰在標頭不在網址測試；審查清單 |
+| R4 API 金鑰外洩（寫進 `settings.json`、日誌、網址、錯誤訊息） | 1 | 3 | 3 | 設定檔不含金鑰測試、日誌與匯出遮蔽金鑰測試、Deepgram 金鑰在標頭不在網址測試；審查清單 |
 | R5 模型輸出 XSS（回答中夾帶 `<script>`、事件屬性、`javascript:` 連結） | 2 | 3 | **6** | `markdown.test.ts`（DOMPurify）；CSP 審查；新增會渲染模型輸出的元件（翻譯、術語解釋、報告）都要加注入測試 |
 | R6 音訊裝置邊界（拔除、切換預設裝置、xrun、奇怪取樣率） | 3 | 2 | **6** | DSP 單元測試（各種取樣率 / 聲道）；裝置清單前端測試；人工拔插耳機 |
 | R7 Whisper 在弱 CPU / 無 GPU 太慢或當機（指令集、Vulkan） | 2 | 2 | 4 | 可攜建置（ADR 0006）；CI 無 GPU 驗證 CPU 退回（PR 12）；人工在使用者硬體量速度 |
@@ -83,7 +83,7 @@
 | F7 設定 | 驗證、缺欄位預設、損毀備份、原子寫入、不含金鑰 | `overlay-core/src/settings.rs`、`src-tauri/src/secrets.rs` | 設定頁分區收合（F9.7） |
 | F8 自動回答 | 問句判斷、停頓計時、對方繼續說話重新計時、自己回答取消、冷卻、開關 | `tests/autoAnswer.test.ts`、`tests/app.test.ts` | **只有約 10 個例句**，沒有正確率指標（#14） |
 | F9 便利功能 | 複製、匯出、字體、回答紀錄、程式碼區、版面收合 / 叫回 | `tests/app.test.ts`、`tests/layout.test.ts`、`tests/transcript.test.ts` | 回答從頂端顯示（F9.13） |
-| F10 網路與隱私 | 拒絕非本機的未加密網址、Proxy 解析與 CONNECT 通道 | `overlay-core/src/net.rs`、`overlay-core/tests/deepgram_mock.rs`、`overlay-core/tests/model_download.rs` | 「不寫日誌」只有程式審查 |
+| F10 網路與隱私 | 拒絕非本機的未加密網址、Proxy 解析與 CONNECT 通道 | `overlay-core/src/net.rs`、`overlay-core/tests/deepgram_mock.rs`、`overlay-core/tests/model_download.rs` | 日誌不含內容靠程式審查；金鑰遮蔽有測試（`overlay-core/src/logs.rs`） |
 | 發佈 | 版本一致、CHANGELOG 抽取 | `tests/release.test.ts` | — |
 
 **已知缺口與處理方式**：
@@ -128,7 +128,7 @@
 - [ ] 金鑰只經過 `secrets.rs`；`settings.json` 不含金鑰（有測試）；錯誤訊息不印出金鑰。
 - [ ] 新的對外連線是 HTTPS / WSS，且加進 CSP `connect-src`（`tauri.conf.json`）時有理由；非本機的 `http://` 被拒絕（`net.rs`）。
 - [ ] 模型輸出、匯入檔案內容、翻譯 / 術語解釋結果都經過 `markdown.ts`（DOMPurify）或 `textContent`，不用 `innerHTML` 直接塞字串；新元件有 `<img onerror>`、`<script>`、`javascript:` 注入測試。
-- [ ] 不新增日誌檔、遙測或錄音存檔（F10.3、SPEC §5）。實機檢查：使用一場後 `%APPDATA%\dev.personal.ai-overlay-assistant\` 只有 `settings.json`、`settings.json.bak`（若有）與模型；版面存在 WebView2 的 localStorage設定。
+- [ ] 不新增遙測或錄音存檔；新的日誌只記長度與時間，不記說了、看到或輸入的內容（F10.3、F10.5）。實機檢查：使用一場後 `%APPDATA%\dev.personal.ai-overlay-assistant\` 只有 `settings.json`、`settings.json.bak`（若有）與模型；版面存在 WebView2 的 localStorage設定。
 - [ ] 本機處理的資料（PDF 匯入、知識庫）不送到 Claude 以外的服務；送到 Claude 的只有提示詞需要的片段。
 - [ ] 選 Whisper 時沒有音訊離開本機（F10.4）。
 

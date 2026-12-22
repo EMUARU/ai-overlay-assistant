@@ -1535,6 +1535,31 @@ describe("latency diagnostics (#36)", () => {
     expect(app.latency.all()).toHaveLength(0);
   });
 
+  it("exports the log with the latency numbers and says where it is (#39)", async () => {
+    const { app, backend } = await setup();
+    await app.openSettings();
+    $("#btn-export-log").click();
+    await vi.waitFor(() => expect($("#banner").textContent).toContain("Downloads"));
+    const [stamp, latency] = vi.mocked(backend.exportDiagnostics).mock.calls[0];
+    expect(stamp).toMatch(/^\d{8}-\d{6}$/);
+    expect(JSON.parse(latency).kind).toBe("ai-overlay-diagnostics");
+    expect(JSON.parse(latency).env.appVersion).toBeTruthy();
+    vi.mocked(backend.exportDiagnostics).mockRejectedValueOnce("無法寫入「下載」資料夾");
+    $("#btn-export-log").click();
+    await vi.waitFor(() => expect($("#banner").textContent).toContain("無法寫入"));
+    expect(($("#btn-export-log") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("saves the log level (#39)", async () => {
+    const { app, backend } = await setup();
+    await app.openSettings();
+    const level = document.querySelector<HTMLSelectElement>("[name=logLevel]")!;
+    expect(level.value).toBe("info");
+    level.value = "off";
+    await app.saveSettings();
+    expect(vi.mocked(backend.saveSettings).mock.lastCall![0].logLevel).toBe("off");
+  });
+
   it("shows and exports token usage and cost (#67); clearing resets them", async () => {
     const { emit, copied, app } = await setup();
     emit("hotkey", "assist");

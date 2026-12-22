@@ -308,7 +308,10 @@ pub fn spawn(app: AppHandle, report: PathBuf) {
         let (visible, affinity, tool_window) = window_state(&app);
         let excluded = affinity == Some(EXCLUDE_FROM_CAPTURE);
         let exclusion_ok = exclusion.as_ref().map(|e| e.verified).unwrap_or(false);
+        // The start alone writes a few lines (#39).
+        let log_written = std::fs::metadata(state.log.dir().join("app.log")).is_ok_and(|m| m.len() > 0);
         let passed = frontend_ready
+            && log_written
             && visible
             && excluded
             && tool_window
@@ -344,6 +347,7 @@ pub fn spawn(app: AppHandle, report: PathBuf) {
             "displayMirrored": crate::mirror::status(),
             "screenCapture": screen,
             "monitors": crate::screen::list().unwrap_or_default(),
+            "logWritten": log_written,
             "secondsToReady": start.elapsed().as_secs_f32(),
         });
         let _ = std::fs::write(&report, serde_json::to_string_pretty(&body).unwrap_or_default());

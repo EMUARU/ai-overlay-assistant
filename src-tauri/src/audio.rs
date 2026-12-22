@@ -77,7 +77,7 @@ struct LevelMeter {
 impl LevelMeter {
     const WINDOW: usize = 1_600;
 
-    fn push(&mut self, samples: &[f32], report: &impl Fn(f32)) {
+    fn push(&mut self, samples: &[f32], report: &mut impl FnMut(f32)) {
         for &x in samples {
             self.sum_sq += f64::from(x) * f64::from(x);
             self.count += 1;
@@ -102,7 +102,7 @@ pub fn start(
     clock: overlay_core::latency::SampleClock,
     tuning: std::sync::Arc<overlay_core::tuning::Tuning>,
     on_error: impl Fn(String) + Send + 'static,
-    on_level: impl Fn(f32) + Send + 'static,
+    mut on_level: impl FnMut(f32) + Send + 'static,
 ) -> Result<CaptureHandle, String> {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     use cpal::{ErrorKind, SampleFormat};
@@ -112,9 +112,12 @@ pub fn start(
     let (stop_tx, stop_rx) = std_mpsc::channel::<()>();
     let wanted = device_name_wanted.trim().to_string();
 
+    let span = tracing::info_span!("capture", ?speaker);
+
     let thread = std::thread::Builder::new()
         .name(format!("capture-{speaker:?}"))
         .spawn(move || {
+            let _in_capture = span.clone().entered();
             // Returns the stream and, if the chosen device was missing, a warning.
             let build = || -> Result<(cpal::Stream, Option<String>), String> {
                 let host = cpal::default_host();
@@ -186,7 +189,7 @@ pub fn start(
                                 if !out.is_empty() {
                                     // Gain first: the meter, VAD and STT all see it.
                                     overlay_core::tuning::apply_gain(&mut out, tuning.gain.get());
-                                    meter.push(&out, &on_level);
+                                    meter.push(&out, &mut on_level);
                                     // Note when each chunk the engine will see was captured:
                                     // loopback sends nothing during silence, so engine time
                                     // alone drifts from the clock (#36).
@@ -211,6 +214,12 @@ pub fn start(
                 }
                 .map_err(|e| format!("無法開啟音訊串流：{e}"))?;
                 stream.play().map_err(|e| format!("無法開始錄音：{e}"))?;
+                tracing::info!(
+                    rate = config.sample_rate,
+                    channels = config.channels,
+                    format = %format,
+                    "device opened"
+                );
                 Ok((stream, warning))
             };
             match build() {
@@ -219,6 +228,7 @@ pub fn start(
                     // Park until the handle is dropped (sender closes).
                     let _ = stop_rx.recv();
                     drop(stream);
+                    tracing::info!("device closed");
                 }
                 Err(e) => {
                     let _ = ready_tx.send(Err(e));
@@ -251,7 +261,7 @@ pub fn start(
     _clock: overlay_core::latency::SampleClock,
     _tuning: std::sync::Arc<overlay_core::tuning::Tuning>,
     _on_error: impl Fn(String) + Send + 'static,
-    _on_level: impl Fn(f32) + Send + 'static,
+    _on_level: impl FnMut(f32) + Send + 'static,
 ) -> Result<CaptureHandle, String> {
     Err("audio capture is only implemented on Windows".into())
 }
@@ -268,10 +278,10 @@ mod tests {
             sum_sq: 0.0,
             count: 0,
         };
-        let report = |v: f32| got.borrow_mut().push(v);
-        m.push(&vec![0.5; 1_000], &report);
+        let mut report = |v: f32| got.borrow_mut().push(v);
+        m.push(&vec![0.5; 1_000], &mut report);
         assert!(got.borrow().is_empty());
-        m.push(&vec![0.5; 2_500], &report); // 3500 samples -> 2 windows
+        m.push(&vec![0.5; 2_500], &mut report); // 3500 samples -> 2 windows
         let got = got.into_inner();
         assert_eq!(got.len(), 2);
         assert!(got.iter().all(|v| (v - 0.5).abs() < 1e-6));

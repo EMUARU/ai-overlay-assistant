@@ -85,8 +85,19 @@ pub fn list() -> Result<Vec<MonitorOption>, String> {
 pub fn capture(chosen: &str, x: i32, y: i32) -> Result<EncodedImage, String> {
     let (monitors, infos): (Vec<_>, Vec<_>) = monitors()?.into_iter().unzip();
     let monitor = &monitors[pick(&infos, chosen, x, y)?];
-    let img = monitor.capture_image().map_err(|e| format!("截圖失敗：{e}"))?;
+    let began = std::time::Instant::now();
+    let img = monitor.capture_image().map_err(|e| {
+        tracing::warn!("screen capture failed: {e}");
+        format!("截圖失敗：{e}")
+    })?;
     let (w, h) = (img.width(), img.height());
+    tracing::info!(
+        w,
+        h,
+        ms = began.elapsed().as_millis() as u64,
+        chosen = !chosen.is_empty(),
+        "screen captured"
+    );
     prepare_screenshot(w, h, img.into_raw()).map_err(|e| e.to_string())
 }
 

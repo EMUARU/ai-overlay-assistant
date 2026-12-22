@@ -1,7 +1,7 @@
 //! API keys and the proxy password: Windows Credential Manager first,
 //! environment variables second (keys only).
 //!
-//! They never touch the settings file. The UI only learns whether a key is set.
+//! They never touch the settings file, and the log is told to hide them. The UI only learns whether a key is set.
 
 use overlay_core::pending_secret::PendingSecret;
 use serde::Serialize;
@@ -35,9 +35,11 @@ impl SecretName {
     }
 
     fn env_value(self) -> Option<String> {
-        std::env::var(self.env_var()?)
+        let value = std::env::var(self.env_var()?)
             .ok()
-            .filter(|s| !s.trim().is_empty())
+            .filter(|s| !s.trim().is_empty())?;
+        overlay_core::logs::hide_secret(&value);
+        Some(value)
     }
 }
 
@@ -56,7 +58,9 @@ fn entry(name: SecretName) -> Result<keyring::Entry, String> {
 
 #[cfg(windows)]
 fn stored(name: SecretName) -> Option<String> {
-    entry(name).ok()?.get_password().ok().filter(|s| !s.is_empty())
+    let value = entry(name).ok()?.get_password().ok().filter(|s| !s.is_empty())?;
+    overlay_core::logs::hide_secret(&value);
+    Some(value)
 }
 
 #[cfg(not(windows))]
@@ -69,6 +73,7 @@ static PENDING_PROXY: PendingSecret = PendingSecret::new();
 
 /// Move the proxy password out of an older settings file (#28).
 pub fn migrate_proxy(password: &str) -> Result<(), String> {
+    overlay_core::logs::hide_secret(password);
     PENDING_PROXY.move_in(password, |p| store(SecretName::Proxy, p))
 }
 
@@ -108,6 +113,7 @@ pub fn source(name: SecretName) -> SecretSource {
 
 /// Store a key; an empty value deletes the stored key.
 pub fn set(name: SecretName, value: &str) -> Result<(), String> {
+    overlay_core::logs::hide_secret(value);
     let result = store(name, value);
     if name == SecretName::Proxy && (result.is_ok() || value.is_empty()) {
         PENDING_PROXY.clear();
