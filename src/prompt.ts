@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { reportTask, type ReportInput } from "./report";
 import { modeState } from "./modes";
 import type { AnswerLength, Mode, PromptPreset, Screenshot, Settings } from "./types";
 
@@ -7,9 +8,10 @@ export const MODE_LABEL: Record<Mode, string> = {
   summary: "摘要",
   followup: "反問",
   ask: "提問",
+  report: "會後報告",
 };
 
-const MODE_TASK: Record<Exclude<Mode, "ask">, string> = {
+const MODE_TASK: Record<Exclude<Mode, "ask" | "report">, string> = {
   // UX §9.4: the question first; the screen only when it is relevant.
   assist: [
     "判斷對方最後在問什麼，依照回答格式給我現在可以用的回答。優先順序：",
@@ -250,6 +252,8 @@ export interface TurnInput {
   lengthRule?: string;
   /** Rewrite a shown answer instead of answering (#65). */
   rewrite?: RewriteTarget;
+  /** What the report after the meeting needs to know (mode "report", #18). */
+  report?: ReportInput;
 }
 
 /** A finished question/answer pair kept for the rest of the session (#15). */
@@ -347,7 +351,9 @@ export function buildUserContent(t: TurnInput, digest = ""): Anthropic.Beta.Beta
     ? rewriteTask(t.rewrite)
     : t.mode === "ask"
       ? (question ?? "")
-      : MODE_TASK[t.mode] + (question ? `\n\n補充：${question}` : "");
+      : t.mode === "report"
+        ? reportTask(t.report)
+        : MODE_TASK[t.mode] + (question ? `\n\n補充：${question}` : "");
   const task = t.lengthRule && !t.rewrite ? `${base}\n\n${t.lengthRule}` : base;
   const earlier = digest ? `<earlier_answers>\n本場更早的問答（只有要點）：\n${digest}\n</earlier_answers>\n\n` : "";
   blocks.push({

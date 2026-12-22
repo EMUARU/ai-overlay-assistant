@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { buildSecondOpinion, buildSystemPrompt, buildUserContent, earlierTranscriptMessages, historyText, lengthRule, memoryDigest, type MemoryTurn, type SecondOpinionInput, type TurnInput } from "./prompt";
-import type { Settings } from "./types";
+import type { Mode, Settings } from "./types";
 import { UsageMeter } from "./usage";
 
 /** Small, fast model for the yes/no check of an unsure question (#69, ADR 0013). */
@@ -35,6 +35,11 @@ export class AssistantError extends Error {}
 /** Organization-scoped keys must name a workspace on every request. */
 function workspaceOptions(settings: Settings): { headers?: Record<string, string> } {
   return settings.anthropicWorkspaceId ? { headers: { "anthropic-workspace-id": settings.anthropicWorkspaceId } } : {};
+}
+
+/** Nobody waits mid-sentence for the report (#18), so it gets some thought even when answers are set to be fast. */
+export function effortFor(settings: Pick<Settings, "llmEffort">, mode: Mode): Settings["llmEffort"] {
+  return mode === "report" && settings.llmEffort === "low" ? "medium" : settings.llmEffort;
 }
 
 export interface AssistantOptions {
@@ -249,7 +254,7 @@ export class Assistant {
             },
           ],
           messages,
-          output_config: { effort: settings.llmEffort },
+          output_config: { effort: effortFor(settings, turn.mode) },
           ...(fallback ? { betas: [FALLBACK_BETA], fallbacks: "default" as const } : {}),
         },
         { signal: controller.signal, ...workspaceOptions(settings) },

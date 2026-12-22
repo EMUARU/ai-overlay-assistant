@@ -266,6 +266,12 @@ button:disabled { opacity: 0.35; cursor: default; }
 .actions button { padding: 3px 7px; font-size: 12px; }
 .actions { overflow: hidden; }
 .actions button.icon { padding: 3px 6px; }
+/* Narrowest window with 報告 shown (#18): 🗑 must stay reachable. */
+@media (max-width: 360px) {
+  .actions { gap: 3px; }
+  .actions button, .actions button.icon { padding: 3px 4px; }
+  .actions > #preset { min-width: 48px; }
+}
 .history { display: inline-flex; align-items: center; gap: 3px; }
 .settings details { border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px; padding: 4px 8px 8px; display: flex; flex-direction: column; gap: 6px; }
 .settings details > * + * { margin-top: 6px; }

@@ -896,11 +896,13 @@ describe("what the AI saw (F9.17, user report: 分析螢幕 ignored the code)", 
 
 describe("meeting screen (UX §9.2)", () => {
   it("one header row of icons, one row of one-click actions, no layout controls", async () => {
-    await setup();
+    const { emit } = await setup();
     const header = [...document.querySelectorAll("header button")].map((b) => b.textContent);
     expect(header).toEqual(["🎙", "⚡", "👁", "⚙", "⤡", "—", "✕"]);
-    const actions = [...document.querySelectorAll("#actions button")].map((b) => b.textContent);
-    expect(actions).toEqual(["回答", "摘要", "反問", "⬇", "🗑"]);
+    const actions = () => [...document.querySelectorAll<HTMLElement>("#actions button")].filter((b) => !b.hidden).map((b) => b.textContent);
+    expect(actions()).toEqual(["回答", "摘要", "反問", "報告", "⬇", "🗑"]);
+    emit("listening", true); // the report is for afterwards (#18)
+    expect(actions()).toEqual(["回答", "摘要", "反問", "⬇", "🗑"]);
     expect(($("#preset") as HTMLSelectElement).options[1].textContent).toBe("技術面試");
     for (const gone of ["#controls", "#btn-layout", "#layout-menu", "#session-menu", "#code", "[data-mode=screen]", "#meters #btn-listen", "#attach-screen"]) {
       expect(document.querySelector(`#main-view ${gone}, header ${gone}`), gone).toBeNull();
