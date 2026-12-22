@@ -25,6 +25,7 @@ const settings: Settings = {
   showSources: false,
   translate: false,
   translateTo: "zh-TW",
+  captureMonitor: "",
   userNames: "",
   opacity: 0.85,
   fontSize: 13,

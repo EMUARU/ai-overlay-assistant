@@ -7,6 +7,7 @@ import type {
   ExtractedDoc,
   KnowledgeDoc,
   ModelStatus,
+  MonitorOption,
   Screenshot,
   SecretName,
   SecretStatus,
@@ -25,6 +26,8 @@ export interface Backend {
   setSecret(name: SecretName, value: string): Promise<SecretStatus>;
   getAnthropicKey(): Promise<string | null>;
   captureScreen(): Promise<Screenshot>;
+  /** Monitors to choose from in Settings (#24). */
+  monitors(): Promise<MonitorOption[]>;
   audioDevices(): Promise<DeviceList>;
   /** `micOnly`: only the microphone, also when the settings leave it off (mock interview, #19). */
   startListening(micOnly?: boolean): Promise<void>;
@@ -72,6 +75,7 @@ export const tauriBackend: Backend = {
   setSecret: (name, value) => invoke("set_secret", { name, value }),
   getAnthropicKey: () => invoke("get_anthropic_key"),
   captureScreen: () => invoke("capture_screen"),
+  monitors: () => invoke("monitors"),
   audioDevices: () => invoke("audio_devices"),
   startListening: (micOnly = false) => invoke("start_listening", { micOnly }),
   stopListening: () => invoke("stop_listening"),

@@ -55,6 +55,7 @@ src-tauri/
     knowledge_search.rs       keyword search (BM25, CJK bigrams) that picks passages for a question
     latency.rs                speech-end -> final-text latency on the monotonic clock
     mirror.rs                 hide the window while the display is duplicated to a projector
+    monitors.rs               which monitor to screenshot (overlay's or the chosen one)
     window_state.rs           remember window position / size, re-place on a monitor that still exists
   src/                        Tauri app (thin glue, Windows-only device code behind cfg(windows))
     lib.rs                    state, commands, hotkeys, tray, window behaviour

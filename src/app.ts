@@ -36,8 +36,9 @@ import type {
   DownloadProgress,
   HotkeyAction,
   Mode,
-  Snippet,
   ModelStatus,
+  MonitorOption,
+  Snippet,
   PromptPreset,
   Screenshot,
   SecretName,
@@ -132,6 +133,16 @@ const COMPACT_MIN = 44;
 function isOneOnOne(s: Settings): boolean {
   return s.promptPreset === "interview" || s.promptPreset === "coding";
 }
+
+/** Short name of a saved monitor id, `\\\\.\\DISPLAY2|DELL U2720Q|<path>` (monitors.rs). */
+export function monitorName(id: string): string {
+  const [device, model] = id.split("|");
+  const number = /\d+$/.exec(device)?.[0] ?? "";
+  return `螢幕 ${number}${model ? `：${model}` : ""}`;
+}
+
+/** The part of the id that identifies the monitor: the rest changes when Windows renumbers. */
+const monitorPath = (id: string) => (id.split("|")[2] ?? "").toLowerCase();
 
 export class App {
   readonly store = new TranscriptStore();
@@ -631,7 +642,7 @@ export class App {
       const el = this.doc.querySelector<HTMLElement>(sel);
       if (el) el.title = text;
     };
-    set('#actions [data-mode="assist"]', `回應對方：看逐字稿和畫面給你現在可以說的回答（${hk("assist")}）`);
+    set('#actions [data-mode="assist"]', `回應對方：看逐字稿和${this.screenName()}，給你現在可以說的回答（${hk("assist")}）`);
     set('#actions [data-mode="summary"]', `到目前為止講了什麼、決定與待辦（${hk("summary")}）`);
     set('#actions [data-mode="followup"]', `你可以問對方的問題（${hk("followup")}）`);
     set("#btn-clear", `清除逐字稿與回答，可以復原（${hk("clearSession")}）`);
@@ -1385,6 +1396,7 @@ export class App {
       log: [...this.log],
       answerText: this.answerText,
       answerCoding: this.answerCoding,
+      untranslated: this.store.all().filter((l) => this.translator.isPending(l.id)).map((l) => l.id),
     };
     const hadContent = snapshot.lines.length > 0 || snapshot.log.length > 0;
     this.auto.reset();
@@ -1407,6 +1419,7 @@ export class App {
           label: "復原",
           run: () => {
             this.store.restore(snapshot.lines);
+            for (const id of snapshot.untranslated) this.translator.add(id);
             this.assistant.restore(snapshot.history);
             this.log.unshift(...snapshot.log);
             this.renderTranscript();
@@ -1501,7 +1514,7 @@ export class App {
     this.el("#answer").innerHTML = "";
     const p = this.doc.createElement("div");
     p.className = "placeholder";
-    p.textContent = `按「回答」或 ${key}，AI 會看逐字稿和畫面給你現在可以說的回答。`;
+    p.textContent = `按「回答」或 ${key}，AI 會看逐字稿和${this.screenName()}，給你現在可以說的回答。`;
     this.el("#answer").append(p);
   }
 
@@ -1616,14 +1629,30 @@ export class App {
     this.renderCompact();
   }
 
+  private captureWarned = false;
+
+  /** What the AI looks at, for the texts of the main view. */
+  private screenName(): string {
+    const id = this.settings?.captureMonitor;
+    return id ? `「${monitorName(id)}」的畫面` : "畫面";
+  }
+
   /** 回答, auto answers and typed questions attach the screen when the mode says so (UX §9.3). */
   private async screenshotFor(mode: Mode): Promise<Screenshot | null> {
     const wanted = (mode === "assist" || mode === "ask") && modeState(this.settings).attachScreen;
     if (!wanted) return null;
     try {
-      return await this.backend.captureScreen();
-    } catch {
-      return null; // the answer still works from the transcript alone
+      const shot = await this.backend.captureScreen();
+      this.captureWarned = false;
+      return shot;
+    } catch (e) {
+      // The answer still works from the transcript alone. A chosen monitor
+      // that is gone needs the user (#24): say so once, not at every answer.
+      if (this.settings.captureMonitor && !this.captureWarned) {
+        this.captureWarned = true;
+        this.showBanner(`這次沒有附上畫面：${e}`, "error");
+      }
+      return null;
     }
   }
 
@@ -2006,6 +2035,8 @@ export class App {
     this.field("stealth").checked = s.stealth;
     this.field("hideTrayInStealth").checked = s.hideTrayInStealth;
     this.fillDevices(true);
+    this.fillMonitors([], s.captureMonitor);
+    void this.loadMonitors();
     this.renderPresetDescription();
     this.field("autoAnswer").checked = s.autoAnswer;
     this.field("autoAnswerDelayMs").value = String(s.autoAnswerDelayMs);
@@ -2134,6 +2165,7 @@ export class App {
       showSources: this.field("showSources").checked,
       translate: this.field("translate").checked,
       translateTo: this.field("translateTo").value,
+      captureMonitor: this.field("captureMonitor").value,
       fontSize: Number(this.field("fontSize").value),
       transcriptFontSize: Number(this.field("transcriptFontSize").value),
       proxy: this.field("proxy").value.trim(),
@@ -2163,6 +2195,9 @@ export class App {
       this.applyAuto(next);
       this.applyTranslation(next);
       this.renderStatus();
+      // Both name the chosen monitor (#24).
+      this.renderHotkeyTitles();
+      if (this.doc.querySelector("#answer > .placeholder")) this.renderAnswerPlaceholder();
       this.closeSettings();
       this.hideBanner();
       // A taken hotkey matters more than the restart hint, and must stay until read.
@@ -2207,6 +2242,31 @@ export class App {
     };
     fill("#output-device", d.outputs, d.defaultOutput, this.settings.outputDevice);
     fill("#input-device", d.inputs, d.defaultInput, this.settings.inputDevice);
+  }
+
+  /** The saved monitor stays selectable when it is unplugged (#24). */
+  private fillMonitors(monitors: MonitorOption[], keep: string): void {
+    const select = this.el<HTMLSelectElement>("#capture-monitor");
+    const opts = [{ id: "", label: "這個視窗所在的螢幕" }, ...monitors];
+    if (keep) keep = monitors.find((m) => monitorPath(m.id) === monitorPath(keep))?.id ?? keep;
+    if (!opts.some((o) => o.id === keep)) opts.push({ id: keep, label: monitors.length ? `${monitorName(keep)}（目前未連接）` : monitorName(keep) });
+    select.replaceChildren(
+      ...opts.map(({ id, label }) => {
+        const o = this.doc.createElement("option");
+        o.value = id;
+        o.textContent = label;
+        return o;
+      }),
+    );
+    select.value = keep;
+  }
+
+  private async loadMonitors(): Promise<void> {
+    try {
+      this.fillMonitors(await this.backend.monitors(), this.field("captureMonitor").value);
+    } catch {
+      // The list keeps "這個視窗所在的螢幕" and the saved choice.
+    }
   }
 
   private async testKey(): Promise<void> {

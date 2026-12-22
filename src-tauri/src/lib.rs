@@ -784,7 +784,16 @@ async fn capture_screen(app: AppHandle) -> Result<EncodedImage, String> {
     let pos = win.outer_position().map_err(|e| e.to_string())?;
     let size = win.outer_size().map_err(|e| e.to_string())?;
     let (cx, cy) = (pos.x + size.width as i32 / 2, pos.y + size.height as i32 / 2);
-    tauri::async_runtime::spawn_blocking(move || screen::capture_at(cx, cy))
+    let chosen = get_settings(app.state())?.capture_monitor;
+    tauri::async_runtime::spawn_blocking(move || screen::capture(&chosen, cx, cy))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Monitors to choose from in Settings (#24).
+#[tauri::command]
+async fn monitors() -> Result<Vec<overlay_core::monitors::MonitorOption>, String> {
+    tauri::async_runtime::spawn_blocking(screen::list)
         .await
         .map_err(|e| e.to_string())?
 }
@@ -1141,6 +1150,7 @@ pub fn run() {
             set_secret,
             get_anthropic_key,
             capture_screen,
+            monitors,
             audio_devices,
             start_listening,
             stop_listening,

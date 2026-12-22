@@ -298,7 +298,7 @@ pub fn spawn(app: AppHandle, report: PathBuf) {
             .unwrap_or((0, 1));
 
         // Informational only: CI machines may have no monitor or audio device.
-        let screen = match crate::screen::capture_at(100, 100) {
+        let screen = match crate::screen::capture("", 100, 100) {
             Ok(img) => format!("ok {}x{}", img.width, img.height),
             Err(e) => format!("error: {e}"),
         };
@@ -343,6 +343,7 @@ pub fn spawn(app: AppHandle, report: PathBuf) {
             },
             "displayMirrored": crate::mirror::status(),
             "screenCapture": screen,
+            "monitors": crate::screen::list().unwrap_or_default(),
             "secondsToReady": start.elapsed().as_secs_f32(),
         });
         let _ = std::fs::write(&report, serde_json::to_string_pretty(&body).unwrap_or_default());

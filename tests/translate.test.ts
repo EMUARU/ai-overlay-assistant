@@ -208,6 +208,17 @@ describe("the translation in the transcript", () => {
     expect(off.translate).not.toHaveBeenCalled();
   });
 
+  it("undoing a clear asks again for the line that was cut off", async () => {
+    const t = await open();
+    t.say("them", "Hello there");
+    t.app.clearSession();
+    await t.finish("太晚了");
+    [...document.querySelectorAll<HTMLButtonElement>("#banner button")].find((b) => b.textContent === "復原")!.click();
+    expect(t.translate).toHaveBeenCalledTimes(2);
+    await t.finish("你好");
+    expect(t.shown()).toEqual(["你好"]);
+  });
+
   it("switched on in Settings, with the language", async () => {
     const t = await open({ translate: false });
     await t.app.openSettings();

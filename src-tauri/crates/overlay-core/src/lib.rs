@@ -12,6 +12,7 @@ pub mod knowledge_search;
 pub mod latency;
 pub mod mirror;
 pub mod models;
+pub mod monitors;
 pub mod net;
 pub mod pending_secret;
 pub mod settings;
