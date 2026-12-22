@@ -19,7 +19,10 @@ pub struct Transcript {
     pub text: String,
     /// `false` while the engine may still revise this text.
     pub is_final: bool,
-    /// Start of the audio this text covers, seconds since the stream began.
+    /// Seconds since the stream began. `start + duration` is where the speech
+    /// ended (used for latency, #36). `duration` is the audio the engine
+    /// processed; for Whisper it includes the VAD's trailing pause, so its
+    /// `start` is shifted back by that pause (and can be slightly negative).
     pub start: f64,
     pub duration: f64,
     /// Local engines: seconds spent decoding this audio (for the real-time

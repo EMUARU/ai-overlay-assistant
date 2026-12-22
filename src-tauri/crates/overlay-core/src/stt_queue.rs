@@ -11,7 +11,8 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 
-/// One finished utterance: 16 kHz samples and the sample index where it ended.
+/// One finished utterance: 16 kHz samples and the stream position (samples)
+/// where its speech ended, before the VAD's trailing silence (#36).
 pub type Utterance = (Vec<f32>, usize);
 
 /// Queued utterances are merged into one model run up to this length.
