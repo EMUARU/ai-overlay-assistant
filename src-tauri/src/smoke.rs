@@ -9,7 +9,7 @@ use serde_json::json;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Listener, Manager};
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
 #[cfg(windows)]
@@ -101,6 +101,123 @@ fn verify_capture_exclusion(app: &AppHandle) -> Result<Exclusion, String> {
     })
 }
 
+/// Press and release Ctrl+Shift+Alt + `vk`, as a keyboard would.
+#[cfg(windows)]
+fn press_combo(vk: u16) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL, VK_MENU, VK_SHIFT,
+    };
+    let key = |vk: u16, flags: u32| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: 0,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    let keys = [VK_CONTROL, VK_SHIFT, VK_MENU, vk];
+    let mut inputs: Vec<INPUT> = keys.iter().map(|k| key(*k, 0)).collect();
+    inputs.extend(keys.iter().rev().map(|k| key(*k, KEYEVENTF_KEYUP)));
+    // SAFETY: `inputs` is a valid array of `inputs.len()` INPUT structs.
+    unsafe {
+        SendInput(
+            inputs.len() as u32,
+            inputs.as_ptr(),
+            std::mem::size_of::<INPUT>() as i32,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn press_combo(_vk: u16) {}
+
+struct HotkeyTest {
+    /// The main thread answers while a (simulated) model load holds the session.
+    responsive_while_loading: bool,
+    /// Start / stop and recording a hotkey overlapped without freezing.
+    no_deadlock: bool,
+    /// Every meeting key and numpad extra registered afterwards.
+    all_registered: bool,
+    /// Pressed keys that did not run their action.
+    dead_keys: Vec<String>,
+}
+
+/// Meeting hotkeys as if listening (CI has no audio device to listen to).
+fn verify_meeting_hotkeys(app: &AppHandle) -> HotkeyTest {
+    let state = app.state::<AppState>();
+    let suspend = |on: bool| {
+        on_main(app, move |a| {
+            crate::set_hotkeys_suspended(a.clone(), a.state(), on).is_ok()
+        }) == Some(true)
+    };
+    let set_listening = |on: bool| {
+        state.listening.store(on, Ordering::SeqCst);
+        crate::listening_changed(app);
+    };
+
+    let responsive_while_loading = {
+        let _loading = state.session.lock();
+        let began = Instant::now();
+        suspend(true) && suspend(false) && began.elapsed() < Duration::from_secs(2)
+    };
+
+    let no_deadlock = std::thread::scope(|scope| {
+        let flips = scope.spawn(|| (0..40).for_each(|i| set_listening(i % 2 == 0)));
+        let ok = (0..40).all(|i| suspend(i % 2 == 0));
+        flips.join().is_ok() && ok
+    });
+    suspend(false);
+    set_listening(true);
+
+    let settings = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
+    let all_registered = on_main(app, move |a| {
+        let Ok(parsed) = crate::hotkeys::parse_all(&settings.hotkeys) else {
+            return false;
+        };
+        let active = crate::hotkeys::active(&settings, &parsed, true);
+        let extras = crate::hotkeys::numpad_extras(&parsed, &active);
+        active
+            .iter()
+            .chain(&extras)
+            .all(|(_, s)| a.global_shortcut().is_registered(*s))
+    }) == Some(true);
+
+    let (tx, rx) = std::sync::mpsc::channel::<String>();
+    let id = app.listen_any("hotkey", move |e| {
+        let _ = tx.send(e.payload().trim_matches('"').to_string());
+    });
+    // Virtual keys: letters and digits are their ASCII codes, 0x6D / 0x6B numpad - / +.
+    let dead_keys = [
+        ("B", 0x42, "shorter"),
+        ("E", 0x45, "longer"),
+        ("9", 0x39, "prevAnswer"),
+        ("0", 0x30, "nextAnswer"),
+        ("Numpad -", 0x6D, "shorter"),
+        ("Numpad +", 0x6B, "longer"),
+    ]
+    .into_iter()
+    .filter_map(|(name, vk, action)| {
+        press_combo(vk);
+        let got = rx.recv_timeout(Duration::from_secs(3)).ok();
+        (got.as_deref() != Some(action)).then(|| format!("{name}: {got:?}"))
+    })
+    .collect();
+    app.unlisten(id);
+    set_listening(false);
+    // Wait until the main thread has given the keys back.
+    on_main(app, |_| ());
+    HotkeyTest {
+        responsive_while_loading,
+        no_deadlock,
+        all_registered,
+        dead_keys,
+    }
+}
+
 pub fn spawn(app: AppHandle, report: PathBuf) {
     std::thread::spawn(move || {
         let start = Instant::now();
@@ -129,6 +246,12 @@ pub fn spawn(app: AppHandle, report: PathBuf) {
         let _ = crate::apply_click_through(&app, false);
         std::thread::sleep(Duration::from_millis(200));
 
+        let keys = verify_meeting_hotkeys(&app);
+        let keys_ok = keys.responsive_while_loading
+            && keys.no_deadlock
+            && keys.all_registered
+            && keys.dead_keys.is_empty();
+
         let settings = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
         // Not listening: only the always-on keys are registered (UX §9.2a).
         let (registered, expected) = crate::hotkeys::parse_all(&settings.hotkeys)
@@ -153,8 +276,13 @@ pub fn spawn(app: AppHandle, report: PathBuf) {
         let (visible, affinity, tool_window) = window_state(&app);
         let excluded = affinity == Some(EXCLUDE_FROM_CAPTURE);
         let exclusion_ok = exclusion.as_ref().map(|e| e.verified).unwrap_or(false);
-        let passed =
-            frontend_ready && visible && excluded && tool_window && registered == expected && exclusion_ok;
+        let passed = frontend_ready
+            && visible
+            && excluded
+            && tool_window
+            && registered == expected
+            && exclusion_ok
+            && keys_ok;
         let body = json!({
             "passed": passed,
             "frontendReady": frontend_ready,
@@ -171,6 +299,12 @@ pub fn spawn(app: AppHandle, report: PathBuf) {
                 Err(err) => json!({ "verified": false, "error": err }),
             },
             "hotkeysRegistered": registered,
+            "meetingHotkeys": {
+                "responsiveWhileLoading": keys.responsive_while_loading,
+                "noDeadlock": keys.no_deadlock,
+                "allRegistered": keys.all_registered,
+                "deadKeys": keys.dead_keys,
+            },
             "screenCapture": screen,
             "secondsToReady": start.elapsed().as_secs_f32(),
         });
