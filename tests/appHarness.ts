@@ -48,6 +48,7 @@ export function fakeBackend(overrides: Partial<Backend> = {}) {
     downloadModel: vi.fn(async () => {}),
     cancelDownload: vi.fn(async () => {}),
     hideOverlay: vi.fn(async () => {}),
+    setCompact: vi.fn(async () => {}),
     toggleMaximize: vi.fn(async () => true),
     quitApp: vi.fn(async () => {}),
     startResize: vi.fn(async () => {}),

@@ -1,6 +1,7 @@
 import type { Backend } from "./api";
 import { parseNames } from "./addressee";
 import { AutoAnswerer } from "./autoAnswer";
+import { compactView } from "./compact";
 import { IMPORT_LABEL, importExtension, type ImportKind, MAX_CONTEXT_CHARS, MAX_FILE_BYTES, mergeImported } from "./contextImport";
 import { CUSTOM_MODEL, DEEPGRAM_MODELS, compatibilityWarning, modelChoice } from "./deepgram";
 import { addedLines, decideLayout, diffLineKind, type Layout, SECTION_LABEL, splitSections } from "./codingLayout";
@@ -112,6 +113,10 @@ interface LogEntry {
 
 /** Transcript sent with a second opinion: the last few lines (#69). */
 const SECOND_OPINION_CHARS = 600;
+
+/** Compact window: `#panel` margins (styles.css) and the least height, in CSS pixels. */
+const COMPACT_MARGIN = 12;
+const COMPACT_MIN = 44;
 
 /** One interviewer, one candidate: a name in a question is most likely the user's. */
 function isOneOnOne(s: Settings): boolean {
@@ -355,6 +360,12 @@ export class App {
     });
     this.el("#btn-listen").addEventListener("click", () => void this.toggleListening());
     this.el("#btn-settings").addEventListener("click", () => void this.openSettings());
+    this.el("#btn-compact").addEventListener("click", () => void this.toggleCompact());
+    this.el("#btn-expand").addEventListener("click", () => void this.toggleCompact());
+    // Settings and the wizard take the main view away; a new width wraps the line differently.
+    const win = this.doc.defaultView!;
+    new win.MutationObserver(() => this.renderCompact()).observe(this.el("#main-view"), { attributeFilter: ["hidden"] });
+    win.addEventListener("resize", () => this.renderCompact());
     this.el("#btn-minimize").addEventListener("click", () => void this.backend.hideOverlay());
     this.el("#btn-close").addEventListener("click", () => void this.backend.quitApp());
     this.el("#banner").addEventListener("click", () => this.hideBanner());
@@ -508,9 +519,10 @@ export class App {
     stealth.setAttribute("aria-label", stealthOn ? "隱身中" : "未隱身");
 
     const noTray = stealthOn && this.settings?.hideTrayInStealth;
-    this.el("#btn-minimize").title = `隱藏視窗（按 ${hk("toggleOverlay")}${noTray ? "" : " 或點系統匣圖示"}叫回）`;
+    this.el("#btn-minimize").title = `隱藏視窗（按 ${hk("toggleOverlay")}${noTray ? "叫回；這組鍵被別的程式佔用時，系統匣圖示會留著" : " 或點系統匣圖示叫回"}）`;
 
     this.renderNotice(reconnecting);
+    this.renderCompact();
     this.renderStatusLine();
     this.doc.body.classList.toggle("click-through", this.clickThrough);
   }
@@ -560,6 +572,7 @@ export class App {
     set('#actions [data-mode="summary"]', `到目前為止講了什麼、決定與待辦（${hk("summary")}）`);
     set('#actions [data-mode="followup"]', `你可以問對方的問題（${hk("followup")}）`);
     set("#btn-clear", `清除逐字稿與回答，可以復原（${hk("clearSession")}）`);
+    set("#btn-compact", `精簡：只顯示回答第一行（${hk("toggleCompact")}）`);
     set("#btn-transcript", `展開 / 收回逐字稿（${hk("toggleTranscript")}；每個模式各自記住）`);
     set("#btn-prev", `上一則回答（${hk("prevAnswer")}）`);
     set("#btn-next", `下一則回答（${hk("nextAnswer")}）`);
@@ -600,6 +613,9 @@ export class App {
       case "toggleTranscript":
         void this.toggleTranscript();
         break;
+      case "toggleCompact":
+        void this.toggleCompact();
+        break;
       default:
         break;
     }
@@ -609,6 +625,66 @@ export class App {
 
   async switchMode(preset: PromptPreset): Promise<void> {
     await this.changeSetting((s) => (preset === s.promptPreset ? {} : switchModePatch(s, preset)));
+  }
+
+  // ---- compact mode (#17, UX §3.4) -----------------------------------------
+
+  async toggleCompact(): Promise<void> {
+    await this.changeSetting((s) => ({ compactMode: !s.compactMode }));
+  }
+
+  /** Window height asked for last; null = full window. */
+  private compactHeight: number | null = null;
+
+  /** Settings and the wizard need the full window, so only the main view gets compact. */
+  private renderCompact(): void {
+    const main = this.el("#main-view");
+    const on = !!this.settings?.compactMode && !main.hidden;
+    this.doc.body.classList.toggle("compact", on);
+    this.el("#compact-view").hidden = !on;
+    if (!on) {
+      this.fitCompact(null);
+      return;
+    }
+    const banner = this.el("#banner");
+    const reconnecting = this.listening && Object.values(this.sttState).some((s) => s?.state === "reconnecting");
+    const view = compactView({
+      answer: this.answerText,
+      running: this.running,
+      listening: this.listening,
+      waiting: this.restarting
+        ? "重新啟動中"
+        : reconnecting
+          ? "重新連線中"
+          : this.starting
+            ? "啟動中"
+            : this.stalled
+              ? "辨識停住了"
+              : this.lowMic
+                ? "麥克風收音很小"
+                : "",
+      error: !banner.hidden && banner.classList.contains("error") ? (banner.querySelector(".banner-text")?.textContent ?? "") : "",
+      stealth: this.settings.stealth,
+    });
+    const light = this.el("#compact-light");
+    light.dataset.light = view.light;
+    light.setAttribute("aria-label", view.label);
+    const state = this.el("#compact-state");
+    state.textContent = view.state;
+    state.classList.toggle("exposed", !this.settings.stealth);
+    this.el("#compact-line").textContent = view.line;
+    this.fitCompact(this.doc.documentElement.offsetHeight ? this.el("#panel").offsetHeight + COMPACT_MARGIN : COMPACT_MIN);
+  }
+
+  /** Up to three lines high (styles.css); only grows while an answer streams, so it does not jump. */
+  private fitCompact(height: number | null): void {
+    if (height !== null) {
+      height = Math.max(COMPACT_MIN, Math.ceil(height));
+      if (this.running && this.compactHeight !== null) height = Math.max(height, this.compactHeight);
+    }
+    if (height === this.compactHeight) return;
+    this.compactHeight = height;
+    void this.backend.setCompact(height).catch((e) => this.showBanner(String(e), "error"));
   }
 
   async toggleTranscript(): Promise<void> {
@@ -735,6 +811,7 @@ export class App {
     b.className = `banner ${kind}`;
     b.title = "點一下關閉";
     b.hidden = false;
+    this.renderCompact();
     this.loadingBanner = false;
     if (this.bannerTimer) clearTimeout(this.bannerTimer);
     this.bannerTimer = kind === "info" && !sticky ? setTimeout(() => this.hideBanner(), 6000) : null;
@@ -743,6 +820,7 @@ export class App {
   hideBanner(): void {
     this.loadingBanner = false;
     this.el("#banner").hidden = true;
+    this.renderCompact();
   }
 
   private applyAppearance(s: Settings): void {
@@ -750,6 +828,7 @@ export class App {
     this.applyTranscriptExpanded(modeState(s).transcriptExpanded);
     this.doc.documentElement.style.setProperty("--font-size", `${s.fontSize}px`);
     this.doc.documentElement.style.setProperty("--transcript-font-size", `${s.transcriptFontSize}px`);
+    this.renderCompact();
   }
 
   private applyAuto(s: Settings): void {
@@ -1393,6 +1472,7 @@ export class App {
       if (this.answerLayout === "sections") this.renderSections(box, this.answerText);
       else box.innerHTML = renderMarkdown(this.answerText);
       this.decorateCode(box);
+      this.renderCompact();
       // The first text of a new answer is now in the page: time it (#36).
       if (this.latencyRun !== null && this.answerText) {
         this.latency.rendered(this.latencyRun);
@@ -1414,6 +1494,7 @@ export class App {
   private setBusy(busy: boolean): void {
     this.el("#btn-stop").hidden = !busy;
     this.el("#answer").classList.toggle("streaming", busy);
+    this.renderCompact();
   }
 
   /** 回答, auto answers and typed questions attach the screen when the mode says so (UX §9.3). */
@@ -1508,7 +1589,10 @@ export class App {
       err.textContent = e instanceof Error ? e.message : String(e);
       box.append(err);
     } finally {
-      if (current()) this.running = false;
+      if (current()) {
+        this.running = false;
+        this.renderCompact(); // the light, and the height may shrink again
+      }
     }
   }
 

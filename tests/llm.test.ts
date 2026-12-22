@@ -34,6 +34,7 @@ const settings: Settings = {
   customPrompt: "",
   stealth: true,
   hideTrayInStealth: true,
+  compactMode: false,
   setupCompleted: false,
   hotkeys: {} as Settings["hotkeys"],
   hotkeysListeningOnly: {},

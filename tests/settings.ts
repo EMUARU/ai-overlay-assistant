@@ -33,6 +33,7 @@ export const TEST_SETTINGS: Settings = {
   customPrompt: "",
   stealth: true,
   hideTrayInStealth: true,
+  compactMode: false,
   setupCompleted: false,
   hotkeys: { ...DEFAULT_HOTKEYS },
   hotkeysListeningOnly: {},

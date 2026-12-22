@@ -26,6 +26,7 @@ index.html, src/              frontend (Vite + TS, no framework)
   codingLayout.ts             technical-interview answer sections (approach / code / complexity / tests)
   wizard.ts                   first-run setup wizard (5 steps, writes each step on 下一步)
   inPagePopups.ts             tooltips / selects inside the page: native ones leak into screen capture
+  compact.ts                  compact mode: first line of the answer + status light
   markdown.ts                 marked + DOMPurify (model output is untrusted)
   api.ts                      Backend interface over Tauri invoke/listen (faked in tests)
 tests/                        vitest (jsdom for DOM tests)

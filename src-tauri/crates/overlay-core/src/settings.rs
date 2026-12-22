@@ -61,6 +61,7 @@ pub struct Hotkeys {
     pub prev_answer: String,
     pub next_answer: String,
     pub toggle_transcript: String,
+    pub toggle_compact: String,
     pub toggle_click_through: String,
     pub clear_session: String,
     pub move_up: String,
@@ -86,6 +87,7 @@ impl Default for Hotkeys {
             prev_answer: "Ctrl+Shift+Alt+9".into(),
             next_answer: "Ctrl+Shift+Alt+0".into(),
             toggle_transcript: "Ctrl+Shift+Alt+D".into(),
+            toggle_compact: "Ctrl+Shift+Alt+M".into(),
             toggle_click_through: "Ctrl+Shift+Alt+X".into(),
             clear_session: "Ctrl+Shift+Alt+Backspace".into(),
             move_up: "Ctrl+Shift+Alt+ArrowUp".into(),
@@ -115,6 +117,7 @@ pub enum HotkeyAction {
     PrevAnswer,
     NextAnswer,
     ToggleTranscript,
+    ToggleCompact,
     ToggleClickThrough,
     ClearSession,
     MoveUp,
@@ -144,7 +147,7 @@ impl HotkeyAction {
 pub const HOTKEY_SCHEME: u32 = 3;
 
 impl Hotkeys {
-    pub fn entries(&self) -> [(HotkeyAction, &str); 19] {
+    pub fn entries(&self) -> [(HotkeyAction, &str); 20] {
         use HotkeyAction::*;
         [
             (Assist, &self.assist),
@@ -155,6 +158,7 @@ impl Hotkeys {
             (PrevAnswer, &self.prev_answer),
             (NextAnswer, &self.next_answer),
             (ToggleTranscript, &self.toggle_transcript),
+            (ToggleCompact, &self.toggle_compact),
             (ToggleClickThrough, &self.toggle_click_through),
             (ClearSession, &self.clear_session),
             (MoveUp, &self.move_up),
@@ -180,6 +184,7 @@ impl Hotkeys {
             PrevAnswer => &mut self.prev_answer,
             NextAnswer => &mut self.next_answer,
             ToggleTranscript => &mut self.toggle_transcript,
+            ToggleCompact => &mut self.toggle_compact,
             ToggleClickThrough => &mut self.toggle_click_through,
             ClearSession => &mut self.clear_session,
             MoveUp => &mut self.move_up,
@@ -286,9 +291,13 @@ impl Hotkeys {
     }
 }
 
-/// Hotkey actions added after scheme 2 (#65): files without them load with
+/// Hotkey actions added after scheme 2 (#65, #17): files without them load with
 /// the defaults, moved aside on a clash.
-const ADDED_ACTIONS: &[HotkeyAction] = &[HotkeyAction::Shorter, HotkeyAction::Longer];
+const ADDED_ACTIONS: &[HotkeyAction] = &[
+    HotkeyAction::Shorter,
+    HotkeyAction::Longer,
+    HotkeyAction::ToggleCompact,
+];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -342,6 +351,8 @@ pub struct Settings {
     pub transcript_font_size: u32,
     /// Hide the overlay from screen capture, sharing and recording.
     pub stealth: bool,
+    /// One-line window (#17).
+    pub compact_mode: bool,
     /// No tray icon while stealth is on: a shared screen shows the taskbar (#70).
     pub hide_tray_in_stealth: bool,
     /// Optional HTTP proxy for every connection (`http://host:port`); empty = system default.
@@ -452,6 +463,7 @@ impl Default for Settings {
             transcript_font_size: 12,
             stealth: true,
             hide_tray_in_stealth: true,
+            compact_mode: false,
             proxy: String::new(),
             hotkeys: Hotkeys::default(),
             hotkeys_listening_only: Default::default(),
@@ -774,6 +786,7 @@ mod tests {
         assert_eq!(json["anthropicWorkspaceId"], "");
         assert_eq!(json["stealth"], true);
         assert_eq!(json["hideTrayInStealth"], true);
+        assert_eq!(json["compactMode"], false);
         assert_eq!(json["transcriptFontSize"], 12);
         assert_eq!(json["whisperGpu"], true);
         assert_eq!(json["micGain"], 1.0);

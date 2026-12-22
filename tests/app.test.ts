@@ -164,7 +164,7 @@ describe("App", () => {
     $("#btn-settings").click();
     await vi.waitFor(() => expect($("#settings-view").hidden).toBe(false));
     expect($("#main-view").hidden).toBe(true);
-    expect(document.querySelectorAll("#hotkey-fields input:not([type=checkbox])")).toHaveLength(19);
+    expect(document.querySelectorAll("#hotkey-fields input:not([type=checkbox])")).toHaveLength(20);
     await vi.waitFor(() => expect($("#app-version").textContent).toBe("版本 0.2.0"));
     await vi.waitFor(() => expect(($("#output-device") as HTMLSelectElement).options.length).toBe(3));
     expect($("#output-device").textContent).toContain("Windows 預設（喇叭 (Realtek)）");
@@ -293,7 +293,7 @@ describe("App", () => {
     const { app, backend } = await setup();
     const min = $("#btn-minimize");
     expect(min.title).toContain("Ctrl+Shift+Alt+H");
-    expect(min.title).not.toContain("系統匣"); // no icon in stealth
+    expect(min.title).toContain("系統匣圖示會留著"); // only when the hotkey is taken
     await app.openSettings();
     const form = document.querySelector<HTMLFormElement>("#settings-form")!;
     const box = form.elements.namedItem("hideTrayInStealth") as HTMLInputElement;
@@ -302,7 +302,7 @@ describe("App", () => {
     form.requestSubmit();
     await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalled());
     expect(vi.mocked(backend.saveSettings).mock.calls.at(-1)![0].hideTrayInStealth).toBe(false);
-    await vi.waitFor(() => expect(min.title).toContain("系統匣"));
+    await vi.waitFor(() => expect(min.title).toContain("或點系統匣圖示"));
   });
 
   it("asks the small model about unsure questions only when switched on in settings (#69)", async () => {
@@ -876,7 +876,7 @@ describe("meeting screen (UX §9.2)", () => {
   it("one header row of icons, one row of one-click actions, no layout controls", async () => {
     await setup();
     const header = [...document.querySelectorAll("header button")].map((b) => b.textContent);
-    expect(header).toEqual(["🎙", "⚡", "👁", "⚙", "—", "✕"]);
+    expect(header).toEqual(["🎙", "⚡", "👁", "⚙", "⤡", "—", "✕"]);
     const actions = [...document.querySelectorAll("#actions button")].map((b) => b.textContent);
     expect(actions).toEqual(["回答", "摘要", "反問", "⬇", "🗑"]);
     expect(($("#preset") as HTMLSelectElement).options[1].textContent).toBe("技術面試");

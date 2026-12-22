@@ -40,6 +40,7 @@ pub fn label(action: HotkeyAction) -> &'static str {
         HotkeyAction::PrevAnswer => "上一則回答",
         HotkeyAction::NextAnswer => "下一則回答",
         HotkeyAction::ToggleTranscript => "逐字稿展開 / 收回",
+        HotkeyAction::ToggleCompact => "精簡 / 完整",
         HotkeyAction::ToggleClickThrough => "滑鼠穿透",
         HotkeyAction::ClearSession => "清除",
         HotkeyAction::MoveUp => "視窗往上移",

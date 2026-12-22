@@ -40,6 +40,8 @@ export interface Backend {
   downloadModel(model: WhisperModel): Promise<void>;
   cancelDownload(): Promise<void>;
   hideOverlay(): Promise<void>;
+  /** Window height in CSS pixels for compact mode; null = the full window again (#17). */
+  setCompact(height: number | null): Promise<void>;
   /** Maximize or restore; resolves with the new maximized state. */
   toggleMaximize(): Promise<boolean>;
   quitApp(): Promise<void>;
@@ -74,6 +76,7 @@ export const tauriBackend: Backend = {
   downloadModel: (model) => invoke("download_model", { model }),
   cancelDownload: () => invoke("cancel_download"),
   hideOverlay: () => invoke("hide_overlay"),
+  setCompact: (height) => invoke("set_compact", { height }),
   toggleMaximize: () => invoke("toggle_maximize"),
   quitApp: () => invoke("quit_app"),
   startResize: () => getCurrentWindow().startResizeDragging("SouthEast"),

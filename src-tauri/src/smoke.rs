@@ -245,6 +245,33 @@ pub fn spawn(app: AppHandle, report: PathBuf) {
 
         let exclusion = verify_capture_exclusion(&app);
         let (popups_ok, popups) = crate::smoke_popups::verify(&app);
+        // Compact mode and back: same size as before, checked for protection below.
+        let height = |app: &AppHandle| {
+            on_main(app, |a| {
+                let w = a.get_webview_window(WINDOW)?;
+                Some(w.outer_size().ok()?.height as f64 / w.scale_factor().ok()?)
+            })
+            .flatten()
+            .unwrap_or(0.0)
+        };
+        let compact = |h: Option<f64>| {
+            let ok = on_main(&app, move |a| crate::apply_compact(a, h).is_ok()) == Some(true);
+            std::thread::sleep(Duration::from_millis(300));
+            (
+                ok,
+                height(&app),
+                window_state(&app).1 == Some(EXCLUDE_FROM_CAPTURE),
+            )
+        };
+        let full_height = height(&app);
+        let low = compact(Some(44.0));
+        let back = compact(None);
+        let compact_ok = low.0
+            && back.0
+            && low.2
+            && back.2
+            && (low.1 - 44.0).abs() < 2.0
+            && (back.1 - full_height).abs() < 2.0;
         // Exercise the other style change the app makes (click-through), so the
         // Alt+Tab check below also covers styles rewritten after startup.
         let _ = crate::apply_click_through(&app, true);
@@ -288,6 +315,7 @@ pub fn spawn(app: AppHandle, report: PathBuf) {
             && registered == expected
             && exclusion_ok
             && popups_ok
+            && compact_ok
             && keys_ok;
         let body = json!({
             "passed": passed,
@@ -305,6 +333,7 @@ pub fn spawn(app: AppHandle, report: PathBuf) {
                 Err(err) => json!({ "verified": false, "error": err }),
             },
             "popups": popups,
+            "compactMode": { "ok": compact_ok, "heights": [full_height, low.1, back.1] },
             "hotkeysRegistered": registered,
             "meetingHotkeys": {
                 "responsiveWhileLoading": keys.responsive_while_loading,
