@@ -117,6 +117,10 @@ export class MockInterview {
   /** Bumped when the practice opens or closes, so a late reply changes nothing. */
   private session = 0;
   private retry: () => void = () => {};
+  /** The microphone being opened (a Whisper model can take seconds to load). */
+  private started: Promise<unknown> = Promise.resolve();
+  /** Settles when the last practice has let go of the microphone. */
+  released: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly doc: Document,
@@ -151,10 +155,12 @@ export class MockInterview {
     this.el("#settings-view").hidden = true;
     this.el("header .tools").hidden = true;
     this.el("#mock-view").hidden = false;
+    await this.released; // of a practice that ended a moment ago
+    if (session !== this.session) return;
     // A running session also hears the computer; this needs the microphone alone.
     if (this.host.isListening()) await this.host.stopListening();
     if (session !== this.session) return;
-    void this.host.startListening();
+    this.started = this.host.startListening();
     await this.askQuestion();
   }
 
@@ -168,8 +174,11 @@ export class MockInterview {
     this.el("#mock-view").hidden = true;
     this.el("header .tools").hidden = false;
     this.el("#main-view").hidden = false;
-    if (this.host.isListening()) await this.host.stopListening();
+    // Also while the model is still loading: otherwise the microphone would
+    // open afterwards, as a meeting. Stopping without a session does nothing.
+    this.released = this.started.then(() => this.host.stopListening());
     this.host.closed(this.ungraded ? [...this.turns, this.ungraded] : [...this.turns]);
+    await this.released;
   }
 
   /** The one main button (and the 回答 hotkey): what it does follows the phase. */

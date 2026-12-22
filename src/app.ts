@@ -253,8 +253,9 @@ export class App {
 
     await Promise.all([
       b.on<TranscriptPayload>("transcript", (p) => {
-        // A practice is not a meeting: its words stay out of the transcript (#19).
-        if (this.mock.isOpen) {
+        // A practice is not a meeting: its words stay out of the transcript,
+        // also the last ones, which arrive after it has ended (#19).
+        if (p.practice) {
           this.lastTranscriptAt = Date.now();
           if (this.loadingBanner) this.hideBanner();
           this.mock.onTranscript(p);
@@ -271,7 +272,7 @@ export class App {
         // Speech is coming through, so the model has finished loading.
         if (this.loadingBanner) this.hideBanner();
         // The wizard's trial only checks the transcript: no automatic answers.
-        if (this.listening && !this.wizard.isOpen) {
+        if (this.listening && !this.wizard.isOpen && !this.mock.isOpen) {
           if (p.speaker === "them") void this.assistant.warm(this.settings);
           this.auto.onTranscript(p);
         }
@@ -1451,6 +1452,7 @@ export class App {
     try {
       if (this.listening) await this.backend.stopListening();
       else {
+        await this.mock.released;
         if (this.settings.sttEngine === "whisper") this.showLoadingBanner();
         await this.backend.startListening();
       }
@@ -1769,7 +1771,7 @@ export class App {
   async openSettings(): Promise<void> {
     // Tray "設定" while the wizard is open: leave the wizard (nothing written).
     await this.wizard.close(false);
-    await this.mock.close();
+    void this.mock.close(); // releases the microphone, which can wait for a loading model
     const [keys, models] = await Promise.all([this.backend.secretStatus(), this.backend.whisperModels()]);
     this.fillForm(this.settings, models);
     void this.loadDevices(false);

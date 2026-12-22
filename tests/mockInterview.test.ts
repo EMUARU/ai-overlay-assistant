@@ -2,7 +2,7 @@
 // Mock interview (#19).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnswerResult, AnswerSink } from "../src/llm";
-import { gradeTask, GRACE_MS, MockInterview, practiceSystem, QUESTIONS, questionTask, SETTLE_MS, splitNext, type PracticeTurn } from "../src/mockInterview";
+import { gradeTask, GRACE_MS, type MockHost, MockInterview, practiceSystem, QUESTIONS, questionTask, SETTLE_MS, splitNext, type PracticeTurn } from "../src/mockInterview";
 import { reportInput, reportTask } from "../src/report";
 import { setup } from "./appHarness";
 import { TEST_SETTINGS } from "./settings";
@@ -204,6 +204,24 @@ describe("practice", () => {
     expect(ended).toEqual([{ question: "Q1", answer: "半途" }]);
   });
 
+  it("ending while the model still loads stops the microphone once it is open", async () => {
+    replies = ["Q", "Q"];
+    let loaded = () => {};
+    const stop = vi.fn(async () => void (listening = false));
+    const host = (mock as unknown as { host: MockHost }).host;
+    host.stopListening = stop;
+    host.startListening = () => new Promise((r) => (loaded = () => r((listening = true))));
+    await mock.open();
+    const closing = mock.close();
+    expect(ended).toEqual([]); // the user does not wait
+    await vi.advanceTimersByTimeAsync(0);
+    expect(stop).not.toHaveBeenCalled();
+    loaded();
+    await closing;
+    expect(stop).toHaveBeenCalledOnce();
+    expect(listening).toBe(false);
+  });
+
   it("closing before any answer makes no report", async () => {
     replies = ["Q"];
     await mock.open();
@@ -232,7 +250,7 @@ describe("in the app", () => {
     emit("listening", true);
 
     // A question from the microphone starts no automatic answer.
-    emit("transcript", me("你最大的缺點是什麼？"));
+    emit("transcript", { ...me("你最大的缺點是什麼？"), practice: true });
     await new Promise((r) => setTimeout(r, 20));
     expect(requests).toHaveLength(1);
     expect(answer().value).toContain("你最大的缺點");
@@ -255,5 +273,23 @@ describe("in the app", () => {
     await vi.waitFor(() => expect($("#btn-stop").hidden).toBe(true));
     expect(app.assistant.turns).toBe(0);
     expect(app.exportMarkdown()).toContain("模擬練習報告");
+  });
+
+  it("last words: each side's go where they were said", async () => {
+    const { app, emit } = await setup({}, ["Q1"]);
+    emit("listening", true);
+    await app.openSettings();
+    $("#btn-mock").click();
+    await vi.waitFor(() => expect($("#mock-question").textContent).toBe("Q1"));
+    // The meeting's engine finishes after the practice has opened.
+    emit("transcript", { ...me("會議的最後一句"), speaker: "them", practice: false });
+    expect(app.store.snapshot().map((l) => l.text)).toEqual(["會議的最後一句"]);
+    expect(answer().value).toBe("");
+    $("#mock-end").click();
+    // The practice's engine finishes after it has closed.
+    emit("transcript", { ...me("練習的最後一句"), practice: true });
+    emit("listening", false);
+    emit("transcript", { ...me("還有一句"), practice: true });
+    expect(app.store.snapshot().map((l) => l.text)).toEqual(["會議的最後一句"]);
   });
 });

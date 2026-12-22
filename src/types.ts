@@ -122,6 +122,8 @@ export interface TranscriptPayload {
   latencyMs?: number;
   /** Local Whisper: milliseconds spent decoding (real-time factor, #36). */
   decodeMs?: number;
+  /** Said in a mock interview (#19); also the last words, which arrive after it has ended. */
+  practice?: boolean;
 }
 
 export interface SttStatusPayload {

@@ -46,6 +46,8 @@ pub struct AppState {
     /// Live gain / sensitivity, kept in step with the settings.
     tunings: listening::Tunings,
     click_through: AtomicBool,
+    /// A mock interview is open: the hotkey too starts the microphone alone (#19).
+    mic_only: AtomicBool,
     /// Full window height in logical pixels while in compact mode (#17).
     full_height: Mutex<Option<f64>>,
     download_cancel: Arc<AtomicBool>,
@@ -609,7 +611,8 @@ fn toggle_listening(app: &AppHandle) {
         // UI thread, which runs the hotkey handler.
         let app = app.clone();
         std::thread::spawn(move || {
-            if let Err(e) = start_listening_inner(&app, false) {
+            let mic_only = app.state::<AppState>().mic_only.load(Ordering::SeqCst);
+            if let Err(e) = start_listening_inner(&app, mic_only) {
                 show_overlay(&app, false);
                 let _ = app.emit("app-error", e);
             }
@@ -795,8 +798,10 @@ async fn audio_devices() -> audio::DeviceList {
 
 #[tauri::command]
 async fn start_listening(app: AppHandle, mic_only: Option<bool>) -> Result<(), String> {
+    let mic_only = mic_only.unwrap_or(false);
+    app.state::<AppState>().mic_only.store(mic_only, Ordering::SeqCst);
     // Loading a Whisper model can take seconds; do not block the UI thread.
-    tauri::async_runtime::spawn_blocking(move || start_listening_inner(&app, mic_only.unwrap_or(false)))
+    tauri::async_runtime::spawn_blocking(move || start_listening_inner(&app, mic_only))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -804,6 +809,7 @@ async fn start_listening(app: AppHandle, mic_only: Option<bool>) -> Result<(), S
 /// Off the main thread: during a start this waits until the model has loaded (#83).
 #[tauri::command]
 async fn stop_listening(app: AppHandle) {
+    app.state::<AppState>().mic_only.store(false, Ordering::SeqCst);
     let _ = tauri::async_runtime::spawn_blocking(move || stop_listening_inner(&app)).await;
 }
 
@@ -1055,6 +1061,7 @@ pub fn run() {
                 whisper_cache: Default::default(),
                 tunings,
                 click_through: AtomicBool::new(false),
+                mic_only: AtomicBool::new(false),
                 full_height: Mutex::new(None),
                 download_cancel: Arc::new(AtomicBool::new(false)),
                 downloading: AtomicBool::new(false),
