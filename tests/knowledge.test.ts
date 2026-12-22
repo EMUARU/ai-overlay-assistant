@@ -46,6 +46,15 @@ describe("knowledge base in Settings", () => {
     expect(backend.saveSettings).not.toHaveBeenCalled();
   });
 
+  it("says when a file took the place of one with the same name", async () => {
+    const { app } = await setup(memoryLibrary([{ id: "a.txt", name: "a.txt", size: 1, passages: 1, truncated: false }]));
+    await app.openSettings();
+    await vi.waitFor(() => expect(rows()[0]).toContain("a.txt"));
+    pick([new File(["new"], "a.txt"), new File(["b"], "b.txt"), new File(["b2"], "b.txt")]);
+    await vi.waitFor(() => expect($("#kb-status").textContent).toBe("已加入「b.txt」。已取代同名的「a.txt」、「b.txt」"));
+    expect(rows()).toHaveLength(2);
+  });
+
   it("a file that cannot be read does not stop the others", async () => {
     const { app } = await setup(memoryLibrary());
     await app.openSettings();

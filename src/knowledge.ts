@@ -49,6 +49,8 @@ export class KnowledgePanel {
     if (!files.length || this.busy) return;
     this.setBusy(true);
     const added: string[] = [];
+    const replaced: string[] = [];
+    const known = new Set(this.docs.map((d) => d.id));
     const failed: string[] = [];
     try {
       for (const file of files) {
@@ -58,7 +60,9 @@ export class KnowledgePanel {
           // Checked here too, so a huge file is never read into memory.
           if (file.size > MAX_FILE_BYTES) throw new Error("檔案超過 20 MB");
           const doc = await this.backend.knowledgeAdd(file.name, new Uint8Array(await file.arrayBuffer()));
-          added.push(`「${doc.name}」${doc.truncated ? "（太長，只取前 200,000 字）" : ""}`);
+          // Same name (the case and the folder do not matter): the new file took its place.
+          (known.has(doc.id) ? replaced : added).push(`「${doc.name}」${doc.truncated ? "（太長，只取前 200,000 字）" : ""}`);
+          known.add(doc.id);
         } catch (e) {
           failed.push(`「${file.name}」：${message(e)}`);
         }
@@ -67,7 +71,7 @@ export class KnowledgePanel {
     } finally {
       this.setBusy(false);
     }
-    const parts = [added.length ? `已加入${added.join("、")}` : "", failed.length ? `沒有加入${failed.join("；")}` : ""];
+    const parts = [added.length ? `已加入${added.join("、")}` : "", replaced.length ? `已取代同名的${replaced.join("、")}` : "", failed.length ? `沒有加入${failed.join("；")}` : ""];
     this.say(parts.filter(Boolean).join("。"), failed.length > 0);
   }
 

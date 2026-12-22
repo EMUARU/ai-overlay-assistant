@@ -77,7 +77,8 @@ impl Library {
         let name = clean_name(name);
         let id = doc_id(&name);
         let path = self.path(&id);
-        if !path.exists() && self.ids()?.len() >= MAX_DOCS {
+        // Counts what the list shows: a damaged file could not be removed there.
+        if !path.exists() && self.load()?.len() >= MAX_DOCS {
             return Err(KnowledgeError::TooMany);
         }
         let extracted = document::extract_up_to(&name, bytes, MAX_DOC_CHARS)?;
@@ -463,6 +464,9 @@ mod tests {
     #[test]
     fn number_of_documents_is_limited_but_replacing_still_works() {
         let (_dir, lib) = library();
+        // A damaged file is not listed, so it must not take a place either.
+        std::fs::create_dir_all(&lib.dir).unwrap();
+        std::fs::write(lib.dir.join("0123456789abcdef.json"), "{ broken").unwrap();
         for i in 0..MAX_DOCS {
             lib.add(&format!("{i}.txt"), b"text").unwrap();
         }
