@@ -11,6 +11,7 @@ import type {
   SecretName,
   SecretStatus,
   Settings,
+  Snippet,
   UiState,
   WhisperModel,
 } from "./types";
@@ -39,6 +40,8 @@ export interface Backend {
   /** Read, split and store a file on this computer; the same name again replaces it. */
   knowledgeAdd(fileName: string, bytes: Uint8Array): Promise<KnowledgeDoc>;
   knowledgeRemove(id: string): Promise<void>;
+  /** The few passages that fit a question, picked locally; empty when none does (#52). */
+  knowledgeSearch(question: string): Promise<Snippet[]>;
   /** Turn all global hotkeys off while a hotkey field is being recorded. */
   setHotkeysSuspended(suspended: boolean): Promise<void>;
   uiState(): Promise<UiState>;
@@ -80,6 +83,7 @@ export const tauriBackend: Backend = {
   // Headers are ASCII only.
   knowledgeAdd: (fileName, bytes) => invoke("knowledge_add", bytes, { headers: { "x-file-name": encodeURIComponent(fileName) } }),
   knowledgeRemove: (id) => invoke("knowledge_remove", { id }),
+  knowledgeSearch: (question) => invoke("knowledge_search", { question }),
   setHotkeysSuspended: (suspended) => invoke("set_hotkeys_suspended", { suspended }),
   uiState: () => invoke("ui_state"),
   setClickThrough: (enabled) => invoke("set_click_through", { enabled }),

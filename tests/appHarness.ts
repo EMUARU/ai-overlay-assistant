@@ -40,6 +40,7 @@ export function fakeBackend(overrides: Partial<Backend> = {}) {
     extractDocument: vi.fn(async () => ({ text: "後端工程師，五年 Rust 經驗", pages: 1, truncated: false })),
     knowledgeList: vi.fn(async () => []),
     knowledgeAdd: vi.fn(async (name: string, bytes: Uint8Array) => ({ id: "0", name, size: bytes.length, passages: 1, truncated: false })),
+    knowledgeSearch: vi.fn(async () => []),
     knowledgeRemove: vi.fn(async () => {}),
     setHotkeysSuspended: vi.fn(async () => {}),
     uiState: vi.fn(async () => ({ listening: false, clickThrough: false, settingsBackup: null })),

@@ -189,3 +189,14 @@ export interface KnowledgeDoc {
   passages: number;
   truncated: boolean;
 }
+
+/** A passage of the knowledge base picked for a question (#52). */
+export interface Snippet {
+  /** File name. */
+  name: string;
+  /** Markdown headings it stands under; may be empty. */
+  heading: string;
+  /** Position in the file, counted from 1. */
+  passage: number;
+  text: string;
+}

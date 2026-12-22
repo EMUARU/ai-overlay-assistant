@@ -33,6 +33,7 @@ import type {
   DownloadProgress,
   HotkeyAction,
   Mode,
+  Snippet,
   ModelStatus,
   PromptPreset,
   Screenshot,
@@ -1211,7 +1212,7 @@ export class App {
     // Never replace an answer the user asked for themselves.
     if (this.running && !this.currentAuto) return;
     const ask = merged ? "對方剛剛連續問了幾個問題，請在同一個回答裡依序全部回答：" : "對方剛剛的問題：";
-    void this.run("assist", `${ask}${question}`, true);
+    void this.run("assist", `${ask}${question}`, true, undefined, question);
   }
 
   private async copy(text: string, done: string): Promise<void> {
@@ -1532,6 +1533,17 @@ export class App {
     }
   }
 
+  /** Passages from the user's files for answers to a question (#52); picked on this computer. */
+  private async knowledgeFor(mode: Mode, topic?: string): Promise<Snippet[]> {
+    const question = topic?.trim() || (mode === "assist" ? this.store.lastFinal("them") : "");
+    if ((mode !== "assist" && mode !== "ask") || !question) return [];
+    try {
+      return await this.backend.knowledgeSearch(question);
+    } catch {
+      return []; // the answer still works without them
+    }
+  }
+
   /**
    * Rewrite the answer on screen shorter / longer (#65): same question, same
    * screenshot (no new capture); the previous answer is in the conversation.
@@ -1568,6 +1580,8 @@ export class App {
     question?: string,
     auto = false,
     reuse?: { screenshot: Screenshot | null; label: string; coding: boolean; rewrite?: RewriteTarget },
+    /** What to look up in the knowledge base, when it is not `question` or the last thing said. */
+    topic?: string,
   ): Promise<void> {
     if (!auto) this.auto.manual(); // a manual request wins over a pending auto answer
     const gen = ++this.runGen;
@@ -1591,7 +1605,10 @@ export class App {
     const lat = mode === "report" ? null : this.latency.start(auto ? "auto" : "manual");
     this.latencyRun = lat;
     try {
-      const screenshot = reuse ? reuse.screenshot : await this.screenshotFor(mode);
+      const [screenshot, knowledge] = await Promise.all([
+        reuse ? reuse.screenshot : this.screenshotFor(mode),
+        reuse ? [] : this.knowledgeFor(mode, topic ?? question),
+      ]);
       if (!current()) return; // a newer run (or stop) arrived while capturing
       this.showShotButton(screenshot);
       const report = mode === "report" ? reportInput(this.store.snapshot(), this.settings.promptPreset, new Date()) : undefined;
@@ -1601,7 +1618,7 @@ export class App {
       // A rewrite is about the shown answer, not whatever was said since.
       const asked = reuse?.rewrite ? undefined : this.store.lastFinal("them");
       const rewrite = reuse?.rewrite;
-      const result = await this.assistant.ask({ mode, question, transcript, earlier, screenshot, asked, rewrite, report }, this.settings, {
+      const result = await this.assistant.ask({ mode, question, transcript, earlier, screenshot, asked, knowledge, rewrite, report }, this.settings, {
         onText: (delta) => {
           if (!current()) return;
           if (lat !== null) this.latency.firstToken(lat);

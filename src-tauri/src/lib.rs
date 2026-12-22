@@ -33,7 +33,7 @@ pub struct AppState {
     /// Bumped on every move / resize; a save runs once it stays put.
     window_moves: Arc<std::sync::atomic::AtomicU64>,
     models_dir: PathBuf,
-    knowledge: overlay_core::knowledge::Library,
+    knowledge: Arc<overlay_core::knowledge_search::KnowledgeBase>,
     /// Shortcut id -> action, for the global shortcut handler.
     shortcuts: Mutex<HashMap<u32, HotkeyAction>>,
     session: Mutex<Option<listening::Session>>,
@@ -546,8 +546,8 @@ async fn extract_document(
 /// Files of the personal knowledge base (#51), by name.
 #[tauri::command]
 async fn knowledge_list(state: State<'_, AppState>) -> Result<Vec<overlay_core::knowledge::DocInfo>, String> {
-    let library = state.knowledge.clone();
-    tauri::async_runtime::spawn_blocking(move || library.list())
+    let knowledge = state.knowledge.clone();
+    tauri::async_runtime::spawn_blocking(move || knowledge.list())
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
@@ -570,8 +570,21 @@ async fn knowledge_add(
         .map(overlay_core::net::percent_decode)
         .unwrap_or_default();
     let bytes = bytes.clone();
-    let library = state.knowledge.clone();
-    tauri::async_runtime::spawn_blocking(move || library.add(&name, &bytes))
+    let knowledge = state.knowledge.clone();
+    tauri::async_runtime::spawn_blocking(move || knowledge.add(&name, &bytes))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+/// Passages that fit a question, picked on this computer (#52).
+#[tauri::command]
+async fn knowledge_search(
+    question: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<overlay_core::knowledge_search::Snippet>, String> {
+    let knowledge = state.knowledge.clone();
+    tauri::async_runtime::spawn_blocking(move || knowledge.search(&question))
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
@@ -1030,8 +1043,8 @@ pub fn run() {
                 window_path: config_dir.join("window.json"),
                 window_moves: Arc::new(std::sync::atomic::AtomicU64::new(0)),
                 models_dir: data_dir.join("models"),
-                knowledge: overlay_core::knowledge::Library::new(overlay_core::knowledge::library_dir(
-                    &data_dir,
+                knowledge: Arc::new(overlay_core::knowledge_search::KnowledgeBase::new(
+                    overlay_core::knowledge::Library::new(overlay_core::knowledge::library_dir(&data_dir)),
                 )),
                 shortcuts: Mutex::new(HashMap::new()),
                 session: Mutex::new(None),
@@ -1129,6 +1142,7 @@ pub fn run() {
             knowledge_list,
             knowledge_add,
             knowledge_remove,
+            knowledge_search,
             ui_state,
             set_click_through,
             set_compact,
