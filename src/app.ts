@@ -514,6 +514,8 @@ export class App {
     // always shows the same state (one source of truth: this.settings).
     const stealthBox = this.field("stealth");
     stealthBox.addEventListener("change", () => void this.changeSetting({ stealth: stealthBox.checked }));
+    const theme = this.field("theme");
+    theme.addEventListener("change", () => void this.changeSetting({ theme: theme.value as Settings["theme"] }));
     const length = form.elements.namedItem("answerLength") as HTMLSelectElement;
     length.addEventListener("change", () =>
       void this.changeSetting((s) => overridePatch(s, { answerLength: length.value as AnswerLength })),
@@ -912,6 +914,7 @@ export class App {
   }
 
   private applyAppearance(s: Settings): void {
+    this.doc.documentElement.dataset.theme = s.theme;
     this.applyOpacity(s.opacity);
     this.applyTranscriptExpanded(modeState(s).transcriptExpanded);
     this.doc.documentElement.style.setProperty("--font-size", `${s.fontSize}px`);
@@ -968,6 +971,7 @@ export class App {
     const s = this.settings;
     this.el<HTMLSelectElement>("#preset").value = s.promptPreset;
     this.field("stealth").checked = s.stealth;
+    this.field("theme").value = s.theme;
     this.field("autoAnswer").checked = s.autoAnswer;
     this.field("attachScreen").checked = modeState(s).attachScreen;
     this.field("answerLength").value = modeState(s).answerLength;
@@ -1341,7 +1345,7 @@ export class App {
   private applyOpacity(value: number): void {
     this.doc.documentElement.style.setProperty("--panel-alpha", String(value));
     const label = this.doc.querySelector("#opacity-value");
-    if (label) label.textContent = `${Math.round(value * 100)}%`;
+    if (label) label.textContent = `${Math.round(value * 100)}%${value < 0.6 ? "（太低時標題列與按鈕的文字可能看不清楚）" : ""}`;
   }
 
   // ---- transcript ---------------------------------------------------------
@@ -2016,6 +2020,7 @@ export class App {
       "answerLanguage",
       "translateTo",
       "wakeWord",
+      "theme",
       "userNames",
       "userContext",
       "proxy",
@@ -2173,6 +2178,7 @@ export class App {
       translateTo: this.field("translateTo").value,
       captureMonitor: this.field("captureMonitor").value,
       wakeWord: this.field("wakeWord").value.trim(),
+      theme: this.field("theme").value as Settings["theme"],
       fontSize: Number(this.field("fontSize").value),
       transcriptFontSize: Number(this.field("transcriptFontSize").value),
       proxy: this.field("proxy").value.trim(),

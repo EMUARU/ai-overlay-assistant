@@ -2,16 +2,84 @@
    { display: flex }) must never keep a hidden element on screen. */
 [hidden] { display: none !important; }
 
+/* Themes (#25). Triplets are used with an alpha: --ink tints lines and
+   controls, --panel is the window, --pane the backing of the texts.
+   tests/theme.test.ts checks the contrast of every text colour. */
 :root {
-  --panel-alpha: 0.85;
+  --panel-alpha: 0.85; /* from Settings */
+  --alpha: var(--panel-alpha);
   --font-size: 13px;
   --transcript-font-size: 12px;
+}
+:root, :root[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: 255 255 255;
+  --panel: 20 20 24;
+  --pane: 30 30 35;
+  --popup: 38 38 43;
+  --code-bg: rgba(0, 0, 0, 0.45);
+  --field-bg: rgba(0, 0, 0, 0.35);
   --fg: #f2f2f2;
+  --strong: #ffffff;
   --muted: rgba(242, 242, 242, 0.6);
-  --accent: #6aa8ff;
+  --accent-rgb: 106 168 255;
+  --accent: rgb(var(--accent-rgb));
   --them: #ffcf70;
   --me: #8be38b;
   --danger: #ff7a7a;
+  --warn: #e3b341;
+  --ok: #5ccf7a;
+  --busy: #ffc83c;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --ink: 0 0 0;
+  --panel: 243 243 245;
+  --pane: 255 255 255;
+  --popup: 255 255 255;
+  --code-bg: rgba(0, 0, 0, 0.05);
+  --field-bg: rgba(255, 255, 255, 0.8);
+  --fg: #1c1c1f;
+  --strong: #000000;
+  --muted: #505056;
+  --accent-rgb: 0 72 160;
+  --them: #6b4300;
+  --me: #0f5323;
+  --danger: #a11212;
+  --warn: #6b4a00;
+  --ok: #1d7a38;
+  --busy: #9a6100;
+}
+/* Solid black and white whatever the opacity setting. */
+:root[data-theme="contrast"] {
+  color-scheme: dark;
+  --alpha: 1;
+  --ink: 255 255 255;
+  --panel: 0 0 0;
+  --pane: 0 0 0;
+  --popup: 0 0 0;
+  --code-bg: #000000;
+  --field-bg: #000000;
+  --fg: #ffffff;
+  --strong: #ffffff;
+  --muted: #e0e0e0;
+  --accent-rgb: 130 200 255;
+  --them: #ffe14d;
+  --me: #7dff7d;
+  --danger: #ff9d9d;
+  --warn: #ffe14d;
+  --ok: #7dff7d;
+  --busy: #ffe14d;
+}
+:root[data-theme="contrast"] :is(#panel, .pane, .popover, .settings details, input, select, textarea, #tooltip, button:not(.pane-btn, .win, .source, #btn-transcript)) {
+  border-color: var(--fg);
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+/* Windows contrast themes replace the colours; keep states readable. */
+@media (forced-colors: active) {
+  :root { --alpha: 1; }
+  button.on, button.active, button.primary { border: 2px solid Highlight; }
+  .light { forced-color-adjust: none; }
 }
 html, body {
   margin: 0;
@@ -27,15 +95,15 @@ html, body {
   margin: 6px;
   padding: 8px 10px 10px;
   border-radius: 12px;
-  background: rgba(20, 20, 24, var(--panel-alpha));
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgb(var(--panel) / var(--alpha));
+  border: 1px solid rgb(var(--ink) / 0.12);
   display: flex;
   flex-direction: column;
   gap: 6px;
   height: calc(100vh - 12px);
   position: relative;
 }
-body.click-through #panel { border-color: rgba(106, 168, 255, 0.6); }
+body.click-through #panel { border-color: rgb(var(--accent-rgb) / 0.6); }
 header {
   display: flex;
   align-items: center;
@@ -48,14 +116,14 @@ header {
 button {
   font: inherit;
   color: inherit;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgb(var(--ink) / 0.08);
+  border: 1px solid rgb(var(--ink) / 0.12);
   border-radius: 6px;
   padding: 4px 9px;
   cursor: pointer;
 }
-button:hover { background: rgba(255, 255, 255, 0.16); }
-button.primary { background: rgba(106, 168, 255, 0.35); border-color: rgba(106, 168, 255, 0.6); }
+button:hover { background: rgb(var(--ink) / 0.16); }
+button.primary { background: rgb(var(--accent-rgb) / 0.35); border-color: rgb(var(--accent-rgb) / 0.6); }
 button.danger { color: var(--danger); }
 button.icon { padding: 2px 7px; }
 button.icon.active { background: rgba(255, 90, 90, 0.45); }
@@ -65,7 +133,7 @@ button.small { font-size: 12px; padding: 2px 8px; }
 .view[hidden] { display: none; }
 .box {
   line-height: 1.5;
-  background: rgba(255, 255, 255, 0.05);
+  background: rgb(var(--ink) / 0.05);
   border-radius: 8px;
   padding: 6px 8px;
   overflow-y: auto;
@@ -76,8 +144,8 @@ button.small { font-size: 12px; padding: 2px 8px; }
   display: flex; flex-direction: column; min-height: 0;
   /* Text sits on a near-solid backing whatever the window opacity, so what is
      behind the window (code, chat) never shows through the words. */
-  background: rgba(30, 30, 35, max(var(--panel-alpha), 0.98));
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgb(var(--pane) / max(var(--alpha), 0.98));
+  border: 1px solid rgb(var(--ink) / 0.06);
   border-radius: 8px;
   overflow: hidden;
 }
@@ -85,7 +153,7 @@ button.small { font-size: 12px; padding: 2px 8px; }
   display: flex; align-items: center; gap: 4px;
   padding: 2px 4px 2px 6px; min-height: 22px; box-sizing: border-box;
   font-size: 12px; color: var(--muted);
-  background: rgba(255, 255, 255, 0.04);
+  background: rgb(var(--ink) / 0.04);
   user-select: none; flex: none;
 }
 .pane-title { font-weight: 600; color: var(--fg); opacity: 0.85; }
@@ -94,13 +162,13 @@ button.pane-btn {
   font-size: 12px; line-height: 1.2; padding: 1px 6px;
   background: transparent; border-color: transparent; color: var(--muted);
 }
-button.pane-btn:hover { background: rgba(255, 255, 255, 0.14); color: var(--fg); }
+button.pane-btn:hover { background: rgb(var(--ink) / 0.14); color: var(--fg); }
 .pane-body { line-height: 1.5; padding: 6px 8px; overflow-y: auto; min-height: 0; flex: 1; }
 .transcript-pane { flex: none; }
 button#btn-transcript {
   width: 100%; text-align: left; border: none; border-radius: 0; cursor: pointer;
 }
-button#btn-transcript:hover { background: rgba(255, 255, 255, 0.1); }
+button#btn-transcript:hover { background: rgb(var(--ink) / 0.1); }
 .caret { width: 1em; display: inline-block; text-align: center; }
 /* Collapsed: the newest two lines (the box stays scrolled to the bottom). */
 .transcript-pane .transcript {
@@ -115,14 +183,14 @@ button#btn-transcript:hover { background: rgba(255, 255, 255, 0.1); }
 .transcript-pane.expanded .transcript { flex: 1; max-height: none; overflow-y: auto; margin: 0; padding: 6px 8px; }
 .answer-pane { flex: 1.6 1 0; }
 .transcript { font-size: var(--transcript-font-size); }
-.answer-pane:has(.answer.streaming) { border-color: rgba(106, 168, 255, 0.45); }
+.answer-pane:has(.answer.streaming) { border-color: rgb(var(--accent-rgb) / 0.45); }
 /* The answer box is a size container: the coding layout reads its width and height. */
 .answer { container-type: size; container-name: answer; }
 .actions .spacer { flex: 1; }
 .popover {
   position: absolute; top: 40px; right: 16px; z-index: 10; width: 240px;
   display: flex; flex-direction: column; gap: 6px; padding: 10px;
-  background: rgba(32, 32, 38, 0.98); border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 8px;
+  background: rgb(var(--popup) / 0.98); border: 1px solid rgb(var(--ink) / 0.15); border-radius: 8px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5); font-size: 12px;
 }
 .popover[hidden] { display: none; }
@@ -148,8 +216,8 @@ button#btn-transcript:hover { background: rgba(255, 255, 255, 0.1); }
 .markdown li > p { margin: 0; }
 .markdown pre {
   position: relative;
-  background: rgba(0, 0, 0, 0.45);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--code-bg);
+  border: 1px solid rgb(var(--ink) / 0.08);
   padding: 8px 10px;
   border-radius: 6px;
   /* Long lines wrap (no hidden horizontal overflow); 複製 still copies the original lines. */
@@ -159,7 +227,7 @@ button#btn-transcript:hover { background: rgba(255, 255, 255, 0.1); }
   tab-size: 4;
 }
 .markdown code { font-family: "Cascadia Code", Consolas, "Cascadia Mono", monospace; font-size: 0.92em; }
-.markdown :not(pre) > code { background: rgba(255, 255, 255, 0.1); padding: 0.05em 0.35em; border-radius: 4px; }
+.markdown :not(pre) > code { background: rgb(var(--ink) / 0.1); padding: 0.05em 0.35em; border-radius: 4px; }
 .markdown pre .copy-code {
   position: absolute; top: 4px; right: 4px; font-size: 11px; padding: 1px 6px;
   opacity: 0.55; font-family: "Segoe UI", "Microsoft JhengHei", sans-serif;
@@ -168,9 +236,9 @@ button#btn-transcript:hover { background: rgba(255, 255, 255, 0.1); }
 .markdown pre .diff-del { display: block; background: rgba(255, 90, 90, 0.22); text-decoration: line-through; }
 .markdown pre .diff-add { display: block; background: rgba(80, 200, 120, 0.22); }
 .markdown table { border-collapse: collapse; margin: 0.3em 0; }
-.markdown th, .markdown td { border: 1px solid rgba(255, 255, 255, 0.15); padding: 2px 6px; }
+.markdown th, .markdown td { border: 1px solid rgb(var(--ink) / 0.15); padding: 2px 6px; }
 .markdown img { max-width: 100%; height: auto; }
-.markdown strong { color: #fff; }
+.markdown strong { color: var(--strong); }
 .markdown blockquote { margin: 0.3em 0; padding-left: 8px; border-left: 3px solid var(--danger); color: var(--muted); }
 #ask { display: flex; gap: 6px; align-items: center; }
 input, select, textarea {
@@ -179,11 +247,10 @@ input, select, textarea {
   box-sizing: border-box;
   padding: 6px 8px;
   border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  background: rgba(0, 0, 0, 0.35);
-  outline: none;
+  border: 1px solid rgb(var(--ink) / 0.15);
+  background: var(--field-bg);
 }
-select option { background: #222; }
+select option { background: rgb(var(--popup)); }
 /* Lists open inside the page: a native list is a window of its own that screen
    capture can see (#68). Runtimes without base-select: inPagePopups.ts. */
 @supports (appearance: base-select) {
@@ -196,13 +263,13 @@ select option { background: #222; }
     overflow-y: auto;
     padding: 4px;
     border-radius: 6px;
-    border: 1px solid rgba(255, 255, 255, 0.25);
-    background: #222;
+    border: 1px solid rgb(var(--ink) / 0.25);
+    background: rgb(var(--popup));
     color: var(--fg);
   }
   select::picker-icon { font-size: 0.8em; opacity: 0.7; }
   select option { background: transparent; padding: 4px 6px; border-radius: 4px; white-space: normal; min-height: 0; }
-  select option:hover, select option:focus-visible { background: rgba(106, 168, 255, 0.35); }
+  select option:hover, select option:focus-visible { background: rgb(var(--accent-rgb) / 0.35); }
   select option:disabled { opacity: 0.5; }
 }
 #tooltip {
@@ -214,8 +281,8 @@ select option { background: #222; }
   max-width: min(300px, 100vw);
   padding: 4px 8px;
   border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  background: #2b2b30;
+  border: 1px solid rgb(var(--ink) / 0.25);
+  background: rgb(var(--popup));
   color: var(--fg);
   font-size: 12px;
   line-height: 1.4;
@@ -227,7 +294,7 @@ select option { background: #222; }
 .check { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 .banner { padding: 6px 8px; border-radius: 6px; cursor: pointer; }
 .banner.error { background: rgba(255, 90, 90, 0.25); }
-.banner.info { background: rgba(106, 168, 255, 0.2); }
+.banner.info { background: rgb(var(--accent-rgb) / 0.2); }
 .error { color: var(--danger); white-space: pre-wrap; }
 .muted { color: var(--muted); font-size: 12px; }
 .settings { overflow-y: auto; }
@@ -236,7 +303,7 @@ select option { background: #222; }
 .settings label { display: flex; flex-direction: column; gap: 3px; }
 .settings label.check { flex-direction: row; white-space: normal; }
 .settings .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.settings .sticky { position: sticky; bottom: 0; padding: 6px 0; background: rgba(20, 20, 24, 0.95); }
+.settings .sticky { position: sticky; bottom: 0; padding: 6px 0; background: rgb(var(--panel) / 0.95); }
 .settings .version { margin-left: auto; }
 .hotkeys { display: flex; flex-direction: column; gap: 4px; }
 button:disabled { opacity: 0.35; cursor: default; }
@@ -247,11 +314,11 @@ button:disabled { opacity: 0.35; cursor: default; }
 .meter .who { width: 28px; font-weight: 600; }
 .meter .who.them { color: var(--them); }
 .meter .who.me { color: var(--me); }
-.meter .bar { flex: 1; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.1); overflow: visible; }
+.meter .bar { flex: 1; height: 6px; border-radius: 3px; background: rgb(var(--ink) / 0.1); overflow: visible; }
 .meter .bar { position: relative; }
 .meter .fill { display: block; height: 100%; width: 0; background: var(--me); opacity: 0.55; transition: width 90ms linear; }
 .meter .fill.speech { opacity: 1; }
-.meter .threshold { position: absolute; top: -2px; bottom: -2px; width: 2px; background: rgba(255, 255, 255, 0.85); left: 0; }
+.meter .threshold { position: absolute; top: -2px; bottom: -2px; width: 2px; background: rgb(var(--ink) / 0.85); left: 0; }
 .meter .threshold[hidden] { display: none; }
 .meter .tune { padding: 0 4px; font-size: 11px; line-height: 1.2; }
 /* In the flow under the meters (not floating), so the meter stays visible while tuning. */
@@ -276,13 +343,13 @@ button:disabled { opacity: 0.35; cursor: default; }
   .actions > #preset { min-width: 48px; }
 }
 .history { display: inline-flex; align-items: center; gap: 3px; }
-.settings details { border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px; padding: 4px 8px 8px; display: flex; flex-direction: column; gap: 6px; }
+.settings details { border: 1px solid rgb(var(--ink) / 0.1); border-radius: 8px; padding: 4px 8px 8px; display: flex; flex-direction: column; gap: 6px; }
 .settings details > * + * { margin-top: 6px; }
 .settings summary { cursor: pointer; color: var(--accent); font-weight: 600; padding: 2px 0; }
 .hotkeys input.recording { border-color: var(--accent); }
-.window-controls { display: flex; gap: 2px; margin-left: 4px; padding-left: 6px; border-left: 1px solid rgba(255, 255, 255, 0.15); }
+.window-controls { display: flex; gap: 2px; margin-left: 4px; padding-left: 6px; border-left: 1px solid rgb(var(--ink) / 0.15); }
 button.win { padding: 2px 8px; background: transparent; border-color: transparent; }
-button.win:hover { background: rgba(255, 255, 255, 0.16); }
+button.win:hover { background: rgb(var(--ink) / 0.16); }
 button.win.close:hover { background: rgba(232, 17, 35, 0.85); }
 .banner { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .banner .banner-text { flex: 1 1 200px; }
@@ -294,7 +361,7 @@ button.win.close:hover { background: rgba(232, 17, 35, 0.85); }
   background: transparent; border: 1px solid transparent; border-radius: 6px;
   color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
 }
-.status-line:hover { border-color: rgba(255, 255, 255, 0.15); color: var(--fg); }
+.status-line:hover { border-color: rgb(var(--ink) / 0.15); color: var(--fg); }
 .status-line[data-state="loading"], .status-line[data-state="reconnecting"] { color: var(--them); }
 .status-line[data-state="error"] { color: var(--danger); }
 .error-text { color: var(--danger); font-size: 12px; margin: 2px 0; }
@@ -307,7 +374,7 @@ button.resize-grip {
 }
 button.resize-grip:hover { opacity: 1; }
 .banner-text { white-space: pre-line; }
-.shot-preview { max-width: 100%; max-height: 45%; object-fit: contain; align-self: flex-start; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 4px; margin: 4px 8px; cursor: zoom-out; }
+.shot-preview { max-width: 100%; max-height: 45%; object-fit: contain; align-self: flex-start; border: 1px solid rgb(var(--ink) / 0.25); border-radius: 4px; margin: 4px 8px; cursor: zoom-out; }
 
 /* Header icons (0.2.0 look, UX §9.2). */
 button.icon.active { background: rgba(230, 60, 60, 0.6); }
@@ -332,13 +399,13 @@ button.notice.clickable:hover { text-decoration: underline; background: transpar
 .coding .sec-label { font-size: 11px; color: var(--muted); letter-spacing: 0.5px; margin: 8px 0 1px; }
 .coding .sec:first-child .sec-label { margin-top: 0; }
 .coding .sec-body > :first-child { margin-top: 0; }
-.coding .say { font-weight: 600; color: #fff; }
+.coding .say { font-weight: 600; color: var(--strong); }
 .coding .say strong { font-weight: inherit; }
 /* Narrow: only the bold approach line stays at the top while scrolling, at most a third of the box. */
 .coding .pin {
   position: sticky; top: -6px; z-index: 1; margin: 0; padding: 2px 0 4px;
   max-height: 33cqh; overflow: hidden;
-  background: rgb(30, 30, 35); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.12);
+  background: rgb(var(--pane)); box-shadow: 0 1px 0 rgb(var(--ink) / 0.12);
 }
 /* Wide: what to say on the left, what to type on the right; no scrolling needed. */
 @container answer (min-width: 640px) {
@@ -361,8 +428,8 @@ button.notice.clickable:hover { text-decoration: underline; background: transpar
 .hotkey-row .hotkey-check:empty { display: none; }
 .hotkey-row.dup input:not([type=checkbox]) { border-color: var(--danger); }
 .hotkey-row.dup .hotkey-check { color: var(--danger); }
-.hotkey-row.conflict input:not([type=checkbox]) { border-color: #e3b341; }
-.hotkey-row.conflict .hotkey-check { color: #e3b341; }
+.hotkey-row.conflict input:not([type=checkbox]) { border-color: var(--warn); }
+.hotkey-row.conflict .hotkey-check { color: var(--warn); }
 
 /* ---- setup wizard (#13, UX §3.3) ---- */
 .wizard-head { display: flex; align-items: center; gap: 8px; font-weight: 600; }
@@ -377,28 +444,28 @@ button.notice.clickable:hover { text-decoration: underline; background: transpar
 .wz-meter .label { width: 28px; font-weight: 600; }
 .wz-meter[data-speaker="them"] .label { color: var(--them); }
 .wz-meter[data-speaker="me"] .label { color: var(--me); }
-.wz-meter .bar { flex: 0 0 40%; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.wz-meter .bar { flex: 0 0 40%; height: 6px; border-radius: 3px; background: rgb(var(--ink) / 0.1); overflow: hidden; }
 .wz-meter .fill { display: block; height: 100%; width: 0; background: var(--me); transition: width 90ms linear; }
 .wz-meter .hint { flex: 1; }
 .wz-lines { display: flex; flex-direction: column; gap: 2px; font-size: 12px; min-height: 3em; }
 .wz-lines .who { display: inline-block; width: 32px; font-weight: 600; color: var(--them); }
 .wz-lines [data-speaker="me"] .who { color: var(--me); }
 .wz-lines .interim { opacity: 0.6; }
-.wz-shot { max-width: 100%; max-height: 160px; object-fit: contain; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 4px; align-self: flex-start; }
+.wz-shot { max-width: 100%; max-height: 160px; object-fit: contain; border: 1px solid rgb(var(--ink) / 0.2); border-radius: 4px; align-self: flex-start; }
 
 /* Diagnostics: latency table (#36). */
 .latency-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
-.latency-table th, .latency-table td { padding: 2px 4px; text-align: right; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.latency-table th, .latency-table td { padding: 2px 4px; text-align: right; border-bottom: 1px solid rgb(var(--ink) / 0.08); }
 .latency-table th:first-child, .latency-table td:first-child { text-align: left; }
 .latency-table tr.total td { font-weight: 600; }
 
 /* Compact mode (#17): one line, as low as its text. */
 body.compact header, body.compact #notice, body.compact #banner, body.compact #main-view { display: none; }
-body.compact #panel { height: auto; padding: 5px 8px; background: rgba(20, 20, 24, max(var(--panel-alpha), 0.98)); }
+body.compact #panel { height: auto; padding: 5px 8px; background: rgb(var(--panel) / max(var(--alpha), 0.98)); }
 .compact-view { display: flex; align-items: center; gap: 8px; cursor: move; user-select: none; }
-.light { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #888; }
-.light[data-light="listening"] { background: #5ccf7a; }
-.light[data-light="busy"] { background: #ffc83c; }
+.light { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+.light[data-light="listening"] { background: var(--ok); }
+.light[data-light="busy"] { background: var(--busy); }
 .light[data-light="error"] { background: var(--danger); }
 .compact-state { flex: none; font-size: 12px; color: var(--muted); }
 .compact-state:empty { display: none; }
@@ -414,9 +481,9 @@ body.compact #panel { height: auto; padding: 5px 8px; background: rgba(20, 20, 2
 .kb-list li .muted { flex: none; }
 .kb-list li button { margin-left: auto; flex: none; }
 /* Passages an answer used (#53) */
-.sources { flex: none; display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 3px 8px; border-top: 1px solid rgba(255, 255, 255, 0.1); font-size: 11px; }
+.sources { flex: none; display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 3px 8px; border-top: 1px solid rgb(var(--ink) / 0.1); font-size: 11px; }
 .sources[hidden] { display: none; }
-.sources .source { padding: 0; border: 0; background: none; color: var(--muted, #a0a0a8); text-align: left; text-decoration: underline; overflow-wrap: anywhere; font-size: 11px; }
+.sources .source { padding: 0; border: 0; background: none; color: var(--muted); text-align: left; text-decoration: underline; overflow-wrap: anywhere; font-size: 11px; }
 .sources .source[aria-expanded="true"] { color: inherit; }
 .source-text { flex-basis: 100%; max-height: 120px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 /* ---- mock interview (#19, UX §3.6) ---- */
