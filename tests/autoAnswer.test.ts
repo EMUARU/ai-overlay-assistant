@@ -37,7 +37,7 @@ describe("looksLikeQuestion", () => {
     const right = rows.reduce((n, r) => n + r.right, 0);
     const pct = (a: number, b: number) => `${((100 * a) / b).toFixed(1)}%`;
     const md = [
-      "### 自動回答判斷正確率（標註集）",
+      "### 自動回答判斷正確率（標註集，規則就是依這些句子調整的）",
       "",
       "| 類別 | 正確率 | 正確 / 句數 |",
       "|---|---|---|",
@@ -194,6 +194,28 @@ describe("AutoAnswerer", () => {
     h.say("me", "會，我用了三年");
     h.advance(5000);
     expect(h.triggered).toEqual([]);
+  });
+
+  it("a manual request in between ends the joining: the next answer is only about the next question", () => {
+    const h = harness(1000, 5000);
+    h.say("them", "你為什麼離職？");
+    h.advance(1000);
+    h.auto.manual();
+    h.say("them", "你的期望薪資是多少？");
+    h.advance(1000);
+    expect(h.merged).toEqual([false, false]);
+    expect(h.triggered.at(-1)).toBe("你的期望薪資是多少？");
+  });
+
+  it.each([
+    ["我們團隊目前用 Kubernetes 跑大概三十幾個服務。", false],
+    ["說一下你處理過最難的 bug", true],
+    ["這個問題沒有標準答案，你就照你的想法說", true],
+    ["你們團隊有幾個人", true],
+    ["我先說一下我們團隊的狀況", false],
+    ["你帶過十幾個人的團隊嗎", true],
+  ])("from review: %s", (text, want) => {
+    expect(looksLikeQuestion(text)).toBe(want);
   });
 
   it("a second question within the cooldown joins the first in one answer (#66)", () => {

@@ -1431,7 +1431,7 @@ export class App {
     auto = false,
     reuse?: { screenshot: Screenshot | null; label: string; coding: boolean; rewrite?: RewriteTarget },
   ): Promise<void> {
-    if (!auto) this.auto.cancel(); // a manual request wins over a pending auto answer
+    if (!auto) this.auto.manual(); // a manual request wins over a pending auto answer
     const gen = ++this.runGen;
     const current = () => gen === this.runGen;
     this.currentAuto = auto;

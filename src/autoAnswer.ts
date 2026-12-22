@@ -2,8 +2,8 @@ import { addressee } from "./addressee";
 import type { TranscriptPayload } from "./types";
 
 const ZH_QUESTION =
-  /(什麼|甚麼|什么|怎麼|怎么|怎樣|怎样|為什麼|为什么|為何|如何|哪|多少|多(?:久|大|長|快|高|常|遠)|幾|几|是否|能不能|可不可以|可以.{0,6}嗎|會不會|会不会|有沒有|有没有|是不是|要不要|請問|请问|請你|请你|請說|请说|說明一下|说明一下|介紹一下|介绍一下|談談|谈谈|說說|说说|分享一下|講一下|聊一下|聊聊|講講|舉個例|举个例|解釋|解释|比較一下|比较一下)/;
-const SELF_ANNOUNCE = /^(那|好|嗯|所以)?[，, ]*(我|我們|我们)(先|再|來|来|就|想)?(簡單)?(介紹|介绍|說明|说明|分享|解釋|解释|講|讲|說說|说说)/;
+  /(什麼|甚麼|什么|怎麼|怎么|怎樣|怎样|為什麼|为什么|為何|如何|哪|多少|多(?:久|大|長|快|高|常|遠)|幾|几|是否|能不能|可不可以|可以.{0,6}嗎|會不會|会不会|有沒有|有没有|是不是|要不要|請問|请问|請你|请你|請說|请说|說明一下|说明一下|介紹一下|介绍一下|談談|谈谈|說說|说说|分享一下|講一下|說一下|说一下|聊一下|聊聊|講講|舉個例|举个例|解釋|解释|比較一下|比较一下)/;
+const SELF_ANNOUNCE = /^(那|好|嗯|所以)?[，, ]*(我|我們|我们)(先|再|來|来|就|想)?(簡單)?(介紹|介绍|說明|说明|分享|解釋|解释|講|讲|說說|说说|說一下|说一下)/;
 const ZH_TAIL = /[嗎吗呢][\s，,。.]*$/;
 const EN_START =
   /^(what|what's|how|why|when|where|who|whom|which|can|could|would|will|do|does|did|is|are|was|were|have|has|should|shall|may)\b/i;
@@ -21,6 +21,7 @@ const ZH_NOT_ASKING: RegExp[] = [
   /(有什麼|哪裡).{0,8}(隨時|都可以|再(問|跟|說|聯絡))/,
   /(多少|幾|怎麼|什麼).{0,3}都/,
   /(這|那)就?是(為什麼|為何|怎麼)/,
+  /[一二三四五六七八九十百\d]幾(?!歲|點)/, // "三十幾個服務"
   /^(?!.*[你妳您]).*(有|這|那|好|前|後|過)幾(個|位|年|天|次|週|周|月|季|十|百)/,
   /(我|我們|人資|主管|同事|有人|之後|後面|等一下|待會|稍後|會後).{0,8}會.{0,12}(說明|解釋|介紹|分享|寄|講|告訴)/,
   /(其實)?不(重要|是重點)[。.]?$/,
@@ -153,6 +154,8 @@ function asks(sentence: string): Asks {
     return EN_NOT_ASKING.test(s) && !asked ? "no" : "yes";
   }
   if (ZH_WANTS.test(s)) return "yes";
+  // An invitation to answer: "沒有標準答案，你就照你的想法說".
+  if (/[你妳您]就.{0,8}(說|講|回答)(就好|就可以)?[。.！!]?$/.test(s)) return "yes";
   // A choice put to the listener: "你偏好 A 還是 B".
   if (/^.{0,6}[你妳您].*還是/.test(s)) return "yes";
   if (ZH_QUESTION.test(s)) return /[你妳您]|請/.test(s) ? "yes" : "weak";
@@ -273,6 +276,12 @@ export class AutoAnswerer {
   cancel(): void {
     if (this.timer !== null) this.clearTimer(this.timer);
     this.timer = null;
+  }
+
+  /** The user asked for an answer: it wins over a pending one, and the next question does not join the one before it. */
+  manual(): void {
+    this.cancel();
+    this.lastQuestion = "";
   }
 
   reset(): void {
