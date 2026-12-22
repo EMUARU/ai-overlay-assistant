@@ -311,6 +311,10 @@ export class App {
       notices.push(ui.hotkeyWarning);
       error = true;
     }
+    if (ui.proxyPasswordUnsaved) {
+      notices.push("Proxy 密碼存不進 Windows 認證管理員，還留在舊的設定檔裡。這次仍可連線；請到設定重新輸入 Proxy 密碼。");
+      error = true;
+    }
     if (ui.hotkeysMigrated) notices.push("部分快捷鍵的預設換了（都是 Ctrl+Shift+Alt + 一個鍵），設定頁可以看新的鍵或改回來。");
     const keys = await b.secretStatus();
     const autoOpen = shouldAutoOpen(this.settings, keys.anthropic);

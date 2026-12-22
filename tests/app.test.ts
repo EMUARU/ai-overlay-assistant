@@ -991,6 +991,14 @@ describe("meeting screen (UX §9.2)", () => {
     });
     expect($("#banner").textContent).toContain("部分快捷鍵的預設換了");
   });
+
+  it("says so when an old proxy password could not be moved to the credential store (#28)", async () => {
+    await setup({
+      uiState: vi.fn(async () => ({ listening: false, clickThrough: false, settingsBackup: null, proxyPasswordUnsaved: true })),
+    });
+    expect($("#banner").textContent).toContain("Proxy 密碼存不進 Windows 認證管理員");
+    expect($("#banner").classList.contains("error")).toBe(true);
+  });
 });
 
 describe("hotkey settings (UX §9.2a)", () => {

@@ -41,6 +41,7 @@ src-tauri/
     stt_queue.rs              local STT batching + them-first ordering (per-session gate)
     transcript_fix.rs         loop/repeat clean-up, Simplified -> Taiwan Traditional
     tuning.rs                 live per-speaker gain + VAD sensitivity (mirrored in src/tuning.ts)
+    pending_secret.rs         secret leaving the settings file, kept while the credential store refuses it
     models.rs                 Whisper model catalog + SHA-256 verified downloader
     settings.rs               Settings model, validation, atomic load/save
     vision.rs                 screenshot resize to Claude vision limits + JPEG

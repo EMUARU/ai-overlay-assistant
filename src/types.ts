@@ -159,6 +159,8 @@ export interface UiState {
   hotkeysMigrated?: boolean;
   /** Hotkeys another program already holds (skipped; the others work). */
   hotkeyWarning?: string | null;
+  /** The proxy password of an older settings file could not be stored (#28). */
+  proxyPasswordUnsaved?: boolean;
 }
 
 export interface ModelStatus {

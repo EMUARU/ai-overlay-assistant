@@ -6,7 +6,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 /// An HTTP proxy that supports `CONNECT` tunnelling.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ProxyConfig {
     pub host: String,
     pub port: u16,
@@ -14,6 +14,17 @@ pub struct ProxyConfig {
     pub credentials: Option<String>,
     /// The original URL, for clients (reqwest, WebView2) that take one.
     pub url: String,
+}
+
+/// Without the login: `{cfg:?}` must be safe to print.
+impl std::fmt::Debug for ProxyConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProxyConfig")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("login", &self.credentials.is_some())
+            .finish()
+    }
 }
 
 /// Parse the proxy setting: empty means "no explicit proxy".
@@ -70,12 +81,9 @@ pub fn proxy_with_password(setting: &str, password: Option<&str>) -> Result<Opti
 }
 
 fn percent_decode(s: &str) -> String {
-    // `+` and `&` are ordinary characters here, not form encoding.
-    let s = s.replace('+', "%2B").replace('&', "%26");
-    url::form_urlencoded::parse(format!("x={s}").as_bytes())
-        .next()
-        .map(|(_, v)| v.into_owned())
-        .unwrap_or_default()
+    percent_encoding::percent_decode_str(s)
+        .decode_utf8_lossy()
+        .into_owned()
 }
 
 /// True for hosts that never leave this machine (used only by tests and
@@ -147,6 +155,10 @@ mod tests {
         assert_eq!(password, "p@s+s&密");
         let p = proxy_with_password(&setting, Some(&password)).unwrap().unwrap();
         assert_eq!(p.credentials.as_deref(), Some("me:p@s+s&密"));
+        assert!(
+            !format!("{p:?}").contains("p@s") && !format!("{p:?}").contains("p%40"),
+            "{p:?}"
+        );
         // What reqwest gets carries it too, encoded.
         assert_eq!(split_password(&p.url).unwrap().1, password);
 

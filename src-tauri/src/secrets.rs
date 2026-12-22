@@ -3,6 +3,7 @@
 //!
 //! They never touch the settings file. The UI only learns whether a key is set.
 
+use overlay_core::pending_secret::PendingSecret;
 use serde::Serialize;
 
 const SERVICE: &str = "dev.personal.ai-overlay-assistant";
@@ -63,9 +64,36 @@ fn stored(_name: SecretName) -> Option<String> {
     None
 }
 
+/// The proxy password of an older settings file while it cannot be stored.
+static PENDING_PROXY: PendingSecret = PendingSecret::new();
+
+/// Move the proxy password out of an older settings file (#28).
+pub fn migrate_proxy(password: &str) -> Result<(), String> {
+    PENDING_PROXY.move_in(password, |p| store(SecretName::Proxy, p))
+}
+
+pub fn proxy_pending() -> bool {
+    PENDING_PROXY.get().is_some()
+}
+
+/// Call before writing the settings file: an older one may hold the only copy
+/// of the proxy password. `needed`: the new settings still log in to a proxy.
+pub fn settle_proxy(needed: bool) -> Result<(), String> {
+    if !needed {
+        PENDING_PROXY.clear();
+    }
+    PENDING_PROXY
+        .retry(|p| store(SecretName::Proxy, p))
+        .map_err(|e| {
+            format!("設定沒有儲存：Proxy 密碼存不進 Windows 認證管理員（{e}）。請重新輸入 Proxy 密碼，或把網址裡的帳號拿掉")
+        })
+}
+
 /// The key to use: stored value, else the environment variable.
 pub fn get(name: SecretName) -> Option<String> {
-    stored(name).or_else(|| name.env_value())
+    // Newer than anything stored: it comes from the file read at this start.
+    let pending = (name == SecretName::Proxy).then(|| PENDING_PROXY.get()).flatten();
+    pending.or_else(|| stored(name)).or_else(|| name.env_value())
 }
 
 pub fn source(name: SecretName) -> SecretSource {
@@ -79,8 +107,16 @@ pub fn source(name: SecretName) -> SecretSource {
 }
 
 /// Store a key; an empty value deletes the stored key.
-#[cfg(windows)]
 pub fn set(name: SecretName, value: &str) -> Result<(), String> {
+    let result = store(name, value);
+    if name == SecretName::Proxy && (result.is_ok() || value.is_empty()) {
+        PENDING_PROXY.clear();
+    }
+    result
+}
+
+#[cfg(windows)]
+fn store(name: SecretName, value: &str) -> Result<(), String> {
     let e = entry(name)?;
     // Keys are pasted, often with a line break; a password is taken as typed.
     let value = if name == SecretName::Proxy {
@@ -99,7 +135,7 @@ pub fn set(name: SecretName, value: &str) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-pub fn set(_name: SecretName, _value: &str) -> Result<(), String> {
+fn store(_name: SecretName, _value: &str) -> Result<(), String> {
     Err(format!(
         "credential storage is only implemented on Windows ({SERVICE})"
     ))

@@ -63,6 +63,16 @@ pub struct AppState {
     stealth_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
 }
 
+/// Write the settings file, once nothing in the old one can be lost (#28).
+fn store_settings(path: &std::path::Path, settings: &Settings) -> Result<(), String> {
+    let login = overlay_core::net::parse_proxy(&settings.proxy)
+        .ok()
+        .flatten()
+        .is_some_and(|p| p.credentials.is_some());
+    secrets::settle_proxy(login)?;
+    settings::save(path, settings).map_err(|e| e.to_string())
+}
+
 /// The proxy with its stored password.
 pub(crate) fn proxy_config(settings: &Settings) -> Result<Option<overlay_core::net::ProxyConfig>, String> {
     overlay_core::net::proxy_with_password(&settings.proxy, secrets::get(SecretName::Proxy).as_deref())
@@ -194,9 +204,9 @@ fn toggle_stealth(app: &AppHandle) {
         },
         Err(_) => return,
     };
-    if let Err(e) = settings::save(&state.settings_path, &next) {
-        let _ = app.emit("app-error", e.to_string());
-        return;
+    // Applies even when it cannot be saved: hiding must never wait for a file.
+    if let Err(e) = store_settings(&state.settings_path, &next) {
+        let _ = app.emit("app-error", e);
     }
     if let Ok(mut s) = state.settings.lock() {
         *s = next.clone();
@@ -661,7 +671,7 @@ fn save_settings(
     settings.validate().map_err(|e| e.join("；"))?;
     hotkeys::parse_all(&settings.hotkeys).map_err(|e| e.join("；"))?;
     let old = state.settings.lock().map_err(|_| "狀態鎖定失敗")?.clone();
-    settings::save(&state.settings_path, &settings).map_err(|e| e.to_string())?;
+    store_settings(&state.settings_path, &settings)?;
     *state.settings.lock().map_err(|_| "狀態鎖定失敗")? = settings.clone();
     // Parsing was checked above, so only a taken combo can be reported. The UI
     // shows it from the return value (an event would be cleared by the form).
@@ -750,6 +760,8 @@ struct UiState {
     settings_backup: Option<String>,
     hotkey_warning: Option<String>,
     hotkeys_migrated: bool,
+    /// The proxy password of an older settings file could not be stored (#28).
+    proxy_password_unsaved: bool,
 }
 
 #[tauri::command]
@@ -764,6 +776,7 @@ fn ui_state(state: State<AppState>) -> UiState {
             .and_then(|b| b.as_ref().map(|p| p.display().to_string())),
         hotkey_warning: state.hotkey_warning.lock().ok().and_then(|w| w.clone()),
         hotkeys_migrated: state.hotkeys_migrated,
+        proxy_password_unsaved: secrets::proxy_pending(),
     }
 }
 
@@ -955,9 +968,9 @@ pub fn run() {
             let settings_path = config_dir.join("settings.json");
             let loaded = settings::load(&settings_path);
             // An older file still has the proxy password (#28). If it cannot be
-            // stored, the file stays as it is and the next start tries again.
+            // stored, the file stays as it is; saving and the next start try again.
             let password_stored = match &loaded.proxy_password {
-                Some(p) => secrets::set(SecretName::Proxy, p)
+                Some(p) => secrets::migrate_proxy(p)
                     .map_err(|e| eprintln!("could not store the proxy password: {e}"))
                     .is_ok(),
                 None => true,
