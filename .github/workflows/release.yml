@@ -58,7 +58,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          prefix-key: v2-ggml-vulkan
+          prefix-key: v3-vulkan-1.4.363.1
 
       - name: Vulkan build setup (short path, SDK, loader)
         uses: ./.github/actions/vulkan-build
