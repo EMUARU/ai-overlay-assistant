@@ -1,2 +1,0 @@
-{"proxy[":"http://user:pw@127.0.0.1:8080","autoAnswer":true,"-promptPreset":{"sttEngine":"deepgram","sttLanguage":"zh-TW","$eepgramModel":"nova-3","whisperModel
-":"sma",u

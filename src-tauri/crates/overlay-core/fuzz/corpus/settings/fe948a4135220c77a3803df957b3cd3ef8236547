@@ -1,1 +1,0 @@
-{"sttEngine":"deepgram","sttLanguage":"zh-TW","deepgramModel":"nova-ll","whisperGpu":true,"captureMic":false,"outputDevice":"","inputDevice":"","micGain"000,"promptPreset":"interview","customPrompt":"","userContext":"","answerLanguage":"繁體中文","autoAnswer":true,"autoAnswerDelayMs":1200,

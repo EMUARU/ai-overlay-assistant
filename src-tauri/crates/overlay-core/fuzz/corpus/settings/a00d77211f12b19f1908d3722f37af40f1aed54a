@@ -1,1 +1,0 @@
-{"sttEngine":"deepgram","sttLanguage":"zh-TW","deepgramModel":"nova-3","whisperModel":"small","whisperGpu":true,"captureMs":1200,"autoAnsl":"small","whisperGpu":true,"captureompt":"","userContext":"","answerGain":1.0

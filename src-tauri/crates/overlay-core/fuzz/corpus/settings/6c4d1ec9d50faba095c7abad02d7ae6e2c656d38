@@ -1,1 +1,0 @@
-{"sttEngine":"deepgram","sttLanguage":"zh-TW","deepgramModel":"nova-5","llmEfforu":"low","anthropicWorkspaceId":"","transcriptContextChars":3000,"promptPresAet":"interview","customPrompt":"","userContext":"","answerLanguage":"繁體中文","autoAnswer":true,"autoAnswerDelayMs":1200,

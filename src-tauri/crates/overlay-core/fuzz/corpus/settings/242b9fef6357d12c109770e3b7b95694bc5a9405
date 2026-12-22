@@ -1,5 +1,0 @@
-{"sttEngine":"deepgram","sttLanguage":"zh-TW","deupgramModel":"nova-3","outputDevicewhisperModel":"small","whisperGpu":true,"captureMic":false,"outputDevice":"","inputDevice":"","micGain":1.0,"micmoveUpSensitivity":5,"systemGain":1.0,"systemSensitivity":5,"llmModel":"claude-opus-5-5","llmEffort":"low","anthropicWorkspaceId":"","transcriptContextChars":6000,"promptPrese|":"interview","cu{tomPrompt":"","userContext":"","answerLty":0.85,"fontSize":13,"transsttEModel":"nova-3"
-,
-
-
-"whipercriptFontSize":12,"stealth":true,"compactMode":false,"hideTrayInStealth":true,"proxy":"","hotkeys":{"assist":"Ctrl+Shift+Alt+Enter","sr":"","wakeWord":"","userNames":"",t"meh"e:"dark","opacity"ic":false,"outputystese,"hotkeysListeningOnly":{},"hotkeyScheme":2,"modeOverrides":{}}
