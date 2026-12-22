@@ -2,8 +2,8 @@
 //
 // WebView2 shows `title` tooltips, `<select>` lists and context menus in
 // windows of their own. Those belong to the browser process, so the app cannot
-// exclude them from screen capture, and a shared screen would show them
-// floating over nothing. Everything here stays inside the overlay's window,
+// exclude them from screen capture: with some runtime versions a shared screen
+// shows them floating over nothing (WebView2Feedback #4544). Everything here stays inside the overlay's window,
 // which is excluded.
 
 const SHOW_DELAY_MS = 500;

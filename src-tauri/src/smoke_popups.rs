@@ -2,11 +2,13 @@
 //! up in a screen capture.
 //!
 //! The browser's own popups are windows of the WebView2 process, which the app
-//! cannot exclude from capture. The app draws its own inside the page instead
-//! (`src/inPagePopups.ts`). Each kind is opened with real mouse input and the
-//! screen is captured before and after. The browser's own popups are opened the
-//! same way as the control: if the test could not see those, it would prove
-//! nothing.
+//! cannot exclude from capture: whether they show depends on the runtime
+//! (WebView2Feedback #4544: visible with 124; the one on CI protects them). The
+//! app draws its own inside the page instead (`src/inPagePopups.ts`), which
+//! works with every version. Each kind is opened with real mouse input; it must
+//! open no window, stay out of the capture, and show up in it once protection
+//! is off. The browser's own popups are opened the same way as the control: if
+//! their windows were not found, "opens no window" would prove nothing.
 
 use crate::smoke::{on_main, EXCLUDE_FROM_CAPTURE};
 use crate::WINDOW;
@@ -26,7 +28,7 @@ const UNSEEN: f64 = 0.0005;
 
 struct Probe {
     name: &'static str,
-    /// The browser's own popup: the control, expected to be captured.
+    /// The browser's own popup: the control, expected to open a window.
     native: bool,
     /// Opened by a click; otherwise by hovering.
     click: bool,
@@ -331,7 +333,7 @@ pub fn verify(app: &AppHandle) -> (bool, Value) {
             .filter(|w| w.affinity != EXCLUDE_FROM_CAPTURE)
             .map(|w| w.class.as_str())
             .collect();
-        // The windows this popup opened: explains a control that is not captured.
+        // The windows this popup opened.
         let opened: Vec<Value> = windows
             .iter()
             .filter(|w| !before.contains(&w.handle))
@@ -351,7 +353,8 @@ pub fn verify(app: &AppHandle) -> (bool, Value) {
         settle(800);
         let shown = crate::screen::changed_fraction(&open, &grab()?);
         if probe.native {
-            let ok = captured > SEEN;
+            // `captured` is for information: it depends on the runtime.
+            let ok = !opened.is_empty();
             return Ok((
                 ok,
                 json!({
@@ -363,7 +366,11 @@ pub fn verify(app: &AppHandle) -> (bool, Value) {
                 }),
             ));
         }
-        let ok = captured < UNSEEN && shown > SEEN && exposed.is_empty() && in_alt_tab.is_empty();
+        let ok = captured < UNSEEN
+            && shown > SEEN
+            && opened.is_empty()
+            && exposed.is_empty()
+            && in_alt_tab.is_empty();
         Ok((
             ok,
             json!({
@@ -379,6 +386,7 @@ pub fn verify(app: &AppHandle) -> (bool, Value) {
 
     let mut passed = true;
     let mut report = serde_json::Map::new();
+    report.insert("webview2".into(), json!(tauri::webview_version().ok()));
     for probe in &PROBES {
         let (ok, details) = run(probe).unwrap_or_else(|e| (false, json!({ "ok": false, "error": e })));
         set_protected(app, true);
