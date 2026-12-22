@@ -354,6 +354,10 @@
               <button type="button" id="btn-cancel-download" class="small" hidden>取消下載</button>
               <span id="download-status" class="muted"></span>
             </div>
+            <label>喚醒詞（對麥克風說出來就會回答；留空 = 關閉）
+              <input name="wakeWord" maxlength="40" placeholder="例如：小幫手" />
+            </label>
+            <p class="muted">要開啟「同時聆聽我的麥克風」。挑平常不會說到的詞，存好後先試一次辨識得準不準。這個詞不會出現在逐字稿，也不會送給 AI。</p>
             <label class="check"><input type="checkbox" name="translate" />把對方說的話翻譯出來，顯示在逐字稿原文下方</label>
             <label>翻譯成
               <select name="translateTo">

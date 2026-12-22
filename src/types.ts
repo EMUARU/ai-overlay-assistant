@@ -68,6 +68,8 @@ export interface Settings {
   translateTo: string;
   /** Monitor to screenshot; empty = the one the overlay is on (#24). */
   captureMonitor: string;
+  /** Said into the microphone, it asks for an answer; empty = off (#26). */
+  wakeWord: string;
   /** What others call the user, separated by 、 or commas (#66). */
   userNames: string;
   opacity: number;
