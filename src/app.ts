@@ -11,6 +11,7 @@ import { diagnosticsJson, LatencyTracker, SEGMENT_LABEL, SEGMENTS } from "./late
 import { Assistant } from "./llm";
 import { SetupWizard, shouldAutoOpen } from "./wizard";
 import { renderMarkdown } from "./markdown";
+import { REPORT_TRANSCRIPT_CHARS, reportInput } from "./report";
 import { modeState, overridePatch, switchModePatch } from "./modes";
 import { MODE_LABEL, PRESETS, type RewriteTarget, rewriteRequest } from "./prompt";
 import { summarize } from "./status";
@@ -334,6 +335,7 @@ export class App {
     }
     this.el("#btn-clear").addEventListener("click", () => this.clearSession());
     this.el("#btn-copy").addEventListener("click", () => void this.copy(this.answerText, "已複製回答"));
+    this.el("#btn-report").addEventListener("click", () => void this.createReport());
     this.el("#btn-export").addEventListener("click", () => void this.copy(this.exportMarkdown(), "已複製逐字稿與回答"));
     this.el("#btn-auto").addEventListener("click", () => void this.toggleAuto());
     this.el("#btn-stealth").addEventListener("click", () => void this.toggleStealth());
@@ -494,6 +496,8 @@ export class App {
     const hk = (a: HotkeyAction) => displayHotkey(this.settings?.hotkeys[a] ?? DEFAULT_HOTKEYS[a]);
     const busy = this.restarting || this.starting;
 
+    // For after the meeting (#18): not in the way while it is on.
+    this.el("#btn-report").hidden = this.listening || busy;
     const listen = this.el("#btn-listen");
     listen.setAttribute("aria-pressed", String(this.listening));
     listen.classList.toggle("active", this.listening && !busy);
@@ -1543,6 +1547,16 @@ export class App {
     });
   }
 
+  /** Report on the whole meeting (#18): questions, what I said, what to improve. */
+  async createReport(): Promise<void> {
+    const lines = this.store.snapshot();
+    if (!lines.length) {
+      this.showBanner("還沒有逐字稿，無法產生報告。", "info");
+      return;
+    }
+    await this.run("report");
+  }
+
   /** Run one AI request and stream it into the answer box. */
   async run(
     mode: Mode,
@@ -1568,20 +1582,24 @@ export class App {
     box.scrollTop = 0;
     box.innerHTML = `<div class="placeholder">${label}：思考中…</div>`;
     this.setBusy(true);
-    const lat = this.latency.start(auto ? "auto" : "manual");
+    // A report is not an answer someone waits for: keep it out of the latency figures.
+    const lat = mode === "report" ? null : this.latency.start(auto ? "auto" : "manual");
     this.latencyRun = lat;
     try {
       const screenshot = reuse ? reuse.screenshot : await this.screenshotFor(mode);
       if (!current()) return; // a newer run (or stop) arrived while capturing
       this.showShotButton(screenshot);
-      const { earlier, recent: transcript } = this.store.promptParts(this.settings.transcriptContextChars);
+      const report = mode === "report" ? reportInput(this.store.snapshot(), this.settings.promptPreset, new Date()) : undefined;
+      const { earlier, recent: transcript } = report
+        ? { earlier: [], recent: this.store.recentText(REPORT_TRANSCRIPT_CHARS) }
+        : this.store.promptParts(this.settings.transcriptContextChars);
       // A rewrite is about the shown answer, not whatever was said since.
       const asked = reuse?.rewrite ? undefined : this.store.lastFinal("them");
       const rewrite = reuse?.rewrite;
-      const result = await this.assistant.ask({ mode, question, transcript, earlier, screenshot, asked, rewrite }, this.settings, {
+      const result = await this.assistant.ask({ mode, question, transcript, earlier, screenshot, asked, rewrite, report }, this.settings, {
         onText: (delta) => {
           if (!current()) return;
-          this.latency.firstToken(lat);
+          if (lat !== null) this.latency.firstToken(lat);
           this.answerText += delta;
           this.renderAnswer();
         },

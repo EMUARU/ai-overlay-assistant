@@ -24,6 +24,7 @@ index.html, src/              frontend (Vite + TS, no framework)
   modes.ts                    per-mode switches (auto answer, screen, transcript) over mode defaults
   hotkeys.ts                  hotkey names, defaults, conflict / duplicate checks (mirror of settings.rs)
   codingLayout.ts             technical-interview answer sections (approach / code / complexity / tests)
+  report.ts                   report after the meeting: one template per mode
   wizard.ts                   first-run setup wizard (5 steps, writes each step on 下一步)
   inPagePopups.ts             tooltips / selects inside the page: native ones leak into screen capture
   compact.ts                  compact mode: first line of the answer + status light

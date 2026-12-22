@@ -130,10 +130,11 @@
 
 | ID | 案例 | 層級 | 位置 |
 |---|---|---|---|
-| TC-18-01 | 報告提示詞包含整場逐字稿（超過上限時摘要 / 截斷）並要求：問題清單、我的回答重點、每題建議、整體評分 | U | `tests/prompt.test.ts` |
-| TC-18-02 | 沒有逐字稿時顯示「無法產生」且不呼叫 API | U | `tests/app.test.ts` |
-| TC-18-03 | 報告可複製、匯出 Markdown | U | `tests/app.test.ts` |
-| TC-18-04 | 報告渲染經過 DOMPurify（TC-COM-01） | U | `tests/markdown.test.ts` |
+| TC-18-01 | 報告提示詞包含整場逐字稿（超過上限時摘要 / 截斷）並要求：問題清單、我的回答重點、每題建議、整體評分 | U | `tests/report.test.ts` |
+| TC-18-02 | 沒有逐字稿時顯示「無法產生」且不呼叫 API | U | `tests/report.test.ts` |
+| TC-18-03 | 報告可複製、匯出 Markdown | U | `tests/report.test.ts` |
+| TC-18-04 | 報告渲染經過 DOMPurify（TC-COM-01） | U | `tests/report.test.ts` |
+| TC-18-05 | 「報告」只在沒聆聽時出現；沒有「我」的逐字稿時不評分 | U | `tests/report.test.ts` |
 
 **人工**：一場 15 分鐘模擬面試後產生報告，問題清單與實際相符、建議具體。
 

@@ -178,4 +178,4 @@ export interface DownloadProgress {
   total: number | null;
 }
 
-export type Mode = "assist" | "summary" | "followup" | "ask";
+export type Mode = "assist" | "summary" | "followup" | "ask" | "report";
