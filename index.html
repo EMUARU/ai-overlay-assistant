@@ -16,12 +16,21 @@
           <button id="btn-settings" class="icon" title="設定" aria-label="設定">⚙</button>
         </span>
         <span class="window-controls">
+          <button id="btn-compact" class="win" title="精簡" aria-label="精簡：只顯示一行">⤡</button>
           <button id="btn-minimize" class="win" title="隱藏視窗" aria-label="隱藏視窗">—</button>
           <button id="btn-close" class="win close" title="結束程式" aria-label="結束程式">✕</button>
         </span>
       </header>
       <button type="button" id="notice" class="notice" role="status" hidden></button>
       <div id="banner" class="banner" hidden></div>
+
+      <!-- Compact mode (#17). No titles here: a tooltip would cover the only line. -->
+      <div id="compact-view" class="compact-view" data-tauri-drag-region hidden>
+        <span id="compact-light" class="light" role="img"></span>
+        <span id="compact-state" class="compact-state" data-tauri-drag-region></span>
+        <span id="compact-line" class="compact-line" data-tauri-drag-region aria-live="polite"></span>
+        <button type="button" id="btn-expand" class="win" aria-label="完整視窗">⤢</button>
+      </div>
 
       <section id="main-view" class="view">
         <div id="actions" class="actions">

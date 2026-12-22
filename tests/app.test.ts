@@ -164,7 +164,7 @@ describe("App", () => {
     $("#btn-settings").click();
     await vi.waitFor(() => expect($("#settings-view").hidden).toBe(false));
     expect($("#main-view").hidden).toBe(true);
-    expect(document.querySelectorAll("#hotkey-fields input:not([type=checkbox])")).toHaveLength(19);
+    expect(document.querySelectorAll("#hotkey-fields input:not([type=checkbox])")).toHaveLength(20);
     await vi.waitFor(() => expect($("#app-version").textContent).toBe("版本 0.2.0"));
     await vi.waitFor(() => expect(($("#output-device") as HTMLSelectElement).options.length).toBe(3));
     expect($("#output-device").textContent).toContain("Windows 預設（喇叭 (Realtek)）");
@@ -876,7 +876,7 @@ describe("meeting screen (UX §9.2)", () => {
   it("one header row of icons, one row of one-click actions, no layout controls", async () => {
     await setup();
     const header = [...document.querySelectorAll("header button")].map((b) => b.textContent);
-    expect(header).toEqual(["🎙", "⚡", "👁", "⚙", "—", "✕"]);
+    expect(header).toEqual(["🎙", "⚡", "👁", "⚙", "⤡", "—", "✕"]);
     const actions = [...document.querySelectorAll("#actions button")].map((b) => b.textContent);
     expect(actions).toEqual(["回答", "摘要", "反問", "⬇", "🗑"]);
     expect(($("#preset") as HTMLSelectElement).options[1].textContent).toBe("技術面試");

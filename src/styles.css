@@ -43,7 +43,7 @@ header {
   cursor: move;
   user-select: none;
 }
-.title { font-weight: 600; flex: 1; min-width: 0; }
+.title { font-weight: 600; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tools { display: flex; gap: 2px; }
 button {
   font: inherit;
@@ -382,3 +382,19 @@ button.notice.clickable:hover { text-decoration: underline; background: transpar
 .latency-table th, .latency-table td { padding: 2px 4px; text-align: right; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
 .latency-table th:first-child, .latency-table td:first-child { text-align: left; }
 .latency-table tr.total td { font-weight: 600; }
+
+/* Compact mode (#17): one line, as low as its text. */
+body.compact header, body.compact #notice, body.compact #banner, body.compact #main-view { display: none; }
+body.compact #panel { height: auto; padding: 5px 8px; background: rgba(20, 20, 24, max(var(--panel-alpha), 0.98)); }
+.compact-view { display: flex; align-items: center; gap: 8px; cursor: move; user-select: none; }
+.light { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #888; }
+.light[data-light="listening"] { background: #5ccf7a; }
+.light[data-light="busy"] { background: #ffc83c; }
+.light[data-light="error"] { background: var(--danger); }
+.compact-state { flex: none; font-size: 12px; color: var(--muted); }
+.compact-state:empty { display: none; }
+.compact-state.exposed { color: var(--danger); }
+.compact-line {
+  flex: 1; min-width: 0; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+}

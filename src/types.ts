@@ -13,6 +13,7 @@ export type HotkeyAction =
   | "prevAnswer"
   | "nextAnswer"
   | "toggleTranscript"
+  | "toggleCompact"
   | "toggleClickThrough"
   | "clearSession"
   | "moveUp"
@@ -66,6 +67,8 @@ export interface Settings {
   transcriptFontSize: number;
   /** Hidden from screen capture / sharing / recording. */
   stealth: boolean;
+  /** One-line window (#17). */
+  compactMode: boolean;
   /** No tray icon while stealth is on (#70). */
   hideTrayInStealth: boolean;
   proxy: string;

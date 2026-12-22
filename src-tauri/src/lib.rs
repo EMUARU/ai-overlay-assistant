@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 const WINDOW: &str = "overlay";
@@ -45,6 +45,8 @@ pub struct AppState {
     /// Live gain / sensitivity, kept in step with the settings.
     tunings: listening::Tunings,
     click_through: AtomicBool,
+    /// Full window height in logical pixels while in compact mode (#17).
+    full_height: Mutex<Option<f64>>,
     download_cancel: Arc<AtomicBool>,
     downloading: AtomicBool,
     pub(crate) frontend_ready: AtomicBool,
@@ -290,10 +292,76 @@ fn save_window_placement(app: &AppHandle) {
             x: pos.x,
             y: pos.y,
             width: size.width,
-            height: size.height,
+            // Compact mode is a setting of its own: remember the full height.
+            height: match (state.full_height.lock().ok().and_then(|h| *h), win.scale_factor()) {
+                (Some(h), Ok(scale)) => (h * scale).round() as u32,
+                _ => size.height,
+            },
         };
         let _ = window_state::save(&state.window_path, &rect);
     }
+}
+
+/// Compact mode (#17): `Some(height)` in logical pixels makes the window that
+/// low, `None` gives back the height it had before.
+fn apply_compact(app: &AppHandle, height: Option<f64>) -> Result<(), String> {
+    let win = overlay(app)?;
+    let err = |e: tauri::Error| e.to_string();
+    let scale = win.scale_factor().map_err(err)?;
+    let size = win.outer_size().map_err(err)?;
+    let min_width = window_state::MIN_SIZE.0 as f64;
+    let state = app.state::<AppState>();
+    let mut full = state.full_height.lock().map_err(|_| "狀態鎖定失敗")?;
+    if let Some(height) = height {
+        if !height.is_finite() || height <= 0.0 {
+            return Err("視窗高度無效".into());
+        }
+        if full.is_none() {
+            *full = Some(size.height as f64 / scale);
+        }
+        drop(full); // resizing runs the window's event handlers
+        win.set_min_size(Some(LogicalSize::new(min_width, height)))
+            .map_err(err)?;
+        return win
+            .set_size(PhysicalSize::new(size.width, (height * scale).round() as u32))
+            .map_err(err);
+    }
+    let Some(full_height) = *full else {
+        return Ok(());
+    };
+    drop(full);
+    let pos = win.outer_position().map_err(err)?;
+    let compact = window_state::Rect {
+        x: pos.x,
+        y: pos.y,
+        width: size.width,
+        height: size.height,
+    };
+    let rect = match win.current_monitor() {
+        Ok(Some(m)) => window_state::expand(
+            compact,
+            (full_height * scale).round() as u32,
+            &monitor_rect(m.work_area()),
+        ),
+        _ => window_state::Rect {
+            height: (full_height * scale).round() as u32,
+            ..compact
+        },
+    };
+    win.set_position(PhysicalPosition::new(rect.x, rect.y))
+        .map_err(err)?;
+    win.set_size(PhysicalSize::new(rect.width, rect.height))
+        .map_err(err)?;
+    win.set_min_size(Some(LogicalSize::new(min_width, window_state::MIN_SIZE.1 as f64)))
+        .map_err(err)?;
+    // Last: a save in between still writes the full height.
+    *state.full_height.lock().map_err(|_| "狀態鎖定失敗")? = None;
+    Ok(())
+}
+
+#[tauri::command]
+fn set_compact(app: AppHandle, height: Option<f64>) -> Result<(), String> {
+    apply_compact(&app, height)
 }
 
 fn apply_click_through(app: &AppHandle, enabled: bool) -> Result<(), String> {
@@ -498,7 +566,8 @@ fn on_hotkey(app: &AppHandle, action: HotkeyAction) {
         | HotkeyAction::ScrollDown
         | HotkeyAction::PrevAnswer
         | HotkeyAction::NextAnswer
-        | HotkeyAction::ToggleTranscript => {
+        | HotkeyAction::ToggleTranscript
+        | HotkeyAction::ToggleCompact => {
             let _ = app.emit("hotkey", action);
         }
         HotkeyAction::ToggleListening => toggle_listening(app),
@@ -899,6 +968,7 @@ pub fn run() {
                 whisper_cache: Default::default(),
                 tunings,
                 click_through: AtomicBool::new(false),
+                full_height: Mutex::new(None),
                 download_cancel: Arc::new(AtomicBool::new(false)),
                 downloading: AtomicBool::new(false),
                 frontend_ready: AtomicBool::new(false),
@@ -986,6 +1056,7 @@ pub fn run() {
             extract_document,
             ui_state,
             set_click_through,
+            set_compact,
             whisper_models,
             download_model,
             cancel_download,

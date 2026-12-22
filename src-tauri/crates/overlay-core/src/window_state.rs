@@ -38,6 +38,18 @@ pub const MARGIN: i32 = 24;
 const VISIBLE_W: i64 = 120;
 const VISIBLE_H: i64 = 32;
 
+/// Back from compact mode (#17): the full height again, moved up when the
+/// bottom would be off the screen (the one-line window often sits down there).
+pub fn expand(compact: Rect, full_height: u32, work_area: &Rect) -> Rect {
+    let height = full_height.min(work_area.height);
+    let lowest = work_area.bottom() - height as i64;
+    Rect {
+        y: (compact.y as i64).min(lowest).max(work_area.y as i64) as i32,
+        height,
+        ..compact
+    }
+}
+
 /// Default placement on a monitor's work area, scaled to physical pixels.
 pub fn default_rect(work_area: &Rect, scale: f64) -> Rect {
     let px = |v: u32| (v as f64 * scale).round() as u32;
@@ -112,6 +124,44 @@ pub fn save(path: &Path, rect: &Rect) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expand_keeps_the_place_and_stays_on_the_screen() {
+        let area = Rect {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1040,
+        };
+        let bar = |y| Rect {
+            x: 50,
+            y,
+            width: 420,
+            height: 40,
+        };
+        assert_eq!(
+            expand(bar(100), 560, &area),
+            Rect {
+                height: 560,
+                ..bar(100)
+            }
+        );
+        assert_eq!(
+            expand(bar(1000), 560, &area),
+            Rect {
+                height: 560,
+                ..bar(480)
+            }
+        );
+        // Saved on a taller screen.
+        assert_eq!(
+            expand(bar(1000), 2000, &area),
+            Rect {
+                height: 1040,
+                ..bar(0)
+            }
+        );
+    }
 
     const PRIMARY: Rect = Rect {
         x: 0,
