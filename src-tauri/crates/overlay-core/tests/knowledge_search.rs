@@ -85,6 +85,10 @@ const UNRELATED: &[&str] = &[
     "你最近看了哪本書？",
     "可以簡單自我介紹嗎？",
     "什麼時候可以到職？",
+    // One everyday word in common with a note (found in review).
+    "我們先休息五分鐘",
+    "Let's wrap up here, thanks.",
+    "你知道我們公司做什麼產品嗎？",
 ];
 
 fn index() -> Index {
