@@ -34,6 +34,7 @@ import type {
   ModelStatus,
   PromptPreset,
   Screenshot,
+  SecretName,
   SecretSource,
   Settings,
   SttStatusPayload,
@@ -394,6 +395,7 @@ export class App {
     this.el("#btn-quit").addEventListener("click", () => void this.backend.quitApp());
     this.el("#clear-anthropic").addEventListener("click", () => void this.clearKey("anthropic"));
     this.el("#clear-deepgram").addEventListener("click", () => void this.clearKey("deepgram"));
+    this.el("#clear-proxy").addEventListener("click", () => void this.clearKey("proxy"));
     this.el("#btn-download").addEventListener("click", () => void this.downloadSelectedModel());
     this.el("#btn-cancel-download").addEventListener("click", () => void this.backend.cancelDownload());
     this.el("#btn-refresh-devices").addEventListener("click", () => void this.loadDevices(true));
@@ -1610,6 +1612,7 @@ export class App {
     void this.loadDevices(false);
     this.el("#anthropic-status").textContent = SOURCE_LABEL[keys.anthropic];
     this.el("#deepgram-status").textContent = SOURCE_LABEL[keys.deepgram];
+    this.el("#proxy-status").textContent = SOURCE_LABEL[keys.proxy];
     this.el("#settings-error").hidden = true;
     void this.backend.appVersion().then(
       (v) => (this.el("#app-version").textContent = `版本 ${v}`),
@@ -1816,6 +1819,7 @@ export class App {
     this.fillHotkeys(s);
     (this.el<HTMLInputElement>("#key-anthropic")).value = "";
     (this.el<HTMLInputElement>("#key-deepgram")).value = "";
+    this.el<HTMLInputElement>("#key-proxy").value = "";
   }
 
   /** One row per action: the keys, "只在聆聽中", and the live check (UX §9.2a). */
@@ -1943,6 +1947,11 @@ export class App {
         const input = this.el<HTMLInputElement>(`#key-${name}`);
         if (input.value.trim()) await this.backend.setSecret(name, input.value.trim());
       }
+      const proxyPassword = this.el<HTMLInputElement>("#key-proxy").value; // spaces may be part of it
+      if (proxyPassword) {
+        if (!/^http:\/\/[^@/]+@/i.test(next.proxy)) throw "Proxy 要密碼時，網址要有帳號：http://帳號@主機:連接埠";
+        await this.backend.setSecret("proxy", proxyPassword);
+      }
       const warning = await this.backend.saveSettings(next);
       this.settings = next;
       this.applyAppearance(next);
@@ -2006,7 +2015,7 @@ export class App {
     }
   }
 
-  private async clearKey(name: "anthropic" | "deepgram"): Promise<void> {
+  private async clearKey(name: SecretName): Promise<void> {
     try {
       const status = await this.backend.setSecret(name, "");
       this.el(`#${name}-status`).textContent = SOURCE_LABEL[status[name]];

@@ -63,6 +63,11 @@ pub struct AppState {
     stealth_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
 }
 
+/// The proxy with its stored password.
+pub(crate) fn proxy_config(settings: &Settings) -> Result<Option<overlay_core::net::ProxyConfig>, String> {
+    overlay_core::net::proxy_with_password(&settings.proxy, secrets::get(SecretName::Proxy).as_deref())
+}
+
 fn overlay(app: &AppHandle) -> Result<WebviewWindow, String> {
     app.get_webview_window(WINDOW)
         .ok_or_else(|| "找不到浮動視窗".to_string())
@@ -681,6 +686,7 @@ fn save_settings(
 struct SecretStatus {
     anthropic: SecretSource,
     deepgram: SecretSource,
+    proxy: SecretSource,
 }
 
 #[tauri::command]
@@ -688,6 +694,7 @@ fn secret_status() -> SecretStatus {
     SecretStatus {
         anthropic: secrets::source(SecretName::Anthropic),
         deepgram: secrets::source(SecretName::Deepgram),
+        proxy: secrets::source(SecretName::Proxy),
     }
 }
 
@@ -807,7 +814,8 @@ async fn download_model(app: AppHandle, model: WhisperModel) -> Result<(), Strin
         .settings
         .lock()
         .ok()
-        .and_then(|s| overlay_core::net::parse_proxy(&s.proxy).ok().flatten());
+        .map(|s| s.clone())
+        .and_then(|s| proxy_config(&s).ok().flatten());
     let result = models::download(
         &models::url(model),
         &dest,
@@ -946,10 +954,18 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             let settings_path = config_dir.join("settings.json");
             let loaded = settings::load(&settings_path);
-            if loaded.hotkeys_migrated {
+            // An older file still has the proxy password (#28). If it cannot be
+            // stored, the file stays as it is and the next start tries again.
+            let password_stored = match &loaded.proxy_password {
+                Some(p) => secrets::set(SecretName::Proxy, p)
+                    .map_err(|e| eprintln!("could not store the proxy password: {e}"))
+                    .is_ok(),
+                None => true,
+            };
+            if password_stored && (loaded.hotkeys_migrated || loaded.proxy_password.is_some()) {
                 // Save now so the one-time notice is not shown again next start.
                 if let Err(e) = settings::save(&settings_path, &loaded.settings) {
-                    eprintln!("could not save migrated hotkeys: {e}");
+                    eprintln!("could not save migrated settings: {e}");
                 }
             }
             let startup_settings = loaded.settings.clone();

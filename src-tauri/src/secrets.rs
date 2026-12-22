@@ -1,6 +1,7 @@
-//! API keys: Windows Credential Manager first, environment variables second.
+//! API keys and the proxy password: Windows Credential Manager first,
+//! environment variables second (keys only).
 //!
-//! Keys never touch the settings file. The UI only learns whether a key is set.
+//! They never touch the settings file. The UI only learns whether a key is set.
 
 use serde::Serialize;
 
@@ -11,6 +12,8 @@ const SERVICE: &str = "dev.personal.ai-overlay-assistant";
 pub enum SecretName {
     Anthropic,
     Deepgram,
+    /// Password of the HTTP proxy (#28).
+    Proxy,
 }
 
 impl SecretName {
@@ -18,14 +21,22 @@ impl SecretName {
         match self {
             SecretName::Anthropic => "anthropic_api_key",
             SecretName::Deepgram => "deepgram_api_key",
+            SecretName::Proxy => "proxy_password",
         }
     }
 
-    fn env_var(self) -> &'static str {
+    fn env_var(self) -> Option<&'static str> {
         match self {
-            SecretName::Anthropic => "ANTHROPIC_API_KEY",
-            SecretName::Deepgram => "DEEPGRAM_API_KEY",
+            SecretName::Anthropic => Some("ANTHROPIC_API_KEY"),
+            SecretName::Deepgram => Some("DEEPGRAM_API_KEY"),
+            SecretName::Proxy => None,
         }
+    }
+
+    fn env_value(self) -> Option<String> {
+        std::env::var(self.env_var()?)
+            .ok()
+            .filter(|s| !s.trim().is_empty())
     }
 }
 
@@ -54,20 +65,13 @@ fn stored(_name: SecretName) -> Option<String> {
 
 /// The key to use: stored value, else the environment variable.
 pub fn get(name: SecretName) -> Option<String> {
-    stored(name).or_else(|| {
-        std::env::var(name.env_var())
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-    })
+    stored(name).or_else(|| name.env_value())
 }
 
 pub fn source(name: SecretName) -> SecretSource {
     if stored(name).is_some() {
         SecretSource::Stored
-    } else if std::env::var(name.env_var())
-        .map(|v| !v.trim().is_empty())
-        .unwrap_or(false)
-    {
+    } else if name.env_value().is_some() {
         SecretSource::Env
     } else {
         SecretSource::Missing
@@ -78,7 +82,12 @@ pub fn source(name: SecretName) -> SecretSource {
 #[cfg(windows)]
 pub fn set(name: SecretName, value: &str) -> Result<(), String> {
     let e = entry(name)?;
-    let value = value.trim();
+    // Keys are pasted, often with a line break; a password is taken as typed.
+    let value = if name == SecretName::Proxy {
+        value
+    } else {
+        value.trim()
+    };
     if value.is_empty() {
         match e.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),

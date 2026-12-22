@@ -7,6 +7,7 @@ import type {
   ExtractedDoc,
   ModelStatus,
   Screenshot,
+  SecretName,
   SecretStatus,
   Settings,
   UiState,
@@ -19,7 +20,7 @@ export interface Backend {
   /** Resolves with a warning when some hotkeys are held by another program (the rest work). */
   saveSettings(settings: Settings): Promise<string | null | void>;
   secretStatus(): Promise<SecretStatus>;
-  setSecret(name: "anthropic" | "deepgram", value: string): Promise<SecretStatus>;
+  setSecret(name: SecretName, value: string): Promise<SecretStatus>;
   getAnthropicKey(): Promise<string | null>;
   captureScreen(): Promise<Screenshot>;
   audioDevices(): Promise<DeviceList>;

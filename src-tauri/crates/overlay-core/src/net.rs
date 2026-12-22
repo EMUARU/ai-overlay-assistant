@@ -44,7 +44,34 @@ pub fn parse_proxy(s: &str) -> Result<Option<ProxyConfig>, String> {
     }))
 }
 
+/// Take the password out of a proxy URL (#28): it belongs in the credential
+/// store, not in the settings file. `None` when there is none.
+pub fn split_password(setting: &str) -> Option<(String, String)> {
+    let mut url = url::Url::parse(setting.trim()).ok()?;
+    let password = url.password().filter(|p| !p.is_empty()).map(percent_decode)?;
+    url.set_password(None).ok()?;
+    // A bare host gains a "/"; the setting never had one.
+    Some((url.as_str().trim_end_matches('/').to_string(), password))
+}
+
+/// The proxy to use: the setting (`http://user@host:port`) plus the stored password.
+pub fn proxy_with_password(setting: &str, password: Option<&str>) -> Result<Option<ProxyConfig>, String> {
+    let Some(proxy) = parse_proxy(setting)? else {
+        return Ok(None);
+    };
+    let mut url = url::Url::parse(&proxy.url).map_err(|e| e.to_string())?;
+    match password {
+        Some(p) if !url.username().is_empty() => {
+            url.set_password(Some(p)).map_err(|()| "Proxy 密碼無效")?;
+            parse_proxy(url.as_str())
+        }
+        _ => Ok(Some(proxy)),
+    }
+}
+
 fn percent_decode(s: &str) -> String {
+    // `+` and `&` are ordinary characters here, not form encoding.
+    let s = s.replace('+', "%2B").replace('&', "%26");
     url::form_urlencoded::parse(format!("x={s}").as_bytes())
         .next()
         .map(|(_, v)| v.into_owned())
@@ -112,6 +139,27 @@ pub async fn connect_via_proxy(proxy: &ProxyConfig, host: &str, port: u16) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn password_leaves_the_setting_and_comes_back_for_the_connection() {
+        let (setting, password) = split_password(" http://me:p%40s+s&%E5%AF%86@proxy.local:3128 ").unwrap();
+        assert_eq!(setting, "http://me@proxy.local:3128");
+        assert_eq!(password, "p@s+s&密");
+        let p = proxy_with_password(&setting, Some(&password)).unwrap().unwrap();
+        assert_eq!(p.credentials.as_deref(), Some("me:p@s+s&密"));
+        // What reqwest gets carries it too, encoded.
+        assert_eq!(split_password(&p.url).unwrap().1, password);
+
+        assert_eq!(split_password("http://me@proxy.local:3128"), None);
+        assert_eq!(split_password("http://proxy.local:3128"), None);
+        assert_eq!(split_password(""), None);
+        // No user name: a password left over from another proxy is not sent.
+        let p = proxy_with_password("http://proxy.local:3128", Some("x"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(p.credentials, None);
+        assert_eq!(proxy_with_password("", Some("x")).unwrap(), None);
+    }
 
     #[test]
     fn parses_proxy_settings() {
