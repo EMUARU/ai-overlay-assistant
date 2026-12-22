@@ -293,7 +293,7 @@ describe("App", () => {
     const { app, backend } = await setup();
     const min = $("#btn-minimize");
     expect(min.title).toContain("Ctrl+Shift+Alt+H");
-    expect(min.title).not.toContain("系統匣"); // no icon in stealth
+    expect(min.title).toContain("系統匣圖示會留著"); // only when the hotkey is taken
     await app.openSettings();
     const form = document.querySelector<HTMLFormElement>("#settings-form")!;
     const box = form.elements.namedItem("hideTrayInStealth") as HTMLInputElement;
@@ -302,7 +302,7 @@ describe("App", () => {
     form.requestSubmit();
     await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalled());
     expect(vi.mocked(backend.saveSettings).mock.calls.at(-1)![0].hideTrayInStealth).toBe(false);
-    await vi.waitFor(() => expect(min.title).toContain("系統匣"));
+    await vi.waitFor(() => expect(min.title).toContain("或點系統匣圖示"));
   });
 
   it("asks the small model about unsure questions only when switched on in settings (#69)", async () => {

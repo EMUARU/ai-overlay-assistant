@@ -519,7 +519,7 @@ export class App {
     stealth.setAttribute("aria-label", stealthOn ? "隱身中" : "未隱身");
 
     const noTray = stealthOn && this.settings?.hideTrayInStealth;
-    this.el("#btn-minimize").title = `隱藏視窗（按 ${hk("toggleOverlay")}${noTray ? "" : " 或點系統匣圖示"}叫回）`;
+    this.el("#btn-minimize").title = `隱藏視窗（按 ${hk("toggleOverlay")}${noTray ? "叫回；這組鍵被別的程式佔用時，系統匣圖示會留著" : " 或點系統匣圖示叫回"}）`;
 
     this.renderNotice(reconnecting);
     this.renderCompact();
