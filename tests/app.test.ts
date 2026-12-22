@@ -656,6 +656,18 @@ describe("acceleratorFromEvent", () => {
     expect(acceleratorFromEvent(ev({ key: "1", code: "Digit1", altKey: true }))).toBe("Alt+1");
     expect(acceleratorFromEvent(ev({ key: "F9", code: "F9" }))).toBe("F9");
   });
+  it("records the key the backend will register, whatever the layout", () => {
+    const mods = { ctrlKey: true, shiftKey: true, altKey: true };
+    const rec = (code: string, keyCode: number) => acceleratorFromEvent(ev({ key: "x", code, keyCode, ...mods }));
+    expect(rec("KeyQ", 65)).toBe("Ctrl+Alt+Shift+A"); // AZERTY: labelled A
+    expect(rec("KeyY", 90)).toBe("Ctrl+Alt+Shift+Z"); // QWERTZ: labelled Z
+    expect(rec("Equal", 222)).toBe("Ctrl+Alt+Shift+Quote"); // JIS "^" is VK_OEM_7
+    expect(rec("Semicolon", 187)).toBe("Ctrl+Alt+Shift+Equal"); // JIS ";" is VK_OEM_PLUS
+    expect(rec("NumpadSubtract", 109)).toBe("Ctrl+Alt+Shift+NumpadSubtract");
+    expect(rec("NumpadEnter", 13)).toBe("Ctrl+Alt+Shift+Enter"); // same virtual key
+    expect(rec("Numpad9", 33)).toBe("Ctrl+Alt+Shift+PageUp"); // NumLock off
+    expect(rec("KeyS", 229)).toBe("Ctrl+Alt+Shift+S"); // IME active
+  });
   it("ignores plain typing and lone modifiers", () => {
     expect(acceleratorFromEvent(ev({ key: "a", code: "KeyA" }))).toBeNull();
     expect(acceleratorFromEvent(ev({ key: "A", code: "KeyA", shiftKey: true }))).toBeNull();
@@ -812,7 +824,7 @@ describe("meeting screen (UX §9.2)", () => {
     expect($("#actions [data-mode=assist]").title).toContain("Ctrl+Shift+Alt+Enter");
     expect($("#actions [data-mode=summary]").title).toContain("Ctrl+Shift+Alt+S");
     expect($("#actions [data-mode=followup]").title).toContain("Ctrl+Shift+Alt+Q");
-    expect($("#btn-prev").title).toContain("Ctrl+Shift+Alt+,");
+    expect($("#btn-prev").title).toContain("Ctrl+Shift+Alt+9");
   });
 
   it("every in-meeting hotkey does its action without focus", async () => {
@@ -890,7 +902,7 @@ describe("meeting screen (UX §9.2)", () => {
     await setup({
       uiState: vi.fn(async () => ({ listening: false, clickThrough: false, settingsBackup: null, hotkeysMigrated: true })),
     });
-    expect($("#banner").textContent).toContain("快捷鍵改成 Ctrl+Shift+Alt + 字母，設定頁可以改回來");
+    expect($("#banner").textContent).toContain("部分快捷鍵的預設換了");
   });
 });
 
@@ -1461,7 +1473,7 @@ describe("shorter / longer and answer length (#65)", () => {
     expect(JSON.stringify(third)).not.toContain("改短");
   });
 
-  it("rewriting an older answer (browsed with , / .) targets that answer", async () => {
+  it("rewriting an older answer (browsed back) targets that answer", async () => {
     const { emit, requests } = await setup();
     emit("hotkey", "assist");
     await vi.waitFor(() => expect($("#btn-stop").hidden).toBe(true));

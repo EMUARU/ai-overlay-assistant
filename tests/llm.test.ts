@@ -34,7 +34,7 @@ const settings: Settings = {
   setupCompleted: false,
   hotkeys: {} as Settings["hotkeys"],
   hotkeysListeningOnly: {},
-  hotkeyScheme: 2,
+  hotkeyScheme: 3,
   modeOverrides: {},
 };
 

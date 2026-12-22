@@ -2,7 +2,7 @@ import type { Backend } from "./api";
 import { AutoAnswerer } from "./autoAnswer";
 import { CUSTOM_MODEL, DEEPGRAM_MODELS, compatibilityWarning, modelChoice } from "./deepgram";
 import { addedLines, decideLayout, diffLineKind, type Layout, SECTION_LABEL, splitSections } from "./codingLayout";
-import { checkHotkeys, DEFAULT_HOTKEYS, displayHotkey, HOTKEY_LABELS, listeningOnly } from "./hotkeys";
+import { checkHotkeys, DEFAULT_HOTKEYS, displayHotkey, HOTKEY_LABELS, hotkeyKey, listeningOnly } from "./hotkeys";
 import { diagnosticsJson, LatencyTracker, SEGMENT_LABEL, SEGMENTS } from "./latency";
 import { Assistant } from "./llm";
 import { SetupWizard, shouldAutoOpen } from "./wizard";
@@ -55,13 +55,10 @@ const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta", "OS"]);
  * it should not be recorded (no Ctrl/Alt/Win held, or only a modifier).
  * Function keys alone are allowed.
  */
-export function acceleratorFromEvent(e: Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey">): string | null {
+export function acceleratorFromEvent(e: Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey"> & { keyCode?: number }): string | null {
   if (MODIFIER_KEYS.has(e.key)) return null;
-  let key: string;
-  if (/^Key[A-Z]$/.test(e.code)) key = e.code.slice(3);
-  else if (/^Digit[0-9]$/.test(e.code)) key = e.code.slice(5);
-  else if (e.code) key = e.code;
-  else return null;
+  const key = hotkeyKey(e);
+  if (!key) return null;
   const isFn = /^F([1-9]|1[0-9]|2[0-4])$/.test(key);
   if (!e.ctrlKey && !e.altKey && !e.metaKey && !isFn) return null;
   const mods = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Super"].filter(Boolean);
@@ -292,7 +289,7 @@ export class App {
       notices.push(ui.hotkeyWarning);
       error = true;
     }
-    if (ui.hotkeysMigrated) notices.push("快捷鍵改成 Ctrl+Shift+Alt + 字母，設定頁可以改回來。");
+    if (ui.hotkeysMigrated) notices.push("部分快捷鍵的預設換了（都是 Ctrl+Shift+Alt + 一個鍵），設定頁可以看新的鍵或改回來。");
     const keys = await b.secretStatus();
     const autoOpen = shouldAutoOpen(this.settings, keys.anthropic);
     if (keys.anthropic === "missing" && !autoOpen) notices.push("尚未設定 Anthropic 金鑰：按右上角 ⚙ 設定。");
