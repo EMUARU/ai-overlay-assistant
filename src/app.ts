@@ -1385,6 +1385,7 @@ export class App {
       log: [...this.log],
       answerText: this.answerText,
       answerCoding: this.answerCoding,
+      untranslated: this.store.all().filter((l) => this.translator.isPending(l.id)).map((l) => l.id),
     };
     const hadContent = snapshot.lines.length > 0 || snapshot.log.length > 0;
     this.auto.reset();
@@ -1407,6 +1408,7 @@ export class App {
           label: "復原",
           run: () => {
             this.store.restore(snapshot.lines);
+            for (const id of snapshot.untranslated) this.translator.add(id);
             this.assistant.restore(snapshot.history);
             this.log.unshift(...snapshot.log);
             this.renderTranscript();
