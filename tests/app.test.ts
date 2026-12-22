@@ -289,6 +289,22 @@ describe("App", () => {
     expect(requests).toHaveLength(2);
   });
 
+  it("the hide button and the setting say how to get the window back (#70)", async () => {
+    const { app, backend } = await setup();
+    const min = $("#btn-minimize");
+    expect(min.title).toContain("Ctrl+Shift+Alt+H");
+    expect(min.title).not.toContain("系統匣"); // no icon in stealth
+    await app.openSettings();
+    const form = document.querySelector<HTMLFormElement>("#settings-form")!;
+    const box = form.elements.namedItem("hideTrayInStealth") as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    box.checked = false;
+    form.requestSubmit();
+    await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalled());
+    expect(vi.mocked(backend.saveSettings).mock.calls.at(-1)![0].hideTrayInStealth).toBe(false);
+    await vi.waitFor(() => expect(min.title).toContain("系統匣"));
+  });
+
   it("asks the small model about unsure questions only when switched on in settings (#69)", async () => {
     const { emit, requests, app, backend } = await setup();
     const opinion = vi.spyOn(app.assistant, "secondOpinion").mockResolvedValue(false);

@@ -16,7 +16,7 @@
           <button id="btn-settings" class="icon" title="設定" aria-label="設定">⚙</button>
         </span>
         <span class="window-controls">
-          <button id="btn-minimize" class="win" title="縮到系統匣（點系統匣圖示叫回）" aria-label="縮到系統匣">—</button>
+          <button id="btn-minimize" class="win" title="隱藏視窗" aria-label="隱藏視窗">—</button>
           <button id="btn-close" class="win close" title="結束程式" aria-label="結束程式">✕</button>
         </span>
       </header>
@@ -316,6 +316,7 @@
             <summary>隱身與外觀</summary>
             <label class="check"><input type="checkbox" name="stealth" />隱身模式：截圖、螢幕分享、錄影都看不到這個視窗（立即生效）</label>
             <p class="muted">和標題列 👁 按鈕、快捷鍵、系統匣選單是同一個開關。要自己截圖或錄影示範時暫時關掉，用完再打開。</p>
+            <label class="check"><input type="checkbox" name="hideTrayInStealth" />隱身時隱藏系統匣圖示（分享整個螢幕時，工作列看得到圖示；用「顯示 / 隱藏視窗」快捷鍵叫回視窗）</label>
             <label>透明度 <span id="opacity-value"></span>
               <input type="range" name="opacity" min="0.3" max="1" step="0.05" />
             </label>

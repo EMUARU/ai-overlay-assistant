@@ -66,6 +66,8 @@ export interface Settings {
   transcriptFontSize: number;
   /** Hidden from screen capture / sharing / recording. */
   stealth: boolean;
+  /** No tray icon while stealth is on (#70). */
+  hideTrayInStealth: boolean;
   proxy: string;
   hotkeys: Hotkeys;
   /** The first-run setup wizard was finished (F9.15). */

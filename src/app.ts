@@ -507,6 +507,9 @@ export class App {
       : `未隱身：現在截圖或分享螢幕看得到這個視窗。按一下開啟（${hk("toggleStealth")}）`;
     stealth.setAttribute("aria-label", stealthOn ? "隱身中" : "未隱身");
 
+    const noTray = stealthOn && this.settings?.hideTrayInStealth;
+    this.el("#btn-minimize").title = `隱藏視窗（按 ${hk("toggleOverlay")}${noTray ? "" : " 或點系統匣圖示"}叫回）`;
+
     this.renderNotice(reconnecting);
     this.renderStatusLine();
     this.doc.body.classList.toggle("click-through", this.clickThrough);
@@ -1714,6 +1717,7 @@ export class App {
     this.field("systemSensitivity").value = String(s.systemSensitivity);
     this.renderTuningOutputs();
     this.field("stealth").checked = s.stealth;
+    this.field("hideTrayInStealth").checked = s.hideTrayInStealth;
     this.fillDevices(true);
     this.renderPresetDescription();
     this.field("autoAnswer").checked = s.autoAnswer;
@@ -1826,6 +1830,7 @@ export class App {
       promptPreset: this.field("promptPreset").value as PromptPreset,
       customPrompt: this.field("customPrompt").value,
       stealth: this.field("stealth").checked,
+      hideTrayInStealth: this.field("hideTrayInStealth").checked,
       llmModel: this.field("llmModel").value,
       llmEffort: this.field("llmEffort").value as Settings["llmEffort"],
       answerLanguage: this.field("answerLanguage").value.trim(),

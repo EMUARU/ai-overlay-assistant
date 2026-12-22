@@ -68,7 +68,7 @@ flowchart LR
 - Claude Opus 5.5 串流回答（可換 Sonnet / Haiku），可填入履歷、職缺等背景資料
 - 回答情境一鍵切換，各有專屬格式：面試、技術面試 / 寫程式（思路 → 步驟 → 精簡參考程式碼 → 測試 → 複雜度）、業務會議、一般會議、自訂指示
 - 回答紀錄 ◀ ▶ 往回翻、測試金鑰、按鍵錄製快捷鍵
-- 標題列：🎙 聆聽、⚡ 自動回答、👁 隱身、⚙ 設定，以及 — 縮到系統匣、□ 最大化、✕ 結束；所有開關與系統匣、設定頁同步
+- 標題列：🎙 聆聽、⚡ 自動回答、👁 隱身、⚙ 設定，以及 — 隱藏視窗、✕ 結束；所有開關與系統匣、設定頁同步
 - 逐字稿 / 回答 / 程式碼 三個區塊：拖曳調整高度、收合、關閉，▤ 選單叫回；程式碼自動抽到程式碼區，一鍵複製
 - 滑鼠穿透、快捷鍵移動視窗、透明度、各區塊 A− / A+ 字體、複製回答、匯出整場記錄
 - 本機 Whisper 針對即時速度調整，並用 GPU 加速（Vulkan，各家顯示卡都支援；沒有顯示卡自動用 CPU）
@@ -92,7 +92,7 @@ flowchart LR
 
 1. 到 GitHub 的 **Actions → CI**，點最新一次分支為 `main` 且全綠的執行，在頁面下方 **Artifacts** 下載 `installer`（要先登入 GitHub），解壓縮得到 `AI Overlay Assistant_x.y.z_x64-setup.exe`。變更內容見 [CHANGELOG.md](CHANGELOG.md) 的「未發佈」。
 2. 執行安裝檔。Windows 若顯示 SmartScreen 警告（安裝檔沒有付費的程式碼簽章），按「其他資訊 → 仍要執行」。
-3. 從系統匣圖示或 `Ctrl+\` 打開視窗，按 ⚙ 輸入金鑰：
+3. 視窗沒出現時按 `Ctrl+Shift+Alt+H`（隱身時不顯示系統匣圖示，可在設定頁改），按 ⚙ 輸入金鑰：
    - Anthropic：<https://platform.claude.com/keys/api-keys> → Create key（新金鑰是 `sk-ant-usr-` 開頭的個人金鑰，可直接使用）。
      建議「Scope」選一個 workspace；若選「整個組織」，還要在設定填入 Workspace ID（Console → Settings → Workspaces 的 ID 欄，`wrkspc_` 開頭）。
    - Deepgram（使用雲端語音辨識時）：<https://console.deepgram.com/>

@@ -45,12 +45,14 @@ src-tauri/
     vision.rs                 screenshot resize to Claude vision limits + JPEG
     document.rs               PDF / DOCX / TXT / MD text extraction for resume import (local only)
     latency.rs                speech-end -> final-text latency on the monotonic clock
+    mirror.rs                 hide the window while the display is duplicated to a projector
     window_state.rs           remember window position / size, re-place on a monitor that still exists
   src/                        Tauri app (thin glue, Windows-only device code behind cfg(windows))
     lib.rs                    state, commands, hotkeys, tray, window behaviour
     audio.rs                  cpal capture: WASAPI loopback (system audio) and mic
     listening.rs              capture -> STT engine -> "transcript"/"stt-status" events
     screen.rs                 xcap monitor capture
+    mirror.rs                 display query + 1 s watcher for overlay_core::mirror
     secrets.rs                API keys in Windows Credential Manager (env var fallback)
     smoke.rs                  launch self-test used by CI (OVERLAY_SMOKE_TEST)
     smoke_popups.rs           part 2: tooltips and select lists stay out of screen capture

@@ -342,6 +342,8 @@ pub struct Settings {
     pub transcript_font_size: u32,
     /// Hide the overlay from screen capture, sharing and recording.
     pub stealth: bool,
+    /// No tray icon while stealth is on: a shared screen shows the taskbar (#70).
+    pub hide_tray_in_stealth: bool,
     /// Optional HTTP proxy for every connection (`http://host:port`); empty = system default.
     pub proxy: String,
     pub hotkeys: Hotkeys,
@@ -449,6 +451,7 @@ impl Default for Settings {
             font_size: 13,
             transcript_font_size: 12,
             stealth: true,
+            hide_tray_in_stealth: true,
             proxy: String::new(),
             hotkeys: Hotkeys::default(),
             hotkeys_listening_only: Default::default(),
@@ -770,6 +773,7 @@ mod tests {
         assert_eq!(json["fontSize"], 13);
         assert_eq!(json["anthropicWorkspaceId"], "");
         assert_eq!(json["stealth"], true);
+        assert_eq!(json["hideTrayInStealth"], true);
         assert_eq!(json["transcriptFontSize"], 12);
         assert_eq!(json["whisperGpu"], true);
         assert_eq!(json["micGain"], 1.0);
