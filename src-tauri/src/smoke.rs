@@ -28,10 +28,10 @@ fn display_affinity(_win: &tauri::WebviewWindow) -> Option<u32> {
 }
 
 /// WDA_EXCLUDEFROMCAPTURE
-const EXCLUDE_FROM_CAPTURE: u32 = 0x11;
+pub(crate) const EXCLUDE_FROM_CAPTURE: u32 = 0x11;
 
 /// Run `f` on the main thread (window APIs require it) and wait for the result.
-fn on_main<T: Send + 'static>(
+pub(crate) fn on_main<T: Send + 'static>(
     app: &AppHandle,
     f: impl FnOnce(&AppHandle) -> T + Send + 'static,
 ) -> Option<T> {
@@ -244,6 +244,7 @@ pub fn spawn(app: AppHandle, report: PathBuf) {
         };
 
         let exclusion = verify_capture_exclusion(&app);
+        let (popups_ok, popups) = crate::smoke_popups::verify(&app);
         // Exercise the other style change the app makes (click-through), so the
         // Alt+Tab check below also covers styles rewritten after startup.
         let _ = crate::apply_click_through(&app, true);
@@ -286,6 +287,7 @@ pub fn spawn(app: AppHandle, report: PathBuf) {
             && tool_window
             && registered == expected
             && exclusion_ok
+            && popups_ok
             && keys_ok;
         let body = json!({
             "passed": passed,
@@ -302,6 +304,7 @@ pub fn spawn(app: AppHandle, report: PathBuf) {
                 }),
                 Err(err) => json!({ "verified": false, "error": err }),
             },
+            "popups": popups,
             "hotkeysRegistered": registered,
             "meetingHotkeys": {
                 "responsiveWhileLoading": keys.responsive_while_loading,

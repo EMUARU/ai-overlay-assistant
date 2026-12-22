@@ -68,9 +68,35 @@ pub fn mean_abs_diff(a: &[u8], b: &[u8]) -> f64 {
     sum as f64 / n as f64
 }
 
+/// Share (0..1) of pixels that clearly differ between two RGBA buffers: finds a
+/// small popup that the mean difference would dilute.
+pub fn changed_fraction(a: &[u8], b: &[u8]) -> f64 {
+    if a.len() != b.len() || a.is_empty() {
+        return 1.0;
+    }
+    let (pa, pb) = (a.as_chunks::<4>().0, b.as_chunks::<4>().0);
+    let changed = pa
+        .iter()
+        .zip(pb)
+        .filter(|(p, q)| (0..3).any(|c| p[c].abs_diff(q[c]) > 16));
+    changed.count() as f64 / pa.len() as f64
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changed_fraction_counts_clear_changes_only() {
+        let a = [0u8; 16];
+        let mut b = a;
+        b[0] = 10; // noise
+        b[7] = 255; // alpha
+        assert_eq!(changed_fraction(&a, &b), 0.0);
+        b[9] = 100;
+        assert_eq!(changed_fraction(&a, &b), 0.25);
+        assert_eq!(changed_fraction(&a, &[0; 4]), 1.0);
+    }
 
     #[test]
     fn diff_ignores_alpha_and_detects_change() {
