@@ -152,7 +152,7 @@ cd src-tauri && cargo fmt --all && cargo clippy --workspace --all-targets -- -D 
 | frontend | `npm ci`、型別檢查、vitest、Vite 建置 |
 | rust-lint | `cargo fmt --check`、`cargo clippy -D warnings`（含 Whisper GPU 版） |
 | rust-test | `cargo test --workspace --features vulkan`、Whisper 端到端與速度比較（無 GPU，驗證 CPU 退回）、模型雜湊驗證（需網路） |
-| fuzz | ubuntu：把亂數輸入餵給 Deepgram 訊息與設定檔的解析，各 60 秒。本機：`cd src-tauri/crates/overlay-core && cargo +nightly fuzz run settings fuzz/corpus/settings fuzz/seeds/settings` |
+| fuzz | ubuntu：把亂數輸入餵給 Deepgram 訊息與設定檔的解析，各 60 秒。本機：`cd src-tauri/crates/overlay-core && cargo +nightly fuzz run settings fuzz/corpus/settings fuzz/seeds/settings`。CI 的 nightly 固定在某一天，偶爾手動更新 |
 | package | `tauri build` 產出 NSIS 安裝檔（附 Vulkan loader）、靜默安裝後對安裝好的程式做冒煙測試、上傳 `installer` |
 | coverage | （Ubuntu）前端 vitest 與 Rust `overlay-core` 的測試覆蓋率，寫在執行摘要 |
 
