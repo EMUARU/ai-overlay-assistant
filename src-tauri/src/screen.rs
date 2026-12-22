@@ -9,14 +9,44 @@ use overlay_core::vision::EncodedImage;
 #[cfg(windows)]
 use overlay_core::window_state::Rect;
 
+/// Interface path of the display shown on `device`; empty when Windows gives none.
+#[cfg(windows)]
+fn interface_path(device: &str) -> String {
+    use windows_sys::Win32::Graphics::Gdi::{EnumDisplayDevicesW, DISPLAY_DEVICEW, DISPLAY_DEVICE_ACTIVE};
+    use windows_sys::Win32::UI::WindowsAndMessaging::EDD_GET_DEVICE_INTERFACE_NAME;
+    let name: Vec<u16> = device.encode_utf16().chain([0]).collect();
+    for i in 0.. {
+        let mut d = DISPLAY_DEVICEW {
+            cb: size_of::<DISPLAY_DEVICEW>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: `name` is null-terminated and `d` has its size filled in.
+        if unsafe { EnumDisplayDevicesW(name.as_ptr(), i, &mut d, EDD_GET_DEVICE_INTERFACE_NAME) } == 0 {
+            break;
+        }
+        // Displays that were connected earlier are listed too.
+        if d.StateFlags & DISPLAY_DEVICE_ACTIVE != 0 {
+            let len = d
+                .DeviceID
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(d.DeviceID.len());
+            return String::from_utf16_lossy(&d.DeviceID[..len]);
+        }
+    }
+    String::new()
+}
+
 #[cfg(windows)]
 fn monitors() -> Result<Vec<(xcap::Monitor, Monitor)>, String> {
     let all = xcap::Monitor::all().map_err(|e| format!("找不到螢幕：{e}"))?;
     Ok(all
         .into_iter()
         .filter_map(|m| {
+            let device = m.name().ok()?;
             let info = Monitor {
-                device: m.name().ok()?,
+                path: interface_path(&device),
+                device,
                 // xcap makes up "Unknown Monitor <handle>", which changes every time.
                 model: m
                     .friendly_name()

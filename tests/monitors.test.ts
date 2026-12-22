@@ -6,13 +6,14 @@ import { defaults, setup } from "./appHarness";
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 const flush = () => new Promise((r) => setTimeout(r));
-const SECOND = "\\\\.\\DISPLAY2|DELL U2720Q";
+const PATH = "\\\\?\\DISPLAY#DEL41A8#5&2b4e0f&0&UID4353#{e6f07b5f}";
+const SECOND = `\\\\.\\DISPLAY2|DELL U2720Q|${PATH}`;
 const withMonitor = (captureMonitor: string) => vi.fn(async () => ({ ...structuredClone(defaults), captureMonitor }));
 
 describe("the monitor to look at", () => {
   it("has a short name", () => {
     expect(monitorName(SECOND)).toBe("螢幕 2：DELL U2720Q");
-    expect(monitorName("\\\\.\\DISPLAY1|")).toBe("螢幕 1");
+    expect(monitorName("\\\\.\\DISPLAY1||x")).toBe("螢幕 1");
   });
 
   it("is chosen in Settings, and the main view then says which one", async () => {
@@ -37,6 +38,16 @@ describe("the monitor to look at", () => {
     const select = $<HTMLSelectElement>("#capture-monitor");
     expect(select.value).toBe(SECOND);
     expect(select.selectedOptions[0].textContent).toBe("螢幕 2：DELL U2720Q（目前未連接）");
+  });
+
+  it("stays chosen when Windows gives it another number, but not for its twin", async () => {
+    const at = (n: number, path: string) => ({ id: `\\\\.\\DISPLAY${n}|DELL U2720Q|${path}`, label: `螢幕 ${n}` });
+    const t = await setup({ getSettings: withMonitor(SECOND), monitors: vi.fn(async () => [at(2, "twin"), at(3, PATH)]) });
+    await t.app.openSettings();
+    await flush();
+    const select = $<HTMLSelectElement>("#capture-monitor");
+    expect(select.selectedOptions[0].textContent).toBe("螢幕 3");
+    expect(select.options).toHaveLength(3);
   });
 
   it("missing: answers without a picture and says so once", async () => {

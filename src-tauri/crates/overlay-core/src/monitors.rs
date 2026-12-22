@@ -11,6 +11,10 @@ pub struct Monitor {
     pub device: String,
     /// Model name from the display, `DELL U2720Q`; empty when unknown.
     pub model: String,
+    /// Device interface path, `\\?\DISPLAY#DEL41A8#5&2b4e0f&0&UID4353#{…}`: the
+    /// display's hardware id and the connector it is on. Stays the same when
+    /// Windows renumbers the devices, and differs between two of one model.
+    pub path: String,
     pub rect: Rect,
     pub primary: bool,
 }
@@ -23,10 +27,10 @@ pub struct MonitorOption {
 }
 
 impl Monitor {
-    /// Saved in the settings. Windows renumbers devices when displays are
-    /// plugged in again, so the model is part of it.
+    /// Saved in the settings. Only the path identifies the monitor; the
+    /// number and the model are there to name it while it is unplugged.
     pub fn id(&self) -> String {
-        format!("{}|{}", self.device, self.model)
+        format!("{}|{}|{}", self.device, self.model, self.path)
     }
 
     fn number(&self) -> &str {
@@ -59,7 +63,8 @@ impl Monitor {
 }
 
 pub fn options(monitors: &[Monitor]) -> Vec<MonitorOption> {
-    let mut list: Vec<&Monitor> = monitors.iter().collect();
+    // Without a path it could not be told from another one later.
+    let mut list: Vec<&Monitor> = monitors.iter().filter(|m| !m.path.is_empty()).collect();
     list.sort_by_key(|m| m.number().parse::<u32>().unwrap_or(u32::MAX));
     list.iter()
         .map(|m| MonitorOption {
@@ -80,19 +85,13 @@ pub fn pick(monitors: &[Monitor], chosen: &str, x: i32, y: i32) -> Result<usize,
             .or(if monitors.is_empty() { None } else { Some(0) })
             .ok_or_else(|| "找不到螢幕".into());
     }
-    if let Some(i) = monitors.iter().position(|m| m.id() == chosen) {
-        return Ok(i);
-    }
-    // Same model under another number, as long as there is only one of it.
-    let model = chosen.split_once('|').map_or("", |(_, m)| m);
-    let mut same = monitors
+    // Neither the number nor the model is enough: after re-plugging, both can
+    // belong to another display. A refusal only costs one screenshot.
+    let path = chosen.splitn(3, '|').nth(2).unwrap_or_default();
+    monitors
         .iter()
-        .enumerate()
-        .filter(|(_, m)| !model.is_empty() && m.model == model);
-    match (same.next(), same.next()) {
-        (Some((i, _)), None) => Ok(i),
-        _ => Err("設定裡選的螢幕沒有接上".into()),
-    }
+        .position(|m| !path.is_empty() && m.path.eq_ignore_ascii_case(path))
+        .ok_or_else(|| "設定裡選的螢幕沒有接上".into())
 }
 
 #[cfg(test)]
@@ -103,6 +102,7 @@ mod tests {
         Monitor {
             device: format!(r"\\.\DISPLAY{n}"),
             model: model.into(),
+            path: format!(r"\\?\DISPLAY#{model}#UID{n}"),
             rect: Rect {
                 x,
                 y: 0,
@@ -132,37 +132,44 @@ mod tests {
         assert_eq!(pick(&m, &m[1].id(), 100, 100), Ok(1));
     }
 
+    /// The same display after Windows gave it another number.
+    fn renumbered(m: Monitor, n: u32) -> Monitor {
+        Monitor {
+            device: format!(r"\\.\DISPLAY{n}"),
+            ..m
+        }
+    }
+
     #[test]
-    fn renumbered_is_found_by_model_but_never_guessed() {
-        let saved = monitor(2, "B", 0, false).id();
-        assert_eq!(
-            pick(
-                &[monitor(1, "A", 0, true), monitor(5, "B", 1920, false)],
-                &saved,
-                0,
-                0
-            ),
-            Ok(1)
-        );
-        // The number now belongs to another display.
-        assert!(pick(
-            &[monitor(1, "A", 0, true), monitor(2, "C", 1920, false)],
-            &saved,
-            0,
-            0
-        )
-        .is_err());
-        // Two of the same model: which one is unknown.
-        assert!(pick(
-            &[monitor(3, "B", 0, true), monitor(4, "B", 1920, false)],
-            &saved,
-            0,
-            0
-        )
-        .is_err());
-        // Unplugged, and displays without a model name do not match each other.
-        assert!(pick(&[monitor(1, "A", 0, true)], &saved, 0, 0).is_err());
-        assert!(pick(&[monitor(1, "", 0, true)], &monitor(2, "", 0, false).id(), 0, 0).is_err());
+    fn a_renumbered_monitor_is_found() {
+        let b = monitor(2, "B", 1920, false);
+        let now = [monitor(1, "A", 0, true), renumbered(b.clone(), 5)];
+        assert_eq!(pick(&now, &b.id(), 0, 0), Ok(1));
+    }
+
+    #[test]
+    fn another_monitor_with_the_same_number_or_model_is_never_taken() {
+        let missing = |now: &[Monitor], saved: &Monitor| pick(now, &saved.id(), 0, 0).is_err();
+        // Two of the same model that swapped numbers: still the right one.
+        let (x, y) = (monitor(2, "B", 0, true), monitor(3, "B", 1920, false));
+        let swapped = [renumbered(x.clone(), 3), renumbered(y.clone(), 2)];
+        assert_eq!(pick(&swapped, &x.id(), 0, 0), Ok(0));
+        assert_eq!(pick(&swapped, &y.id(), 0, 0), Ok(1));
+        // Only the other one is left, under the number of the chosen one.
+        assert!(missing(&[renumbered(y.clone(), 2)], &x));
+        // Displays without a model name.
+        let (tv, dock) = (monitor(2, "", 0, false), monitor(4, "", 0, false));
+        assert!(missing(&[renumbered(dock, 2)], &tv));
+        // Another model under its number; unplugged.
+        assert!(missing(&[renumbered(monitor(7, "C", 0, true), 2)], &x));
+        assert!(missing(&[], &x));
+        // No path known, on either side.
+        let unknown = Monitor {
+            path: String::new(),
+            ..x
+        };
+        assert!(missing(std::slice::from_ref(&unknown), &unknown));
+        assert!(options(&[unknown]).is_empty());
     }
 
     #[test]
@@ -170,6 +177,6 @@ mod tests {
         let o = options(&[monitor(2, "", 1920, false), monitor(1, "DELL U2720Q", 0, true)]);
         assert_eq!(o[0].label, "螢幕 1：DELL U2720Q（1920×1080，主螢幕）");
         assert_eq!(o[1].label, "螢幕 2（1920×1080）");
-        assert_eq!(o[1].id, r"\\.\DISPLAY2|");
+        assert_eq!(o[1].id, r"\\.\DISPLAY2||\\?\DISPLAY##UID2");
     }
 }

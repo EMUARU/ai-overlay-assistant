@@ -343,6 +343,7 @@ pub fn spawn(app: AppHandle, report: PathBuf) {
             },
             "displayMirrored": crate::mirror::status(),
             "screenCapture": screen,
+            "monitors": crate::screen::list().unwrap_or_default(),
             "secondsToReady": start.elapsed().as_secs_f32(),
         });
         let _ = std::fs::write(&report, serde_json::to_string_pretty(&body).unwrap_or_default());

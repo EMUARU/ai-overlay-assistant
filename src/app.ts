@@ -134,12 +134,15 @@ function isOneOnOne(s: Settings): boolean {
   return s.promptPreset === "interview" || s.promptPreset === "coding";
 }
 
-/** Short name of a saved monitor id, `\\\\.\\DISPLAY2|DELL U2720Q` (monitors.rs). */
+/** Short name of a saved monitor id, `\\\\.\\DISPLAY2|DELL U2720Q|<path>` (monitors.rs). */
 export function monitorName(id: string): string {
   const [device, model] = id.split("|");
   const number = /\d+$/.exec(device)?.[0] ?? "";
   return `螢幕 ${number}${model ? `：${model}` : ""}`;
 }
+
+/** The part of the id that identifies the monitor: the rest changes when Windows renumbers. */
+const monitorPath = (id: string) => (id.split("|")[2] ?? "").toLowerCase();
 
 export class App {
   readonly store = new TranscriptStore();
@@ -2245,6 +2248,7 @@ export class App {
   private fillMonitors(monitors: MonitorOption[], keep: string): void {
     const select = this.el<HTMLSelectElement>("#capture-monitor");
     const opts = [{ id: "", label: "這個視窗所在的螢幕" }, ...monitors];
+    if (keep) keep = monitors.find((m) => monitorPath(m.id) === monitorPath(keep))?.id ?? keep;
     if (!opts.some((o) => o.id === keep)) opts.push({ id: keep, label: monitors.length ? `${monitorName(keep)}（目前未連接）` : monitorName(keep) });
     select.replaceChildren(
       ...opts.map(({ id, label }) => {
