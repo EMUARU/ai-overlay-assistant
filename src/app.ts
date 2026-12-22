@@ -370,6 +370,9 @@ export class App {
     this.el("#btn-minimize").addEventListener("click", () => void this.backend.hideOverlay());
     this.el("#btn-close").addEventListener("click", () => void this.backend.quitApp());
     this.el("#banner").addEventListener("click", () => this.hideBanner());
+    this.el("#compact-line").addEventListener("click", () => {
+      if (this.el("#compact-light").dataset.light === "error") this.hideBanner();
+    });
     this.el("#notice").addEventListener("click", () => void this.noticeAction?.());
     this.el("#resize-grip").addEventListener("pointerdown", (e) => {
       e.preventDefault();
@@ -667,6 +670,7 @@ export class App {
                 : "",
       error: !banner.hidden && banner.classList.contains("error") ? (banner.querySelector(".banner-text")?.textContent ?? "") : "",
       stealth: this.settings.stealth,
+      clickThrough: this.clickThrough,
     });
     const light = this.el("#compact-light");
     light.dataset.light = view.light;
@@ -674,7 +678,12 @@ export class App {
     const state = this.el("#compact-state");
     state.textContent = view.state;
     state.classList.toggle("exposed", !this.settings.stealth);
-    this.el("#compact-line").textContent = view.line;
+    const line = this.el("#compact-line");
+    line.textContent = view.line;
+    // Dragging starts on mouse down and swallows the click, so not while there is something to close.
+    const closable = view.light === "error";
+    line.title = closable ? "點一下關閉錯誤訊息" : "";
+    line.toggleAttribute("data-tauri-drag-region", !closable);
     this.fitCompact(this.doc.documentElement.offsetHeight ? this.el("#panel").offsetHeight + COMPACT_MARGIN : COMPACT_MIN);
   }
 
