@@ -407,6 +407,31 @@ async fn detect_gpu() -> Option<String> {
     }
 }
 
+/// Text of a resume / job description the user picked in Settings (#16).
+/// The file's bytes come as the raw request body (no JSON number array), the
+/// extension in the `x-file-ext` header. Parsed here; nothing leaves the machine.
+#[tauri::command]
+async fn extract_document(
+    request: tauri::ipc::Request<'_>,
+) -> Result<overlay_core::document::Extracted, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("檔案沒有傳過來".into());
+    };
+    let ext = request
+        .headers()
+        .get("x-file-ext")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let bytes = bytes.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        overlay_core::document::extract(&format!("file{ext}"), &bytes)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
 fn toggle_listening(app: &AppHandle) {
     let active = app
         .state::<AppState>()
@@ -921,6 +946,7 @@ pub fn run() {
             start_level_test,
             stop_level_test,
             detect_gpu,
+            extract_document,
             ui_state,
             set_click_through,
             whisper_models,

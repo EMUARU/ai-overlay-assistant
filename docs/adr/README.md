@@ -16,5 +16,6 @@
 | [0009](0009-whisper-gpu-vulkan.md) | Whisper 以 Vulkan 用 GPU 加速，並附帶 Vulkan loader | 已採用 |
 | [0010](0010-whisper-loop-guard-and-script.md) | Whisper 跳針防護與繁體輸出 | 已採用 |
 | [0011](0011-cloud-stt-models.md) | 線上語音模型的選項（Deepgram 模型選單，暫不加第二家） | 已採用 |
+| [0012](0012-local-document-extraction.md) | 履歷 / 職缺在本機用純 Rust 函式庫抽文字 | 已採用 |
 
 新的 ADR 從 [0000-template.md](0000-template.md) 複製。

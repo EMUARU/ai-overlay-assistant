@@ -1,5 +1,6 @@
 import type { Backend } from "./api";
 import { AutoAnswerer } from "./autoAnswer";
+import { IMPORT_LABEL, importExtension, type ImportKind, MAX_CONTEXT_CHARS, mergeImported } from "./contextImport";
 import { CUSTOM_MODEL, DEEPGRAM_MODELS, compatibilityWarning, modelChoice } from "./deepgram";
 import { addedLines, decideLayout, diffLineKind, type Layout, SECTION_LABEL, splitSections } from "./codingLayout";
 import { checkHotkeys, DEFAULT_HOTKEYS, displayHotkey, HOTKEY_LABELS, hotkeyKey, listeningOnly } from "./hotkeys";
@@ -372,6 +373,9 @@ export class App {
     this.el("#btn-refresh-devices").addEventListener("click", () => void this.loadDevices(true));
     this.el("#btn-test-key").addEventListener("click", () => void this.testKey());
     this.el("#btn-export-diag").addEventListener("click", () => void this.exportDiagnostics());
+    this.el("#import-resume").addEventListener("click", () => this.pickImport("resume"));
+    this.el("#import-job").addEventListener("click", () => this.pickImport("job"));
+    this.el("#import-file").addEventListener("change", () => void this.importPicked());
     this.el("#btn-clear-diag").addEventListener("click", () => {
       this.latency.clear();
       this.renderDiagnostics();
@@ -1556,6 +1560,45 @@ export class App {
     this.el("#settings-view").hidden = true;
     this.el("#main-view").hidden = false;
     this.applyAppearance(this.settings);
+  }
+
+  private importKind: ImportKind = "resume";
+
+  private pickImport(kind: ImportKind): void {
+    this.importKind = kind;
+    const input = this.el<HTMLInputElement>("#import-file");
+    input.value = "";
+    input.click();
+  }
+
+  /** Reads the picked file locally and puts its text into 背景資料 (#16); saved with 儲存. */
+  async importPicked(): Promise<void> {
+    const file = this.el<HTMLInputElement>("#import-file").files?.[0];
+    if (!file) return;
+    const kind = this.importKind;
+    const status = this.el("#import-status");
+    const show = (text: string, error = false) => {
+      status.textContent = text;
+      status.classList.toggle("error", error);
+      status.classList.toggle("muted", !error);
+    };
+    const ext = importExtension(file.name);
+    if (!ext) return show("只支援 PDF、Word（.docx）、TXT、MD 檔", true);
+    show(`讀取 ${file.name}…`);
+    try {
+      const doc = await this.backend.extractDocument(ext, new Uint8Array(await file.arrayBuffer()));
+      const field = this.field("userContext");
+      const merged = mergeImported(field.value, kind, file.name, doc.text);
+      if (merged.length > MAX_CONTEXT_CHARS) {
+        return show(`加進來會超過背景資料上限 ${MAX_CONTEXT_CHARS.toLocaleString()} 字，請先刪掉一些內容`, true);
+      }
+      field.value = merged;
+      const pages = doc.pages ? `${doc.pages} 頁、` : "";
+      const cut = doc.truncated ? "（太長，只取前 20,000 字）" : "";
+      show(`已匯入${IMPORT_LABEL[kind]}「${file.name}」：${pages}${doc.text.length.toLocaleString()} 字${cut}。可以直接修改，按「儲存」生效。`);
+    } catch (e) {
+      show(e instanceof Error ? e.message : String(e), true);
+    }
   }
 
   private field(name: string): HTMLInputElement {

@@ -37,6 +37,7 @@ export function fakeBackend(overrides: Partial<Backend> = {}) {
     startLevelTest: vi.fn(async () => {}),
     stopLevelTest: vi.fn(async () => {}),
     detectGpu: vi.fn(async () => null),
+    extractDocument: vi.fn(async () => ({ text: "後端工程師，五年 Rust 經驗", pages: 1, truncated: false })),
     setHotkeysSuspended: vi.fn(async () => {}),
     uiState: vi.fn(async () => ({ listening: false, clickThrough: false, settingsBackup: null })),
     setClickThrough: vi.fn(async () => {}),

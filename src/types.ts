@@ -132,6 +132,13 @@ export interface SecretStatus {
   deepgram: SecretSource;
 }
 
+/** Text pulled out of a picked resume / job description (overlay_core::document). */
+export interface ExtractedDoc {
+  text: string;
+  pages: number | null;
+  truncated: boolean;
+}
+
 export interface UiState {
   listening: boolean;
   clickThrough: boolean;
