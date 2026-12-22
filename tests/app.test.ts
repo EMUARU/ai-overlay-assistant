@@ -1553,3 +1553,92 @@ describe("recording a hotkey in Settings (#65 real-machine feedback)", () => {
   });
 });
 
+
+describe("import resume / job description (#16)", () => {
+  const pick = (name: string, body = "x") => {
+    const input = $("#import-file") as HTMLInputElement;
+    const file = new File([body], name);
+    Object.defineProperty(file, "arrayBuffer", { value: async () => new TextEncoder().encode(body).buffer });
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    input.dispatchEvent(new Event("change"));
+  };
+
+  it("puts the text under 【履歷：…】 in 背景資料 and saves it with 儲存", async () => {
+    const { app, backend } = await setup();
+    await app.openSettings();
+    const ctx = document.querySelector<HTMLTextAreaElement>('textarea[name="userContext"]')!;
+    ctx.value = "先講結論";
+    const click = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
+    $("#import-resume").click();
+    expect(click).toHaveBeenCalled();
+    pick("我的履歷.PDF", "%PDF");
+    await vi.waitFor(() => expect($("#import-status").textContent).toContain("已匯入履歷"));
+    const [ext, bytes] = (backend.extractDocument as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(ext).toBe(".pdf");
+    expect(Array.from(bytes as Uint8Array)).toEqual([37, 80, 68, 70]); // "%PDF"
+    expect(ctx.value).toBe("先講結論\n\n【履歷：我的履歷.PDF】\n後端工程師，五年 Rust 經驗\n【履歷結束】");
+    expect($("#import-status").textContent).toContain("1 頁");
+    expect($("#import-status").classList.contains("error")).toBe(false);
+    $("#settings-form").dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalled());
+    const saved = (backend.saveSettings as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0] as Settings;
+    expect(saved.userContext).toContain("【履歷：我的履歷.PDF】");
+    click.mockRestore();
+  });
+
+  it("refuses a file over 20 MB without reading it", async () => {
+    const { app, backend } = await setup();
+    await app.openSettings();
+    const arrayBuffer = vi.fn();
+    Object.defineProperty($("#import-file"), "files", {
+      configurable: true,
+      value: [{ name: "movie.pdf", size: 20 * 1024 * 1024 + 1, arrayBuffer }],
+    });
+    await app.importPicked();
+    expect($("#import-status").textContent).toBe("檔案超過 20 MB");
+    expect(arrayBuffer).not.toHaveBeenCalled();
+    expect(backend.extractDocument).not.toHaveBeenCalled();
+  });
+
+  it("job import goes under 【職缺：…】; a scanned PDF shows the backend's message", async () => {
+    const { app, backend } = await setup();
+    await app.openSettings();
+    const click = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
+    $("#import-job").click();
+    (backend.extractDocument as ReturnType<typeof vi.fn>).mockRejectedValueOnce("這個 PDF 看起來是掃描的圖片");
+    pick("jd.pdf");
+    await vi.waitFor(() => expect($("#import-status").classList.contains("error")).toBe(true));
+    expect($("#import-status").textContent).toContain("掃描");
+    pick("jd.pdf");
+    await vi.waitFor(() => expect($("#import-status").textContent).toContain("已匯入職缺"));
+    expect(document.querySelector<HTMLTextAreaElement>('textarea[name="userContext"]')!.value).toContain("【職缺：jd.pdf】");
+    pick("old.doc");
+    await vi.waitFor(() => expect($("#import-status").textContent).toContain("只支援"));
+    expect(backend.extractDocument).toHaveBeenCalledTimes(2);
+    click.mockRestore();
+  });
+
+  it("refuses an import that would go over 50,000 characters", async () => {
+    const { app } = await setup();
+    await app.openSettings();
+    const ctx = document.querySelector<HTMLTextAreaElement>('textarea[name="userContext"]')!;
+    ctx.value = "字".repeat(49_990);
+    pick("cv.txt");
+    await vi.waitFor(() => expect($("#import-status").textContent).toContain("超過背景資料上限"));
+    expect(ctx.value).toHaveLength(49_990);
+  });
+
+  it("HTML in the file name or text stays text (TC-16-07)", async () => {
+    const { app, backend } = await setup();
+    await app.openSettings();
+    (backend.extractDocument as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      text: "<script>alert(1)</script>",
+      pages: null,
+      truncated: false,
+    });
+    pick("<img src=x onerror=alert(1)>.md");
+    await vi.waitFor(() => expect($("#import-status").textContent).toContain("已匯入"));
+    expect(document.querySelector("#import-status img, #settings-form script")).toBeNull();
+    expect(document.querySelector<HTMLTextAreaElement>('textarea[name="userContext"]')!.value).toContain("<script>alert(1)</script>");
+  });
+});

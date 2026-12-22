@@ -5,6 +5,7 @@
 //! to real devices, windows and events.
 
 pub mod deepgram;
+pub mod document;
 pub mod dsp;
 pub mod latency;
 pub mod models;

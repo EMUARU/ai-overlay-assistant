@@ -217,6 +217,12 @@
             <label>背景資料（履歷、職缺說明、會議議程）
               <textarea name="userContext" rows="5"></textarea>
             </label>
+            <div class="row import-row">
+              <button type="button" id="import-resume">匯入履歷…</button>
+              <button type="button" id="import-job">匯入職缺…</button>
+              <span id="import-status" class="muted">PDF、Word、TXT、MD；只在這台電腦讀取，不會上傳</span>
+              <input type="file" id="import-file" accept=".pdf,.docx,.txt,.md" hidden />
+            </div>
             <label>模型
               <select name="llmModel">
                 <option value="claude-opus-5-5">Claude Opus 5.5（最聰明）</option>

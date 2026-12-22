@@ -99,13 +99,13 @@
 
 | ID | 驗收標準 → 案例 | 層級 | 位置 | 資料 |
 |---|---|---|---|---|
-| TC-16-01 | PDF（中文、英文、多頁、含表格）抽出文字，段落順序合理 | U | `tests/importDoc.test.ts`（若在 Rust 則 `overlay-core` 新模組測試） | `tests/fixtures/docs/resume-zh.pdf`、`jd-en.pdf` |
-| TC-16-02 | TXT / MD 直接讀取，UTF-8 與 UTF-8 BOM 都正確 | U | 同上 | `notes.md`、`bom.txt` |
-| TC-16-03 | 掃描型 PDF（沒有文字層）顯示明確提示，不放入空白內容 | U | 同上 | `scanned.pdf` |
-| TC-16-04 | 損毀檔、超過大小上限、不支援的副檔名顯示錯誤，不當機 | U | 同上 | `broken.pdf`、超大檔 |
+| TC-16-01 | PDF（中文、英文、多頁、含表格）抽出文字，段落順序合理 | U | `overlay-core/tests/documents.rs` | `overlay-core/tests/fixtures/documents/`：Word 履歷、LibreOffice 與 Chromium（CID 字型、兩頁）產生的 PDF |
+| TC-16-02 | TXT / MD 直接讀取，UTF-8、UTF-8 BOM、UTF-16、Big5 都正確 | U | `document.rs` 單元測試、`documents.rs` | `notes-big5.txt` |
+| TC-16-03 | 掃描型 PDF（沒有文字層）顯示明確提示，不放入空白內容 | U | `documents.rs`、`tests/app.test.ts` | `scanned-sample.pdf` |
+| TC-16-04 | 損毀檔、超過大小上限、不支援的副檔名顯示錯誤，不當機 | U | `document.rs` 單元測試 | 測試內產生 |
 | TC-16-05 | 抽出的文字放進背景資料欄位，可編輯後儲存 | U | `tests/app.test.ts` | — |
-| TC-16-06 | 處理過程沒有網路請求（假 `fetch` / 後端未被呼叫上傳） | U | `tests/importDoc.test.ts` | — |
-| TC-16-07 | 匯入內容含 HTML / 腳本字串時只當文字顯示（TC-COM-01） | U | 同上 | — |
+| TC-16-06 | 處理過程沒有網路請求 | 程式審查 | `document.rs` 不依賴任何網路模組；前端只呼叫 `extract_document` | — |
+| TC-16-07 | 匯入內容或檔名含 HTML / 腳本字串時只當文字顯示（TC-COM-01） | U | `tests/app.test.ts` | — |
 
 **人工**：匯入自己的真實履歷 PDF（不提交到 repo），背景資料內容正確；面試回答引用了履歷中的經歷。
 
