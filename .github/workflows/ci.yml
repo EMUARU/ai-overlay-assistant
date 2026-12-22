@@ -81,8 +81,9 @@ jobs:
         run: |
           mkdir -p test-assets && cd test-assets
           [ -f ggml-tiny.en.bin ] || curl -fsSL --retry 3 -o ggml-tiny.en.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin
-          [ -f jfk.wav ] || curl -fsSL --retry 3 -o jfk.wav https://github.com/ggml-org/whisper.cpp/raw/master/samples/jfk.wav
+          [ -f jfk.wav ] || curl -fsSL --retry 3 -o jfk.wav https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.8.2/samples/jfk.wav
           echo "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f  ggml-tiny.en.bin" | sha256sum -c
+          echo "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e  jfk.wav" | sha256sum -c
 
       - name: Rust coverage (overlay-core with Whisper on the CPU)
         shell: bash
@@ -202,10 +203,12 @@ jobs:
             Invoke-WebRequest https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin -OutFile test-assets/ggml-tiny.en.bin
           }
           if (-not (Test-Path test-assets/jfk.wav)) {
-            Invoke-WebRequest https://github.com/ggml-org/whisper.cpp/raw/master/samples/jfk.wav -OutFile test-assets/jfk.wav
+            Invoke-WebRequest https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.8.2/samples/jfk.wav -OutFile test-assets/jfk.wav
           }
           $hash = (Get-FileHash test-assets/ggml-tiny.en.bin -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f") { throw "tiny.en hash mismatch: $hash" }
+          $hash = (Get-FileHash test-assets/jfk.wav -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e") { throw "jfk.wav hash mismatch: $hash" }
 
       - name: Rust tests
         timeout-minutes: 30

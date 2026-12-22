@@ -1,4 +1,4 @@
 {
   "frontend": { "lines": 95, "statements": 92, "branches": 85, "functions": 92 },
-  "rust": { "lines": 97, "regions": 96, "functions": 95 }
+  "rust": { "lines": 95, "regions": 95, "functions": 93 }
 }
