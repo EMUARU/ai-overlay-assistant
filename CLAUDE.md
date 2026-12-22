@@ -29,6 +29,7 @@ index.html, src/              frontend (Vite + TS, no framework)
   mockInterview.ts            mock interview: ask, hear the microphone, grade, report
   translate.ts                live translation of the other side's lines (small model, queue)
   wakeWord.ts                 word said into the microphone that asks for an answer
+  glossary.ts                 explain a term picked in the transcript or an answer
   report.ts                   report after the meeting: one template per mode
   wizard.ts                   first-run setup wizard (5 steps, writes each step on 下一步)
   inPagePopups.ts             tooltips / selects inside the page: native ones leak into screen capture

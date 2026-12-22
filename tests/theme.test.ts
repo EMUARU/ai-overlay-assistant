@@ -60,6 +60,22 @@ describe.each(Object.entries(themes))("theme %s", (name, t) => {
     }
   });
 
+  // Fixed tints in the rules themselves: text on them needs 4.5:1, icons 3:1.
+  it.each([
+    [".banner.error", 4.5],
+    [".markdown pre .diff-del", 4.5],
+    [".markdown pre .diff-add", 4.5],
+    ["button.icon.active", 3],
+    ["button.icon.on", 3],
+    ["button.win.close:hover", 3],
+  ])("readable on the tint of %s", (rule, least) => {
+    const at = css.lastIndexOf(`${rule} {`); // the last one wins
+    const tint = /background: (rgba\([^)]*\))/.exec(css.slice(at, css.indexOf("}", at)))![1];
+    const base = rule.includes(" pre ") ? over(triplet(t.pane), 0.98, behind) : over(triplet(t.panel), alpha, behind);
+    const back = painted({ tint }, "tint", rule.includes(" pre ") ? painted({ code: t["code-bg"] }, "code", base) : base);
+    expect(contrast(painted(t, "fg", back), back)).toBeGreaterThanOrEqual(least);
+  });
+
   it("the status light has at least 3:1", () => {
     for (const c of ["ok", "busy", "danger", "muted"]) {
       const back = over(triplet(t.panel), 0.98, behind);

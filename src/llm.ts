@@ -1,14 +1,17 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { buildSecondOpinion, buildSystemPrompt, buildUserContent, earlierTranscriptMessages, historyText, lengthRule, memoryDigest, type MemoryTurn, type SecondOpinionInput, type TurnInput } from "./prompt";
+import { buildExplanation, type TermInput } from "./glossary";
 import { splitSources } from "./sources";
 import { buildTranslation, readTranslation, TRANSLATE_TIMEOUT_MS, type TranslateInput } from "./translate";
 import type { Mode, Settings } from "./types";
 import { UsageMeter } from "./usage";
 
-/** Small, fast model: yes/no check of an unsure question (#69, ADR 0013), live translation (#20, ADR 0015). */
+/** Small, fast model: yes/no check of an unsure question (#69, ADR 0013), live translation (#20, ADR 0015), terms (#21). */
 export const SMALL_MODEL = "claude-haiku-5-5";
 /** Later than this, the rules decide: the other side is waiting. */
 export const SECOND_OPINION_TIMEOUT_MS = 1200;
+
+const EXPLAIN_TIMEOUT_MS = 15_000;
 
 /** An idle connection is opened again after this long (#67). */
 export const WARM_INTERVAL_MS = 60_000;
@@ -227,13 +230,26 @@ export class Assistant {
     }
   }
 
+  /** One or two sentences about a term the user picked (#21). */
+  async explain(input: TermInput, settings: Settings): Promise<string> {
+    const { system, content } = buildExplanation(input, settings.answerLanguage);
+    let text: string | null;
+    try {
+      text = await this.askSmall(system, content, 400, settings, { maxRetries: 1, timeout: EXPLAIN_TIMEOUT_MS });
+    } catch (err) {
+      throw new AssistantError(describeError(err));
+    }
+    if (!text?.trim()) throw new AssistantError("這次沒有得到解釋，請再試一次。");
+    return text.trim();
+  }
+
   /** One short request to the small model, beside any running answer. `null` = refused or cut off. */
   private async askSmall(
     system: string,
     content: string,
     maxTokens: number,
     settings: Settings,
-    options: { signal: AbortSignal; maxRetries: number; timeout?: number },
+    options: { signal?: AbortSignal; maxRetries: number; timeout?: number },
   ): Promise<string | null> {
     const client = await this.getClient();
     const message = await client.messages.create(
