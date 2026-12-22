@@ -156,7 +156,7 @@ jobs:
         with:
           workspaces: src-tauri
           # Bump when native build flags or the Vulkan SDK change (cached C++ objects are reused otherwise).
-          prefix-key: v3-vulkan-1.4.363.1
+          prefix-key: v4-vulkan-1.4.363.1
 
       - name: Vulkan build setup (short path, SDK, loader)
         uses: ./.github/actions/vulkan-build
@@ -184,7 +184,7 @@ jobs:
         with:
           workspaces: src-tauri
           # Bump when native build flags or the Vulkan SDK change (cached C++ objects are reused otherwise).
-          prefix-key: v3-vulkan-1.4.363.1
+          prefix-key: v4-vulkan-1.4.363.1
 
       - name: Vulkan build setup (short path, SDK, loader)
         uses: ./.github/actions/vulkan-build
@@ -246,7 +246,7 @@ jobs:
         with:
           workspaces: src-tauri
           # Bump when native build flags or the Vulkan SDK change (cached C++ objects are reused otherwise).
-          prefix-key: v3-vulkan-1.4.363.1
+          prefix-key: v4-vulkan-1.4.363.1
 
       - name: Vulkan build setup (short path, SDK, loader)
         uses: ./.github/actions/vulkan-build
@@ -262,6 +262,10 @@ jobs:
 
       - name: Build installer
         run: npx tauri build --features vulkan --config src-tauri/tauri.vulkan.conf.json
+
+      - name: The app runs on any CPU
+        shell: pwsh
+        run: ./scripts/check-portable-build.ps1
 
       - name: Launch smoke test
         shell: pwsh
@@ -314,6 +318,7 @@ jobs:
           $built = $LASTEXITCODE
           Pop-Location
           if ($built -ne 0) { throw "benchmark build failed" }
+          ./scripts/check-portable-build.ps1
           # Everything someone needs to run it on their own GPU, without Rust.
           $dir = "whisper-benchmark"
           New-Item -ItemType Directory -Force $dir | Out-Null
