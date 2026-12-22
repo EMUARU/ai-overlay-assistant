@@ -195,6 +195,7 @@ button#btn-transcript:hover { background: rgb(var(--ink) / 0.1); }
 }
 .popover[hidden] { display: none; }
 .popover.term { position: fixed; right: auto; width: min(280px, calc(100vw - 30px)); max-height: 45vh; padding: 6px 8px; gap: 3px; box-sizing: border-box; }
+.term-ask { position: fixed; z-index: 20; background: rgb(var(--popup)); }
 .term-head { display: flex; align-items: center; gap: 6px; }
 .term-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .term-text { overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }

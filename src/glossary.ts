@@ -1,5 +1,5 @@
-// Explain a term in the transcript or an answer (#21, SPEC F9.25): select it
-// or double-click it, and a small box says what it means here.
+// Explain a term in the transcript or an answer (#21, SPEC F9.25): double-click
+// it, or select it and press 解釋, and a small box says what it means here.
 
 /** Longer selections are for copying, not terms. */
 export const MAX_TERM_CHARS = 40;
@@ -60,6 +60,7 @@ export class Glossary {
   /** Kept until the app closes: the same term is asked once. */
   private cache = new Map<string, Promise<string>>();
   private current = 0;
+  private picked: { term: string; context: string; rect: Box } | null = null;
 
   constructor(
     private readonly doc: Document,
@@ -68,18 +69,27 @@ export class Glossary {
     for (const sel of ["#transcript", "#answer"]) {
       doc.querySelector<HTMLElement>(sel)!.addEventListener("mouseup", (e) => this.onPicked(e as MouseEvent));
     }
+    // Pressing the button must not clear the selection.
+    this.ask.addEventListener("mousedown", (e) => e.preventDefault());
+    this.ask.addEventListener("click", () => {
+      const p = this.picked;
+      this.close();
+      if (p) void this.show(p.term, p.context, p.rect);
+    });
     // Before anything else handles them: Esc also stops an answer.
     doc.addEventListener(
       "keydown",
       (e) => {
-        if (e.key !== "Escape" || this.box.hidden) return;
+        if (e.key !== "Escape") return;
+        this.ask.hidden = true;
+        if (this.box.hidden) return;
         e.stopPropagation();
         this.close();
       },
       true,
     );
     doc.addEventListener("mousedown", (e) => {
-      if (!this.box.contains(e.target as Node)) this.close();
+      if (!this.box.contains(e.target as Node) && e.target !== this.ask) this.close();
     });
     this.box.querySelector("button")!.addEventListener("click", () => this.close());
   }
@@ -88,8 +98,15 @@ export class Glossary {
     return this.doc.querySelector<HTMLElement>("#term")!;
   }
 
+  /** 解釋, shown at a selection: it may be meant for copying, so nothing is sent yet. */
+  private get ask(): HTMLButtonElement {
+    return this.doc.querySelector<HTMLButtonElement>("#term-ask")!;
+  }
+
   close(): void {
     this.current++;
+    this.picked = null;
+    this.ask.hidden = true;
     this.box.hidden = true;
   }
 
@@ -104,7 +121,21 @@ export class Glossary {
     const el = node.nodeType === 1 ? (node as Element) : node.parentElement;
     const block = el?.closest(".line .text, .line .translation, p, li, pre, td, th, h1, h2, h3, h4") ?? el;
     const rect = range.getBoundingClientRect?.() ?? { left: 0, top: 0, bottom: 0 };
-    void this.show(term, contextOf(block?.textContent ?? term, term), rect);
+    const context = contextOf(block?.textContent ?? term, term);
+    if (e.detail === 2) {
+      void this.show(term, context, rect);
+      return;
+    }
+    this.picked = { term, context, rect };
+    this.ask.hidden = false;
+    this.moveTo(this.ask, rect);
+  }
+
+  private moveTo(el: HTMLElement, at: Box): void {
+    const view = this.doc.documentElement;
+    const { left, top } = place(at, { width: el.offsetWidth, height: el.offsetHeight }, { width: view.clientWidth, height: view.clientHeight });
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
   }
 
   private async show(term: string, context: string, at: Box): Promise<void> {
@@ -115,10 +146,7 @@ export class Glossary {
     const write = (text: string) => {
       body.textContent = text;
       box.hidden = false;
-      const view = this.doc.documentElement;
-      const { left, top } = place(at, { width: box.offsetWidth, height: box.offsetHeight }, { width: view.clientWidth, height: view.clientHeight });
-      box.style.left = `${left}px`;
-      box.style.top = `${top}px`;
+      this.moveTo(box, at);
     };
     const key = term.toLowerCase();
     let answer = this.cache.get(key);

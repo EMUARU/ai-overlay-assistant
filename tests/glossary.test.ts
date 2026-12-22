@@ -67,11 +67,33 @@ describe("picking a term", () => {
     t.emit("transcript", { speaker: "them", text: "We use Kafka for events", isFinal: true, start: 0, duration: 0 });
   });
 
-  function pick(from: number, to: number): void {
+  function pick(from: number, to: number, detail = 2): void {
     const node = $("#transcript .text").firstChild!;
     document.getSelection()!.setBaseAndExtent(node, from, node, to);
-    $("#transcript .text").dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    $("#transcript .text").dispatchEvent(new MouseEvent("mouseup", { bubbles: true, detail }));
   }
+
+  it("a selection alone sends nothing until 解釋 is pressed: it may be for copying", async () => {
+    pick(3, 12, 1);
+    expect(explain).not.toHaveBeenCalled();
+    expect($("#term").hidden).toBe(true);
+    expect($("#term-ask").hidden).toBe(false);
+    $("#term-ask").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    $("#term-ask").click();
+    await flush();
+    expect(explain).toHaveBeenCalledWith({ term: "use Kafka", context: "We use Kafka for events" }, expect.anything());
+    expect($("#term").hidden).toBe(false);
+    expect($("#term-ask").hidden).toBe(true);
+    // Ignored: gone with the next click or Esc.
+    for (const leave of [
+      () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+      () => $("#answer").dispatchEvent(new MouseEvent("mousedown", { bubbles: true })),
+    ]) {
+      pick(3, 12, 1);
+      leave();
+      expect($("#term-ask").hidden).toBe(true);
+    }
+  });
 
   it("shows the explanation as plain text; the same term is asked once", async () => {
     pick(7, 12);
