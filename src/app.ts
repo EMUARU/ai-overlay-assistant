@@ -1,6 +1,6 @@
 import type { Backend } from "./api";
 import { AutoAnswerer } from "./autoAnswer";
-import { IMPORT_LABEL, importExtension, type ImportKind, MAX_CONTEXT_CHARS, mergeImported } from "./contextImport";
+import { IMPORT_LABEL, importExtension, type ImportKind, MAX_CONTEXT_CHARS, MAX_FILE_BYTES, mergeImported } from "./contextImport";
 import { CUSTOM_MODEL, DEEPGRAM_MODELS, compatibilityWarning, modelChoice } from "./deepgram";
 import { addedLines, decideLayout, diffLineKind, type Layout, SECTION_LABEL, splitSections } from "./codingLayout";
 import { checkHotkeys, DEFAULT_HOTKEYS, displayHotkey, HOTKEY_LABELS, hotkeyKey, listeningOnly } from "./hotkeys";
@@ -1584,6 +1584,8 @@ export class App {
     };
     const ext = importExtension(file.name);
     if (!ext) return show("只支援 PDF、Word（.docx）、TXT、MD 檔", true);
+    // Checked here too, so a huge file is never read into memory.
+    if (file.size > MAX_FILE_BYTES) return show("檔案超過 20 MB", true);
     show(`讀取 ${file.name}…`);
     try {
       const doc = await this.backend.extractDocument(ext, new Uint8Array(await file.arrayBuffer()));

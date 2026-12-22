@@ -1576,7 +1576,7 @@ describe("import resume / job description (#16)", () => {
     const [ext, bytes] = (backend.extractDocument as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(ext).toBe(".pdf");
     expect(Array.from(bytes as Uint8Array)).toEqual([37, 80, 68, 70]); // "%PDF"
-    expect(ctx.value).toBe("先講結論\n\n【履歷：我的履歷.PDF】\n後端工程師，五年 Rust 經驗");
+    expect(ctx.value).toBe("先講結論\n\n【履歷：我的履歷.PDF】\n後端工程師，五年 Rust 經驗\n【履歷結束】");
     expect($("#import-status").textContent).toContain("1 頁");
     expect($("#import-status").classList.contains("error")).toBe(false);
     $("#settings-form").dispatchEvent(new Event("submit", { cancelable: true }));
@@ -1584,6 +1584,20 @@ describe("import resume / job description (#16)", () => {
     const saved = (backend.saveSettings as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0] as Settings;
     expect(saved.userContext).toContain("【履歷：我的履歷.PDF】");
     click.mockRestore();
+  });
+
+  it("refuses a file over 20 MB without reading it", async () => {
+    const { app, backend } = await setup();
+    await app.openSettings();
+    const arrayBuffer = vi.fn();
+    Object.defineProperty($("#import-file"), "files", {
+      configurable: true,
+      value: [{ name: "movie.pdf", size: 20 * 1024 * 1024 + 1, arrayBuffer }],
+    });
+    await app.importPicked();
+    expect($("#import-status").textContent).toBe("檔案超過 20 MB");
+    expect(arrayBuffer).not.toHaveBeenCalled();
+    expect(backend.extractDocument).not.toHaveBeenCalled();
   });
 
   it("job import goes under 【職缺：…】; a scanned PDF shows the backend's message", async () => {

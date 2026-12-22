@@ -33,6 +33,8 @@ pub enum DocError {
     Scanned,
     #[error("這個 PDF 有密碼保護，請先解除密碼再匯入")]
     Encrypted,
+    #[error("看不懂這個文字檔的編碼，請用記事本另存成 UTF-8 再匯入")]
+    Encoding,
     #[error("檔案裡沒有文字")]
     Empty,
     #[error("檔案讀不出來（可能已損壞）：{0}")]
@@ -81,7 +83,7 @@ pub fn extract(file_name: &str, bytes: &[u8]) -> Result<Extracted, DocError> {
             (text, Some(pages))
         }
         Kind::Docx => (docx_text(bytes)?, None),
-        Kind::Text => (decode_text(bytes), None),
+        Kind::Text => (decode_text(bytes)?, None),
     };
     let text = tidy(&raw);
     if let Some(pages) = pages {
@@ -108,6 +110,7 @@ pub fn extract(file_name: &str, bytes: &[u8]) -> Result<Extracted, DocError> {
 
 fn pdf_text(bytes: &[u8]) -> Result<(String, usize), DocError> {
     // The PDF parser can panic on malformed files; a bad file must not take the app down.
+    // This needs the default `panic = "unwind"`; `abort` would end the app here.
     let result = std::panic::catch_unwind(|| pdf_extract::extract_text_from_mem_by_pages(bytes));
     match result {
         Ok(Ok(pages)) => {
@@ -150,60 +153,53 @@ fn docx_xml_text(xml: &str) -> Result<String, quick_xml::Error> {
     let mut reader = quick_xml::Reader::from_str(xml);
     let mut out = String::new();
     let mut in_text = false;
-    let mut cell_depth = 0usize;
-    let mut cell = String::new();
-    let mut row: Vec<String> = Vec::new();
+    // Open table cells and rows, innermost last: a cell can hold another table.
+    let mut cells: Vec<String> = Vec::new();
+    let mut rows: Vec<Vec<String>> = Vec::new();
     loop {
         let event = reader.read_event()?;
         // Text goes into the current cell when inside a table.
-        let sink = |out: &mut String, cell: &mut String, s: &str| {
-            if cell_depth > 0 {
-                cell.push_str(s)
-            } else {
-                out.push_str(s)
-            }
-        };
+        let in_cell = !cells.is_empty();
+        let sink = cells.last_mut().unwrap_or(&mut out);
         match event {
             Event::Start(e) => match e.local_name().as_ref() {
                 "t" => in_text = true,
-                "tc" => {
-                    cell_depth += 1;
-                    cell.clear();
-                }
+                "tr" => rows.push(Vec::new()),
+                "tc" => cells.push(String::new()),
                 _ => {}
             },
             Event::Empty(e) => match e.local_name().as_ref() {
-                "tab" => sink(&mut out, &mut cell, "\t"),
-                "br" | "cr" => sink(&mut out, &mut cell, if cell_depth > 0 { " " } else { "\n" }),
+                "tab" => sink.push('\t'),
+                "br" | "cr" => sink.push(if in_cell { ' ' } else { '\n' }),
                 _ => {}
             },
             Event::Text(t) if in_text => {
-                let s = t.xml10_content();
-                sink(&mut out, &mut cell, &s);
+                sink.push_str(&t.xml10_content());
             }
             Event::GeneralRef(r) if in_text => {
-                let s = match r.as_ref() {
-                    "amp" => "&",
-                    "lt" => "<",
-                    "gt" => ">",
-                    "quot" => "\"",
-                    "apos" => "'",
-                    _ => "",
+                // `&#x4E2D;` as well as the five named ones.
+                let c = match r.as_ref() {
+                    "amp" => Some('&'),
+                    "lt" => Some('<'),
+                    "gt" => Some('>'),
+                    "quot" => Some('"'),
+                    "apos" => Some('\''),
+                    _ => r.resolve_char_ref().ok().flatten(),
                 };
-                sink(&mut out, &mut cell, s);
+                sink.extend(c);
             }
             Event::End(e) => match e.local_name().as_ref() {
                 "t" => in_text = false,
-                "p" => sink(&mut out, &mut cell, if cell_depth > 0 { " " } else { "\n" }),
+                "p" => sink.push(if in_cell { ' ' } else { '\n' }),
                 "tc" => {
-                    cell_depth = cell_depth.saturating_sub(1);
-                    row.push(cell.trim().to_string());
-                    cell.clear();
+                    let cell = cells.pop().unwrap_or_default();
+                    if let Some(row) = rows.last_mut() {
+                        row.push(cell.trim().to_string());
+                    }
                 }
                 "tr" => {
-                    out.push_str(&row.join(" | "));
-                    out.push('\n');
-                    row.clear();
+                    sink.push_str(&rows.pop().unwrap_or_default().join(" | "));
+                    sink.push(if in_cell { ' ' } else { '\n' });
                 }
                 _ => {}
             },
@@ -216,17 +212,18 @@ fn docx_xml_text(xml: &str) -> Result<String, quick_xml::Error> {
 
 /// UTF-8 (with or without BOM) or UTF-16 with BOM; anything else is read as
 /// Big5, the usual legacy encoding for Traditional Chinese text files.
-fn decode_text(bytes: &[u8]) -> String {
+fn decode_text(bytes: &[u8]) -> Result<String, DocError> {
     if let Some((enc, bom)) = encoding_rs::Encoding::for_bom(bytes) {
-        return enc.decode_without_bom_handling(&bytes[bom..]).0.into_owned();
+        return Ok(enc.decode_without_bom_handling(&bytes[bom..]).0.into_owned());
     }
-    match std::str::from_utf8(bytes) {
-        Ok(s) => s.to_string(),
-        Err(_) => encoding_rs::BIG5
-            .decode_without_bom_handling(bytes)
-            .0
-            .into_owned(),
+    if let Ok(s) = std::str::from_utf8(bytes) {
+        return Ok(s.to_string());
     }
+    let (text, had_errors) = encoding_rs::BIG5.decode_without_bom_handling(bytes);
+    if had_errors {
+        return Err(DocError::Encoding);
+    }
+    Ok(text.into_owned())
 }
 
 /// Normalises line endings, drops control characters, collapses runs of
@@ -313,6 +310,24 @@ mod tests {
             tidy(&docx_xml_text(xml).unwrap()),
             "第一段 A & B\n上\n下\n技能 | Rust Go"
         );
+    }
+
+    #[test]
+    fn docx_numeric_references_and_nested_tables() {
+        let xml = r#"<w:document xmlns:w="x"><w:body>
+<w:p><w:r><w:t>&#x4E2D;&#25991; &unknown;ok</w:t></w:r></w:p>
+<w:tbl><w:tr><w:tc><w:p><w:r><w:t>外</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>內一</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>內二</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>後</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>右</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+</w:body></w:document>"#;
+        assert_eq!(
+            tidy(&docx_xml_text(xml).unwrap()),
+            "中文 ok\n外 內一 | 內二 後 | 右"
+        );
+    }
+
+    #[test]
+    fn text_in_an_unknown_encoding_is_refused_not_garbled() {
+        // 0xFF starts no Big5 character.
+        assert_eq!(extract("a.txt", b"abc\xFF\xFFdef"), Err(DocError::Encoding));
     }
 
     #[test]
