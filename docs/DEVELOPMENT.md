@@ -145,7 +145,7 @@ cd src-tauri && cargo fmt --all && cargo clippy --workspace --all-targets -- -D 
 
 ## 7. 持續整合（CI，`.github/workflows/ci.yml`）
 
-每個 PR 和每次推到 `main` 都在 `windows-latest` （標明的例外）上自動跑 6 個平行工作：
+每個 PR 和每次推到 `main` 都自動跑 6 個平行工作，沒標明的都在 `windows-latest`：
 
 | 工作 | 內容 |
 |---|---|
@@ -154,7 +154,7 @@ cd src-tauri && cargo fmt --all && cargo clippy --workspace --all-targets -- -D 
 | rust-test | `cargo test --workspace --features vulkan`、Whisper 端到端與速度比較（無 GPU，驗證 CPU 退回）、模型雜湊驗證（需網路） |
 | fuzz | ubuntu：把亂數輸入餵給 Deepgram 訊息與設定檔的解析，各 60 秒。本機：`cd src-tauri/crates/overlay-core && cargo +nightly fuzz run settings fuzz/corpus/settings fuzz/seeds/settings`。CI 的 nightly 固定在某一天，偶爾手動更新 |
 | package | `tauri build` 產出 NSIS 安裝檔（附 Vulkan loader）、靜默安裝後對安裝好的程式做冒煙測試、上傳 `installer` |
-| coverage | （Ubuntu）前端 vitest 與 Rust `overlay-core` 的測試覆蓋率，寫在執行摘要 |
+| coverage | （ubuntu）前端 vitest 與 Rust `overlay-core`（含 Whisper，用 tiny 模型在 CPU 跑）的測試覆蓋率，寫在執行摘要；低於 `scripts/coverage-minimum.json` 就紅燈。門檻只能往上調：改完執行 `node scripts/coverage.ts badge` 更新 README 徽章 |
 
 **規則**：全部綠燈才能合併。紅燈要找到根本原因再修，不重跑碰運氣、不跳過測試。
 

@@ -38,6 +38,7 @@ index.html, src/              frontend (Vite + TS, no framework)
   api.ts                      Backend interface over Tauri invoke/listen (faked in tests)
 tests/                        vitest (jsdom for DOM tests); properties.test.ts = random input (fast-check)
 scripts/release.ts            version check + changelog notes (CI and release.yml)
+scripts/coverage.ts           coverage minimum (coverage-minimum.json), CI summary, README badge
 docs/                         SPEC.md, DEVELOPMENT.md (process), adr/ (design decisions)
 src-tauri/
   crates/overlay-core/        platform-independent logic, no Tauri dependency
