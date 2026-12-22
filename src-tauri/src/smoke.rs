@@ -298,7 +298,7 @@ pub fn spawn(app: AppHandle, report: PathBuf) {
             .unwrap_or((0, 1));
 
         // Informational only: CI machines may have no monitor or audio device.
-        let screen = match crate::screen::capture_at(100, 100) {
+        let screen = match crate::screen::capture("", 100, 100) {
             Ok(img) => format!("ok {}x{}", img.width, img.height),
             Err(e) => format!("error: {e}"),
         };

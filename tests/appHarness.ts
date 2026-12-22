@@ -26,6 +26,10 @@ export function fakeBackend(overrides: Partial<Backend> = {}) {
     setSecret: vi.fn(async () => ({ anthropic: "stored" as const, deepgram: "stored" as const, proxy: "missing" as const })),
     getAnthropicKey: vi.fn(async () => "sk-ant-test"),
     captureScreen: vi.fn(async () => ({ mediaType: "image/jpeg" as const, data: "SU1H", width: 4, height: 3 })),
+    monitors: vi.fn(async () => [
+      { id: "D1|A", label: "螢幕 1：A（1920×1080，主螢幕）" },
+      { id: "D2|B", label: "螢幕 2：B（2560×1440）" },
+    ]),
     audioDevices: vi.fn(async () => ({
       outputs: ["喇叭 (Realtek)", "耳機 (USB)"],
       inputs: ["麥克風 (USB)"],

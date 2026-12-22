@@ -353,6 +353,9 @@ pub struct Settings {
     pub translate: bool,
     /// Language to translate into: one of `TRANSLATE_LANGUAGES`.
     pub translate_to: String,
+    /// Monitor to screenshot (`monitors::Monitor::id`); empty = the one the
+    /// overlay is on (#24).
+    pub capture_monitor: String,
     /// What others call the user (separated by `、` or commas): a question that
     /// names someone else is not answered automatically (#66).
     pub user_names: String,
@@ -473,6 +476,7 @@ impl Default for Settings {
             show_sources: false,
             translate: false,
             translate_to: "zh-TW".into(),
+            capture_monitor: String::new(),
             user_names: String::new(),
             opacity: 0.85,
             font_size: 13,
@@ -858,6 +862,7 @@ mod tests {
         assert_eq!(json["showSources"], false);
         assert_eq!(json["translate"], false);
         assert_eq!(json["translateTo"], "zh-TW");
+        assert_eq!(json["captureMonitor"], "");
         assert_eq!(json["userNames"], "");
         assert_eq!(json["fontSize"], 13);
         assert_eq!(json["anthropicWorkspaceId"], "");
