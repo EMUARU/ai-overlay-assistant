@@ -29,6 +29,9 @@ pub fn deepgram_supports(model: &str, stt_language: &str) -> Option<bool> {
         .map(|(_, langs)| langs.contains(&stt_language))
 }
 
+/// Colours of the window (#25); defined in `src/styles.css`.
+pub const THEMES: &[&str] = &["dark", "light", "contrast"];
+
 /// Languages the live translation offers (#20); names are in `src/translate.ts`.
 pub const TRANSLATE_LANGUAGES: &[&str] = &["zh-TW", "zh-CN", "en", "ja", "ko"];
 
@@ -361,6 +364,8 @@ pub struct Settings {
     /// What others call the user (separated by `、` or commas): a question that
     /// names someone else is not answered automatically (#66).
     pub user_names: String,
+    /// One of `THEMES` (#25).
+    pub theme: String,
     pub opacity: f32,
     pub font_size: u32,
     /// Font size of the transcript pane (px).
@@ -481,6 +486,7 @@ impl Default for Settings {
             capture_monitor: String::new(),
             wake_word: String::new(),
             user_names: String::new(),
+            theme: "dark".into(),
             opacity: 0.85,
             font_size: 13,
             transcript_font_size: 12,
@@ -601,6 +607,9 @@ impl Settings {
         }
         if self.answer_language.trim().is_empty() {
             errors.push("回答語言不可為空".into());
+        }
+        if !THEMES.contains(&self.theme.as_str()) {
+            errors.push(format!("不支援的主題：{}", self.theme));
         }
         if !TRANSLATE_LANGUAGES.contains(&self.translate_to.as_str()) {
             errors.push(format!("不支援的翻譯語言：{}", self.translate_to));
@@ -842,6 +851,22 @@ mod tests {
     }
 
     #[test]
+    fn only_known_themes_are_accepted() {
+        for (theme, ok) in [
+            ("dark", true),
+            ("light", true),
+            ("contrast", true),
+            ("blue", false),
+        ] {
+            let s = Settings {
+                theme: theme.into(),
+                ..Settings::default()
+            };
+            assert_eq!(s.validate().is_ok(), ok, "{theme}");
+        }
+    }
+
+    #[test]
     fn wake_word_is_off_or_long_enough() {
         for (word, ok) in [
             ("", true),
@@ -892,6 +917,7 @@ mod tests {
         assert_eq!(json["translateTo"], "zh-TW");
         assert_eq!(json["captureMonitor"], "");
         assert_eq!(json["wakeWord"], "");
+        assert_eq!(json["theme"], "dark");
         assert_eq!(json["userNames"], "");
         assert_eq!(json["fontSize"], 13);
         assert_eq!(json["anthropicWorkspaceId"], "");

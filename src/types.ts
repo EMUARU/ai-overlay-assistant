@@ -72,6 +72,8 @@ export interface Settings {
   wakeWord: string;
   /** What others call the user, separated by 、 or commas (#66). */
   userNames: string;
+  /** Colours of the window (#25). */
+  theme: Theme;
   opacity: number;
   fontSize: number;
   transcriptFontSize: number;
@@ -139,6 +141,8 @@ export interface SttStatusPayload {
   state: "connected" | "reconnecting" | "error" | "fatal" | "stopped";
   message: string;
 }
+
+export type Theme = "dark" | "light" | "contrast";
 
 /** A monitor in the list of Settings (#24). */
 export interface MonitorOption {
