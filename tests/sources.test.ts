@@ -100,6 +100,8 @@ describe("the list below an answer", () => {
     expect($("#sources").textContent).toContain("專案筆記.md");
     await t.app.rewrite("shorter");
     expect($("#sources").textContent).toContain("專案筆記.md");
+    // The passages go along, so a longer version can keep their numbers.
+    expect(t.requests.at(-1)!.body.messages.at(-1).content.at(-1).text).toContain('<passage id="2"');
   });
 
   it("the report lists the files used in this meeting, with the list on or off", async () => {

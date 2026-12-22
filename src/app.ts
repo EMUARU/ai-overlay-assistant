@@ -1590,6 +1590,7 @@ export class App {
       screenshot: entry.screenshot ?? null,
       label: `${direction === "shorter" ? "改短" : "展開"}｜${original}`,
       coding: entry.coding,
+      knowledge: entry.knowledge,
       sources: entry.sources,
       rewrite: { direction, answer: entry.answer, label: original, coding: entry.coding },
     });
@@ -1610,7 +1611,7 @@ export class App {
     mode: Mode,
     question?: string,
     auto = false,
-    reuse?: { screenshot: Screenshot | null; label: string; coding: boolean; rewrite?: RewriteTarget; sources?: readonly Snippet[] },
+    reuse?: { screenshot: Screenshot | null; label: string; coding: boolean; rewrite?: RewriteTarget; knowledge?: readonly Snippet[]; sources?: readonly Snippet[] },
     /** What to look up in the knowledge base, when it is not `question` or the last thing said. */
     topic?: string,
   ): Promise<void> {
@@ -1639,7 +1640,7 @@ export class App {
     try {
       const [screenshot, knowledge] = await Promise.all([
         reuse ? reuse.screenshot : this.screenshotFor(mode),
-        reuse ? [] : this.knowledgeFor(mode, topic ?? question),
+        reuse ? (reuse.knowledge ?? []) : this.knowledgeFor(mode, topic ?? question),
       ]);
       if (!current()) return; // a newer run (or stop) arrived while capturing
       this.showShotButton(screenshot);
@@ -1664,7 +1665,8 @@ export class App {
       if (result === null || !current()) return; // superseded or stopped
       this.answerText = result.text;
       if (report && result.text) this.answerText += reportSources(this.log.flatMap((e) => e.knowledge));
-      const sources = reuse?.sources ?? cited(result.sources ?? [], knowledge);
+      const used = cited(result.sources ?? [], knowledge);
+      const sources = used.length ? used : (reuse?.sources ?? []);
       this.answerComplete = true;
       if (result.notice) this.answerText += `\n\n> ⚠ ${result.notice}`;
       if (!this.answerText.trim()) this.answerText = "（沒有回答內容）";
