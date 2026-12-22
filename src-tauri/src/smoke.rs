@@ -139,7 +139,7 @@ struct HotkeyTest {
     /// The main thread answers while a (simulated) model load holds the session.
     responsive_while_loading: bool,
     /// Start / stop and recording a hotkey overlapped without freezing.
-    no_deadlock: bool,
+    start_stop_overlap_ok: bool,
     /// Every meeting key and numpad extra registered afterwards.
     all_registered: bool,
     /// Pressed keys that did not run their action.
@@ -159,13 +159,17 @@ fn verify_meeting_hotkeys(app: &AppHandle) -> HotkeyTest {
         crate::listening_changed(app);
     };
 
-    let responsive_while_loading = {
-        let _loading = state.session.lock();
-        let began = Instant::now();
-        suspend(true) && suspend(false) && began.elapsed() < Duration::from_secs(2)
-    };
+    let loading = state.session.lock();
+    let began = Instant::now();
+    // Not awaited yet, like a click: the stop itself waits for the load (#83).
+    let stop = tauri::async_runtime::spawn(crate::stop_listening(app.clone()));
+    let idle = on_main(app, |a| crate::ui_state(a.state()).listening) == Some(false);
+    let responsive_while_loading =
+        idle && suspend(true) && suspend(false) && began.elapsed() < Duration::from_secs(2);
+    drop(loading);
+    let _ = tauri::async_runtime::block_on(stop);
 
-    let no_deadlock = std::thread::scope(|scope| {
+    let start_stop_overlap_ok = std::thread::scope(|scope| {
         let flips = scope.spawn(|| (0..40).for_each(|i| set_listening(i % 2 == 0)));
         let ok = (0..40).all(|i| suspend(i % 2 == 0));
         flips.join().is_ok() && ok
@@ -212,7 +216,7 @@ fn verify_meeting_hotkeys(app: &AppHandle) -> HotkeyTest {
     on_main(app, |_| ());
     HotkeyTest {
         responsive_while_loading,
-        no_deadlock,
+        start_stop_overlap_ok,
         all_registered,
         dead_keys,
     }
@@ -248,7 +252,7 @@ pub fn spawn(app: AppHandle, report: PathBuf) {
 
         let keys = verify_meeting_hotkeys(&app);
         let keys_ok = keys.responsive_while_loading
-            && keys.no_deadlock
+            && keys.start_stop_overlap_ok
             && keys.all_registered
             && keys.dead_keys.is_empty();
 
@@ -301,7 +305,7 @@ pub fn spawn(app: AppHandle, report: PathBuf) {
             "hotkeysRegistered": registered,
             "meetingHotkeys": {
                 "responsiveWhileLoading": keys.responsive_while_loading,
-                "noDeadlock": keys.no_deadlock,
+                "startStopOverlapOk": keys.start_stop_overlap_ok,
                 "allRegistered": keys.all_registered,
                 "deadKeys": keys.dead_keys,
             },

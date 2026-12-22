@@ -432,16 +432,14 @@ async fn extract_document(
     .map_err(|e| e.to_string())
 }
 
+/// Runs on the main thread, so it must not wait for the `session` lock while
+/// a model loads (#83).
 fn toggle_listening(app: &AppHandle) {
-    let active = app
-        .state::<AppState>()
-        .session
-        .lock()
-        .map(|s| s.is_some())
-        .unwrap_or(false);
-    if active {
+    if app.state::<AppState>().listening.load(Ordering::SeqCst) {
         stop_listening_inner(app);
     } else {
+        // Pressed again while loading: this start waits for the first one and
+        // then has nothing to do. The UI already says the model is loading.
         // Starting can take seconds (loading a Whisper model): keep it off the
         // UI thread, which runs the hotkey handler.
         let app = app.clone();
@@ -632,9 +630,10 @@ async fn start_listening(app: AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())?
 }
 
+/// Off the main thread: during a start this waits until the model has loaded (#83).
 #[tauri::command]
-fn stop_listening(app: AppHandle) {
-    stop_listening_inner(&app)
+async fn stop_listening(app: AppHandle) {
+    let _ = tauri::async_runtime::spawn_blocking(move || stop_listening_inner(&app)).await;
 }
 
 #[derive(Serialize)]
@@ -650,7 +649,7 @@ struct UiState {
 #[tauri::command]
 fn ui_state(state: State<AppState>) -> UiState {
     UiState {
-        listening: state.session.lock().map(|s| s.is_some()).unwrap_or(false),
+        listening: state.listening.load(Ordering::SeqCst),
         click_through: state.click_through.load(Ordering::SeqCst),
         settings_backup: state
             .settings_backup
@@ -768,7 +767,14 @@ fn reset_window(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 fn quit_app(app: AppHandle) {
     save_window_placement(&app);
-    stop_listening_inner(&app);
+    stop_and_exit(&app);
+}
+
+/// Quit without waiting for a model that is still loading (#83).
+fn stop_and_exit(app: &AppHandle) {
+    if app.state::<AppState>().listening.load(Ordering::SeqCst) {
+        stop_listening_inner(app);
+    }
     app.exit(0);
 }
 
@@ -805,10 +811,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                 show_overlay(app, true);
                 let _ = app.emit("open-settings", ());
             }
-            "quit" => {
-                stop_listening_inner(app);
-                app.exit(0);
-            }
+            "quit" => stop_and_exit(app),
             _ => {}
         });
     if let Some(icon) = app.default_window_icon() {
