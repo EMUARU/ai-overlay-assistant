@@ -62,6 +62,7 @@
           </div>
           <img id="shot-preview" class="shot-preview" alt="這則回答附上的畫面（點一下收起）" hidden />
           <div id="answer" class="pane-body answer markdown"></div>
+          <div id="sources" class="sources" hidden></div>
         </div>
         <form id="ask">
           <input id="prompt" placeholder="輸入問題，Enter 送出" autocomplete="off" />
@@ -241,6 +242,7 @@
               </div>
               <ul id="kb-list" class="kb-list"></ul>
               <span id="kb-status" class="muted" role="status"></span>
+              <label class="check"><input type="checkbox" name="showSources" />回答下方列出用到的資料，點一下看原文</label>
             </div>
             <label>模型
               <select name="llmModel">

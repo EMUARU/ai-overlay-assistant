@@ -169,7 +169,7 @@
 | TC-22-01 | 加入 / 移除多個 TXT、MD、PDF；檔案清單保存（內容在本機） | U | `knowledge.rs`、`tests/knowledge.test.ts` |
 | TC-22-02 | 切段與關鍵字比對：對問題挑出最相關的前 k 段，排序穩定 | U | `knowledge_search.rs`、`tests/knowledge_search.rs`（標註問題） |
 | TC-22-03 | 放進提示詞的片段總長有上限 | U | `knowledge_search.rs` |
-| TC-22-04 | 回答中標示引用的檔名 | U | `tests/prompt.test.ts`、`tests/app.test.ts` |
+| TC-22-04 | 回答下方列出引用的檔名與段落，點開看原文；沒有引用時不顯示；預設關閉 | U | `tests/sources.test.ts` |
 | TC-22-05 | 整個資料庫不會被送出，只有選中的片段（檢查請求內容） | U | `tests/knowledge.test.ts` |
 
 **人工**：放入自己的專案筆記，被問到相關問題時回答引用正確檔案。

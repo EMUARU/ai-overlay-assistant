@@ -21,6 +21,7 @@ export const TEST_SETTINGS: Settings = {
   autoAnswer: true,
   autoAnswerDelayMs: 1200,
   autoAnswerSecondOpinion: false,
+  showSources: false,
   userNames: "",
   opacity: 0.85,
   fontSize: 13,

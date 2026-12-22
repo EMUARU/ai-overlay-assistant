@@ -266,6 +266,8 @@ const STOP_PAIRS: &[&str] = &[
     "認為", "知道", "時候", "哪些", "哪個", "多少", "幾個", "所以", "然後", "因為", "如果", "但是", "或是",
     "或者", "目前", "現在", "剛剛", "剛才", "曾經", "過去", "之前", "經驗", "做過", "會怎", "麼會", "麼做",
     "麼樣", "舉例", "例子", "比較", "簡單", "公司", "問題", "麻煩", "想請", "問一",
+    // Small talk around the questions.
+    "分鐘", "小時", "今天", "明天", "昨天", "謝謝", "感謝", "你好", "您好", "大家", "等等", "待會", "稍等",
 ];
 const STOP_WORDS: &[&str] = &[
     "a", "an", "the", "and", "or", "but", "if", "of", "to", "in", "on", "at", "for", "from", "with", "by",
@@ -275,6 +277,10 @@ const STOP_WORDS: &[&str] = &[
     "there", "here", "what", "why", "how", "when", "where", "which", "who", "tell", "explain", "describe",
     "walk", "through", "give", "example", "time", "please", "so", "then", "not", "no", "yes", "ok", "okay",
     "just", "like", "some", "any", "ever", "really", "very", "let", "s", "t", "re", "ve", "ll", "d", "m",
+    // Small talk around the questions.
+    "up", "down", "out", "off", "over", "again", "now", "also", "too", "more", "much", "many", "well", "good",
+    "great", "nice", "sure", "maybe", "thank", "thanks", "hello", "hi", "sorry", "minute", "minutes",
+    "today",
 ];
 
 #[cfg(test)]

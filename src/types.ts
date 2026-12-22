@@ -60,6 +60,8 @@ export interface Settings {
   autoAnswerDelayMs: number;
   /** Ask a small model when the rules are unsure about a question (#69). */
   autoAnswerSecondOpinion: boolean;
+  /** List the knowledge base passages an answer used below it (#53). */
+  showSources: boolean;
   /** What others call the user, separated by 、 or commas (#66). */
   userNames: string;
   opacity: number;

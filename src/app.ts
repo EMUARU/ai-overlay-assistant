@@ -15,6 +15,7 @@ import { KnowledgePanel } from "./knowledge";
 import { REPORT_TRANSCRIPT_CHARS, reportInput } from "./report";
 import { modeState, overridePatch, switchModePatch } from "./modes";
 import { MODE_LABEL, PRESETS, type RewriteTarget, rewriteRequest } from "./prompt";
+import { cited, reportSources, sourceLabel, splitSources } from "./sources";
 import { summarize } from "./status";
 import { SPEAKER_LABEL, TranscriptStore } from "./transcript";
 import {
@@ -113,6 +114,9 @@ interface LogEntry {
   screenshot: Screenshot | null;
   /** Shown with the technical-interview layout when it has the headings. */
   coding: boolean;
+  /** Knowledge base passages sent with this answer (#52), and those it used (#53). */
+  knowledge: readonly Snippet[];
+  sources: readonly Snippet[];
 }
 
 /** Transcript sent with a second opinion: the last few lines (#69). */
@@ -1176,6 +1180,7 @@ export class App {
     const next = Math.max(0, Math.min(last, current + step));
     this.viewIndex = next === last ? null : next;
     this.showShotButton(this.log[next].screenshot);
+    this.showSources(this.log[next].sources);
     this.el("#answer").scrollTop = 0;
     this.showFinishedAnswer(this.log[next].answer, this.log[next].coding);
     this.renderHistoryNav();
@@ -1200,6 +1205,30 @@ export class App {
     btn.setAttribute("aria-expanded", "false");
     if (shot) img.src = `data:${shot.mediaType};base64,${shot.data}`;
     else img.removeAttribute("src");
+  }
+
+  /** Below the answer: the user's own passages it used; click one to read it (#53). */
+  private showSources(sources: readonly Snippet[]): void {
+    const box = this.el("#sources");
+    box.hidden = !sources.length;
+    const passage = this.doc.createElement("div");
+    passage.className = "source-text";
+    passage.hidden = true;
+    const buttons = sources.map((s) => {
+      const b = this.doc.createElement("button");
+      b.type = "button";
+      b.className = "source";
+      b.textContent = sourceLabel(s);
+      b.setAttribute("aria-expanded", "false");
+      b.addEventListener("click", () => {
+        const open = b.getAttribute("aria-expanded") !== "true";
+        for (const other of buttons) other.setAttribute("aria-expanded", String(open && other === b));
+        passage.textContent = s.text;
+        passage.hidden = !open;
+      });
+      return b;
+    });
+    box.replaceChildren(...buttons, passage);
   }
 
   private toggleShotPreview(): void {
@@ -1302,6 +1331,7 @@ export class App {
     this.assistant.clear();
     this.store.clear();
     this.answerText = "";
+    this.showSources([]);
     this.log.length = 0;
     this.viewIndex = null;
     this.renderHistoryNav();
@@ -1560,6 +1590,8 @@ export class App {
       screenshot: entry.screenshot ?? null,
       label: `${direction === "shorter" ? "改短" : "展開"}｜${original}`,
       coding: entry.coding,
+      knowledge: entry.knowledge,
+      sources: entry.sources,
       rewrite: { direction, answer: entry.answer, label: original, coding: entry.coding },
     });
   }
@@ -1579,7 +1611,7 @@ export class App {
     mode: Mode,
     question?: string,
     auto = false,
-    reuse?: { screenshot: Screenshot | null; label: string; coding: boolean; rewrite?: RewriteTarget },
+    reuse?: { screenshot: Screenshot | null; label: string; coding: boolean; rewrite?: RewriteTarget; knowledge?: readonly Snippet[]; sources?: readonly Snippet[] },
     /** What to look up in the knowledge base, when it is not `question` or the last thing said. */
     topic?: string,
   ): Promise<void> {
@@ -1600,6 +1632,7 @@ export class App {
     // Answers stay anchored at the top: the first lines are the ones to say.
     box.scrollTop = 0;
     box.innerHTML = `<div class="placeholder">${label}：思考中…</div>`;
+    this.showSources([]);
     this.setBusy(true);
     // A report is not an answer someone waits for: keep it out of the latency figures.
     const lat = mode === "report" ? null : this.latency.start(auto ? "auto" : "manual");
@@ -1607,10 +1640,11 @@ export class App {
     try {
       const [screenshot, knowledge] = await Promise.all([
         reuse ? reuse.screenshot : this.screenshotFor(mode),
-        reuse ? [] : this.knowledgeFor(mode, topic ?? question),
+        reuse ? (reuse.knowledge ?? []) : this.knowledgeFor(mode, topic ?? question),
       ]);
       if (!current()) return; // a newer run (or stop) arrived while capturing
       this.showShotButton(screenshot);
+      const citeSources = this.settings.showSources && knowledge.length > 0;
       const report = mode === "report" ? reportInput(this.store.snapshot(), this.settings.promptPreset, new Date()) : undefined;
       const { earlier, recent: transcript } = report
         ? { earlier: [], recent: this.store.recentText(REPORT_TRANSCRIPT_CHARS) }
@@ -1618,20 +1652,26 @@ export class App {
       // A rewrite is about the shown answer, not whatever was said since.
       const asked = reuse?.rewrite ? undefined : this.store.lastFinal("them");
       const rewrite = reuse?.rewrite;
-      const result = await this.assistant.ask({ mode, question, transcript, earlier, screenshot, asked, knowledge, rewrite, report }, this.settings, {
+      let raw = "";
+      const result = await this.assistant.ask({ mode, question, transcript, earlier, screenshot, asked, knowledge, citeSources, rewrite, report }, this.settings, {
         onText: (delta) => {
           if (!current()) return;
           if (lat !== null) this.latency.firstToken(lat);
-          this.answerText += delta;
+          raw += delta;
+          this.answerText = citeSources ? splitSources(raw).text : raw;
           this.renderAnswer();
         },
       });
       if (result === null || !current()) return; // superseded or stopped
       this.answerText = result.text;
+      if (report && result.text) this.answerText += reportSources(this.log.flatMap((e) => e.knowledge));
+      const used = cited(result.sources ?? [], knowledge);
+      const sources = used.length ? used : (reuse?.sources ?? []);
       this.answerComplete = true;
       if (result.notice) this.answerText += `\n\n> ⚠ ${result.notice}`;
       if (!this.answerText.trim()) this.answerText = "（沒有回答內容）";
-      else this.log.push({ time: new Date(), label: question && !reuse ? `${label}｜${question}` : label, answer: this.answerText, screenshot, coding: this.answerCoding });
+      else this.log.push({ time: new Date(), label: question && !reuse ? `${label}｜${question}` : label, answer: this.answerText, screenshot, coding: this.answerCoding, knowledge, sources });
+      this.showSources(sources);
       this.renderHistoryNav();
       this.renderAnswer();
       this.setBusy(false);
@@ -1864,6 +1904,7 @@ export class App {
     this.field("autoAnswer").checked = s.autoAnswer;
     this.field("autoAnswerDelayMs").value = String(s.autoAnswerDelayMs);
     this.field("autoAnswerSecondOpinion").checked = s.autoAnswerSecondOpinion;
+    this.field("showSources").checked = s.showSources;
     this.field("fontSize").value = String(s.fontSize);
     this.field("transcriptFontSize").value = String(s.transcriptFontSize);
     this.applyOpacity(s.opacity);
@@ -1983,6 +2024,7 @@ export class App {
       autoAnswer: this.field("autoAnswer").checked,
       autoAnswerDelayMs: Number(this.field("autoAnswerDelayMs").value),
       autoAnswerSecondOpinion: this.field("autoAnswerSecondOpinion").checked,
+      showSources: this.field("showSources").checked,
       fontSize: Number(this.field("fontSize").value),
       transcriptFontSize: Number(this.field("transcriptFontSize").value),
       proxy: this.field("proxy").value.trim(),
