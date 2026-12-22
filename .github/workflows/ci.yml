@@ -307,14 +307,19 @@ jobs:
           }
           $hash = (Get-FileHash $model -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe") { throw "base hash mismatch: $hash" }
-          cargo build --release --manifest-path src-tauri/Cargo.toml -p overlay-core --features vulkan --example whisper_bench
-          if ($LASTEXITCODE -ne 0) { throw "benchmark build failed" }
+          # From src-tauri, or cargo does not read .cargo/config.toml: without its
+          # GGML_NATIVE=OFF the program only runs on CPUs like this runner's.
+          Push-Location src-tauri
+          cargo build --release -p overlay-core --features vulkan --example whisper_bench
+          $built = $LASTEXITCODE
+          Pop-Location
+          if ($built -ne 0) { throw "benchmark build failed" }
           # Everything someone needs to run it on their own GPU, without Rust.
           $dir = "whisper-benchmark"
           New-Item -ItemType Directory -Force $dir | Out-Null
           Copy-Item C:\t\release\examples\whisper_bench.exe, $env:VULKAN_LOADER, scripts/run-benchmark.cmd $dir
           Copy-Item -Recurse src-tauri/crates/overlay-core/tests/fixtures/speech "$dir/speech"
-          & "$dir/whisper_bench.exe" --models bench-models --out bench-result.md 2>bench.log
+          & "$dir/whisper_bench.exe" --models bench-models --runs 1 --out bench-result.md 2>bench.log
           if ($LASTEXITCODE -ne 0) { Get-Content bench.log -Tail 40; throw "benchmark failed" }
           Get-Content bench-result.md | Add-Content $env:GITHUB_STEP_SUMMARY
           Get-Content bench-result.json

@@ -113,6 +113,7 @@ fn measure(file: &Path, gpu: bool, clips: &[Clip], runs: usize) -> Result<Value,
     let mut backend = String::new();
     let mut transcripts = Vec::new();
     let mut languages: Vec<&str> = clips.iter().map(|c| c.language.as_str()).collect();
+    languages.sort_unstable();
     languages.dedup();
     for language in languages {
         let began = Instant::now();
@@ -225,6 +226,9 @@ fn report(rows: &[(String, Value)], clips: &[Clip]) -> String {
 fn run() -> Result<(), String> {
     let o = options()?;
     let clips = load_clips(&o.clips)?;
+    if clips.is_empty() {
+        return Err(format!("no clips in {}", o.clips.display()));
+    }
     if let Some((file, gpu)) = &o.one {
         println!("{}", measure(Path::new(file), *gpu, &clips, o.runs)?);
         return Ok(());
