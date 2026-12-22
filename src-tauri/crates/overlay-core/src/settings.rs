@@ -671,47 +671,9 @@ pub fn load(path: &Path) -> Loaded {
             }
         }
     };
-    let mut hotkeys_migrated = false;
-    let mut proxy_password = None;
-    let parsed = serde_json::from_str::<Settings>(&text).map(|mut s| {
-        // The model field used to be free text: a file from before the
-        // language check may hold a pair it now refuses. Switch that model
-        // to nova-3 (supports every language) instead of discarding the file.
-        if deepgram_supports(&s.deepgram_model, &s.stt_language) == Some(false) {
-            s.deepgram_model = "nova-3".into();
-        }
-        if let Some((proxy, password)) = crate::net::split_password(&s.proxy) {
-            s.proxy = proxy;
-            proxy_password = Some(password);
-        }
-        if s.hotkey_scheme < 2 {
-            hotkeys_migrated |= s.hotkeys.migrate_to_scheme_2();
-        }
-        if s.hotkey_scheme < 3 {
-            hotkeys_migrated |= s.hotkeys.migrate_to_scheme_3();
-        }
-        s.hotkey_scheme = s.hotkey_scheme.max(HOTKEY_SCHEME);
-        s.hotkeys.free_added_defaults(ADDED_ACTIONS);
-        // The global auto-answer switch becomes the current mode's value.
-        if s.mode_overrides.is_empty() && s.auto_answer != mode_defaults(&s.prompt_preset).0 {
-            s.mode_overrides.insert(
-                s.prompt_preset.clone(),
-                ModeOverride {
-                    auto_answer: Some(s.auto_answer),
-                    ..ModeOverride::default()
-                },
-            );
-        }
-        s
-    });
-    match parsed {
-        Ok(s) if s.validate().is_ok() => Loaded {
-            settings: s,
-            backup: None,
-            hotkeys_migrated,
-            proxy_password,
-        },
-        _ => {
+    match parse(&text) {
+        Some(loaded) => loaded,
+        None => {
             let backup = path.with_extension("json.bak");
             let moved = std::fs::rename(path, &backup).is_ok();
             Loaded {
@@ -722,6 +684,49 @@ pub fn load(path: &Path) -> Loaded {
             }
         }
     }
+}
+
+/// Settings from the text of a file of any version, moved to the current one.
+/// `None`: not JSON, or a value `validate` refuses.
+pub fn parse(text: &str) -> Option<Loaded> {
+    let mut hotkeys_migrated = false;
+    let mut proxy_password = None;
+    let mut s = serde_json::from_str::<Settings>(text).ok()?;
+    // The model field used to be free text: a file from before the
+    // language check may hold a pair it now refuses. Switch that model
+    // to nova-3 (supports every language) instead of discarding the file.
+    if deepgram_supports(&s.deepgram_model, &s.stt_language) == Some(false) {
+        s.deepgram_model = "nova-3".into();
+    }
+    if let Some((proxy, password)) = crate::net::split_password(&s.proxy) {
+        s.proxy = proxy;
+        proxy_password = Some(password);
+    }
+    if s.hotkey_scheme < 2 {
+        hotkeys_migrated |= s.hotkeys.migrate_to_scheme_2();
+    }
+    if s.hotkey_scheme < 3 {
+        hotkeys_migrated |= s.hotkeys.migrate_to_scheme_3();
+    }
+    s.hotkey_scheme = s.hotkey_scheme.max(HOTKEY_SCHEME);
+    s.hotkeys.free_added_defaults(ADDED_ACTIONS);
+    // The global auto-answer switch becomes the current mode's value.
+    if s.mode_overrides.is_empty() && s.auto_answer != mode_defaults(&s.prompt_preset).0 {
+        s.mode_overrides.insert(
+            s.prompt_preset.clone(),
+            ModeOverride {
+                auto_answer: Some(s.auto_answer),
+                ..ModeOverride::default()
+            },
+        );
+    }
+    s.validate().ok()?;
+    Some(Loaded {
+        settings: s,
+        backup: None,
+        hotkeys_migrated,
+        proxy_password,
+    })
 }
 
 /// Validate and write atomically (temp file + rename), creating the directory.

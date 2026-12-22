@@ -54,6 +54,8 @@
 |---|---|---|---|---|---|
 | 單元（前端） | vitest + jsdom，`tests/*.test.ts`，假的 `Backend`（`tests/helpers.ts`） | 純 TS 模組（`autoAnswer`、`prompt`、`transcript`、`layout`、`markdown`）與 `app.ts` 的 DOM 行為 | 開發者本機；CI `frontend` | 推之前、每個 PR | 全綠；新行為必須有測試 |
 | 單元（Rust） | `cargo test -p overlay-core`，各模組 `#[cfg(test)]` | DSP、VAD、設定驗證、Deepgram 協定解析、影像縮放、Proxy 解析 | 開發者（Linux 也能跑）；CI `rust-test` | 推之前、每個 PR | 全綠；`clippy -D warnings`、`fmt --check` |
+| 隨機輸入（property） | proptest：`overlay-core/tests/properties.rs`；fast-check：`tests/properties.test.ts` | 任何輸入都要成立的規則：重取樣長度與範圍、音訊怎麼切塊結果都一樣、清理跳針不動到數字且做兩次結果相同、使用者說話後不會自動回答、冷卻時間內的問題會合併 | 開發者本機；CI `rust-test`、`frontend` | 推之前、每個 PR | 全綠；失敗時會印出縮到最短的反例，修好後把反例加成一般測試 |
+| 模糊測試（fuzz） | cargo-fuzz：`overlay-core/fuzz/`（Deepgram 訊息、設定檔） | 解析外部文字不會當掉；接受的設定檔寫出再讀回要一樣 | CI `fuzz`（ubuntu，需要 nightly） | 每個 PR，各 60 秒 | 沒有當掉；弄壞它的輸入會附在 CI artifact |
 | 整合 | `src-tauri/crates/overlay-core/tests/deepgram_mock.rs`（本機 WebSocket 假伺服器、CONNECT Proxy）、`src-tauri/crates/overlay-core/tests/whisper_e2e.rs`（真的 Whisper 模型 + 測試音檔）、`model_download.rs`（本機 HTTP 伺服器）；前端以模擬 SSE 測 Claude 串流（`llm.test.ts`） | 跨模組流程、網路錯誤、重連、真模型辨識 | CI `rust-test` | 每個 PR；`--ignored` 網路測試在 CI 跑 | 全綠；速度比較寫進 CI 摘要 |
 | 端到端冒煙 | `src-tauri/src/smoke.rs`，`OVERLAY_SMOKE_TEST=report.json` 啟動安裝後的 exe | 前端載入、快捷鍵註冊、工具視窗樣式（不進 Alt+Tab）、防截圖（讀回 affinity + 實際截圖對照組） | CI `package` | 每個 PR、每次發佈 | 報告所有必要檢查通過，exit 0 |
 | 探索式 | 測試章程（charter），30–60 分鐘一次 | 新功能的組合情境（例：精簡模式 + 自動回答 + 多螢幕） | 開發者 / QA | P0、P1 功能合併前 | 發現的問題都開 Issue |

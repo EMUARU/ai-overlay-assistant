@@ -85,6 +85,46 @@ jobs:
               row("lines", "Lines"), row("regions", "Regions"), row("functions", "Functions"), ""].join("\n");
             require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + "\n");'
 
+  # Random input to the two parsers that read text from outside. Short on
+  # purpose: it catches a parser that breaks easily, every time, for free.
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CARGO_TERM_COLOR: always
+    defaults:
+      run:
+        working-directory: src-tauri/crates/overlay-core/fuzz
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@nightly
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri/crates/overlay-core/fuzz
+          prefix-key: v1-fuzz
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+
+      - name: Fuzz the Deepgram messages and the settings file (60 s each)
+        run: |
+          for target in deepgram_message settings; do
+            mkdir -p corpus/$target
+            cargo fuzz run --fuzz-dir . --target x86_64-unknown-linux-gnu $target corpus/$target seeds/$target -- -max_total_time=60 -max_len=8192 -print_final_stats=1
+          done
+
+      # The input that broke it, to reproduce with `cargo fuzz run <target> <file>`.
+      - name: Upload what broke it
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-artifacts
+          path: src-tauri/crates/overlay-core/fuzz/artifacts
+          if-no-files-found: ignore
+
   rust-lint:
     runs-on: windows-latest
     timeout-minutes: 60
