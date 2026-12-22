@@ -15,6 +15,8 @@ export interface ReportInput {
   heardMe: boolean;
   /** The start of the meeting did not fit. */
   truncated: boolean;
+  /** A mock interview (#19): nobody to write to afterwards. */
+  practice?: boolean;
 }
 
 export function reportInput(lines: readonly Pick<Line, "speaker" | "text">[], preset: PromptPreset, now: Date): ReportInput {
@@ -80,13 +82,14 @@ export function reportTask(r: ReportInput = { preset: "interview", date: "", hea
       "- 這場沒有收到我的聲音（沒開麥克風）：在最前面說明這一點，不要評分；「我的回答重點」一律寫「沒有收到我的聲音」，「改進建議」改成「可以這樣回答」。",
     );
   }
+  if (r.practice) notes.push("- 這是模擬練習：「對方」是 AI 面試官。");
   if (r.truncated) notes.push("- 會議太長，逐字稿少了最前面的部分：在最前面說明這一點。");
   return [
     "會議結束了，寫一份會後報告，讓我回顧這場的表現、知道下次怎麼改進。",
     "這次不用系統提示裡的回答格式和字數限制，改用下面的格式。標題照抄，內容精簡。",
     "",
     `# 會後報告${r.date ? ` ${r.date}` : ""}`,
-    ...(TEMPLATE[r.preset] ?? TEMPLATE.custom),
+    ...(TEMPLATE[r.preset] ?? TEMPLATE.custom).filter((part) => !(r.practice && /^## .*信草稿/.test(part))),
     "",
     "注意：",
     ...notes,

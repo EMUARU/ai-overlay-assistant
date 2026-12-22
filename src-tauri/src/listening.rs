@@ -52,6 +52,9 @@ pub struct TranscriptPayload {
     /// Local engines: milliseconds spent decoding (real-time factor, #36).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decode_ms: Option<u32>,
+    /// From a mock interview (#19). The engine's last words come after the
+    /// session has stopped, so the UI can't tell by its own state.
+    pub practice: bool,
 }
 
 /// RMS level (0..1) of captured audio, every 100 ms per speaker.
@@ -80,11 +83,17 @@ pub struct Session {
 }
 
 fn emit_event(app: &AppHandle, speaker: Speaker, event: SttEvent) {
-    emit_timed(app, speaker, event, None);
+    emit_timed(app, speaker, event, None, false);
 }
 
 /// Like `emit_event`, and measures how late final transcripts are (#36).
-fn emit_timed(app: &AppHandle, speaker: Speaker, event: SttEvent, clock: Option<&SampleClock>) {
+fn emit_timed(
+    app: &AppHandle,
+    speaker: Speaker,
+    event: SttEvent,
+    clock: Option<&SampleClock>,
+    practice: bool,
+) {
     let status = |state: &'static str, message: String| SttStatusPayload {
         speaker,
         state,
@@ -103,6 +112,7 @@ fn emit_timed(app: &AppHandle, speaker: Speaker, event: SttEvent, clock: Option<
                 is_final: t.is_final,
                 start: t.start,
                 duration: t.duration,
+                practice,
             },
         ),
         SttEvent::Connected => app.emit("stt-status", status("connected", String::new())),
@@ -199,11 +209,13 @@ pub fn start(
     models_dir: &Path,
     whisper_cache: &WhisperCache,
     tunings: &Tunings,
+    mic_only: bool,
 ) -> Result<Session, String> {
-    let mut speakers = vec![Speaker::Them];
-    if settings.capture_mic {
-        speakers.push(Speaker::Me);
-    }
+    let speakers = match (mic_only, settings.capture_mic) {
+        (true, _) => vec![Speaker::Me],
+        (false, true) => vec![Speaker::Them, Speaker::Me],
+        (false, false) => vec![Speaker::Them],
+    };
 
     // Validate the engine before opening any device.
     enum Engine {
@@ -313,7 +325,7 @@ pub fn start(
                     deepgram::run(
                         cfg,
                         rx,
-                        move |e| emit_timed(&ev_app, speaker, e, clock.as_ref()),
+                        move |e| emit_timed(&ev_app, speaker, e, clock.as_ref(), mic_only),
                         Backoff::default(),
                     )
                     .await;
@@ -349,7 +361,7 @@ pub fn start(
                                             },
                                         );
                                     }
-                                    e => emit_timed(&ev_app, speaker, e, clock.as_ref()),
+                                    e => emit_timed(&ev_app, speaker, e, clock.as_ref(), mic_only),
                                 }
                             },
                         )

@@ -26,6 +26,7 @@ index.html, src/              frontend (Vite + TS, no framework)
   codingLayout.ts             technical-interview answer sections (approach / code / complexity / tests)
   knowledge.ts                knowledge base file list in Settings
   sources.ts                  which knowledge base passages an answer used (last line, taken out)
+  mockInterview.ts            mock interview: ask, hear the microphone, grade, report
   report.ts                   report after the meeting: one template per mode
   wizard.ts                   first-run setup wizard (5 steps, writes each step on 下一步)
   inPagePopups.ts             tooltips / selects inside the page: native ones leak into screen capture

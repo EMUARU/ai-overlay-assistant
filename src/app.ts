@@ -12,6 +12,7 @@ import { Assistant } from "./llm";
 import { SetupWizard, shouldAutoOpen } from "./wizard";
 import { renderMarkdown } from "./markdown";
 import { KnowledgePanel } from "./knowledge";
+import { MockInterview, type PracticeTurn } from "./mockInterview";
 import { REPORT_TRANSCRIPT_CHARS, reportInput } from "./report";
 import { modeState, overridePatch, switchModePatch } from "./modes";
 import { MODE_LABEL, PRESETS, type RewriteTarget, rewriteRequest } from "./prompt";
@@ -161,6 +162,7 @@ export class App {
   private answerCoding = false;
   readonly wizard: SetupWizard;
   readonly knowledge: KnowledgePanel;
+  readonly mock: MockInterview;
   /** End-to-end latency of answers (#36, settings → 診斷). */
   readonly latency: LatencyTracker;
   /** The answer whose first on-screen text is still to be timed. */
@@ -180,6 +182,19 @@ export class App {
     this.copyText = deps.copyText ?? ((t) => navigator.clipboard.writeText(t));
     this.latency = new LatencyTracker(deps.now);
     this.knowledge = new KnowledgePanel(doc, this.backend);
+    this.mock = new MockInterview(doc, {
+      settings: () => this.settings,
+      ask: (system, content, sink) => this.assistant.askOnce(system, content, this.settings, sink),
+      abort: () => this.assistant.abort(),
+      startListening: () => this.startMicOnly(),
+      stopListening: () => this.backend.stopListening().catch((e) => this.showBanner(String(e), "error")),
+      isListening: () => this.listening,
+      closed: (turns) => {
+        this.applyAppearance(this.settings);
+        this.renderStatus();
+        if (turns.length) void this.practiceReport(turns);
+      },
+    });
     this.wizard = new SetupWizard(doc, {
       backend: this.backend,
       settings: () => this.settings,
@@ -238,6 +253,14 @@ export class App {
 
     await Promise.all([
       b.on<TranscriptPayload>("transcript", (p) => {
+        // A practice is not a meeting: its words stay out of the transcript,
+        // also the last ones, which arrive after it has ended (#19).
+        if (p.practice) {
+          this.lastTranscriptAt = Date.now();
+          if (this.loadingBanner) this.hideBanner();
+          this.mock.onTranscript(p);
+          return;
+        }
         this.store.apply(p);
         if (p.isFinal) this.latency.onFinal(p);
         this.lastTranscriptAt = Date.now();
@@ -249,7 +272,7 @@ export class App {
         // Speech is coming through, so the model has finished loading.
         if (this.loadingBanner) this.hideBanner();
         // The wizard's trial only checks the transcript: no automatic answers.
-        if (this.listening && !this.wizard.isOpen) {
+        if (this.listening && !this.wizard.isOpen && !this.mock.isOpen) {
           if (p.speaker === "them") void this.assistant.warm(this.settings);
           this.auto.onTranscript(p);
         }
@@ -284,6 +307,7 @@ export class App {
         this.renderMeters();
         this.renderTranscript(); // the placeholder text depends on it
         this.wizard.onListening();
+        this.mock.onListening();
       }),
       b.on<AudioLevelPayload>("audio-level", (p) => {
         this.onAudioLevel(p);
@@ -354,6 +378,8 @@ export class App {
     this.el("#btn-prev").addEventListener("click", () => this.showHistory(-1));
     this.el("#btn-next").addEventListener("click", () => this.showHistory(1));
     this.wizard.bind();
+    this.mock.bind();
+    this.el("#btn-mock").addEventListener("click", () => void this.openMock());
     this.el("#answer").addEventListener("click", (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLElement>(".copy-code");
       if (!btn) return;
@@ -606,6 +632,10 @@ export class App {
   private onHotkey(a: HotkeyAction): void {
     // The main view is hidden during the wizard (its trial listens, so these keys are registered).
     if (this.wizard.isOpen) return;
+    if (this.mock.isOpen) {
+      if (a === "assist") void this.mock.main(); // 我答完了 / 下一題
+      return;
+    }
     switch (a) {
       case "assist":
       case "summary":
@@ -1401,7 +1431,7 @@ export class App {
     try {
       await this.backend.stopListening();
       if (showLoading && this.settings.sttEngine === "whisper") this.showLoadingBanner();
-      await this.backend.startListening();
+      await this.backend.startListening(this.mock.isOpen);
     } catch (e) {
       this.showBanner(String(e), "error");
     } finally {
@@ -1422,6 +1452,7 @@ export class App {
     try {
       if (this.listening) await this.backend.stopListening();
       else {
+        await this.mock.released;
         if (this.settings.sttEngine === "whisper") this.showLoadingBanner();
         await this.backend.startListening();
       }
@@ -1606,12 +1637,50 @@ export class App {
     await this.run("report");
   }
 
+  // ---- mock interview (#19) -------------------------------------------------
+
+  private async openMock(): Promise<void> {
+    // A resume just imported or typed counts, also without 儲存.
+    const userContext = this.field("userContext").value;
+    const customPrompt = this.field("customPrompt").value;
+    if (userContext !== this.settings.userContext || customPrompt !== this.settings.customPrompt) {
+      if (!(await this.changeSetting({ userContext, customPrompt }))) return;
+    }
+    this.auto.cancel();
+    this.stopRun();
+    this.closeSettings();
+    this.hideBanner();
+    await this.mock.open();
+  }
+
+  private async startMicOnly(): Promise<boolean> {
+    try {
+      if (this.settings.sttEngine === "whisper") this.showLoadingBanner();
+      await this.backend.startListening(true);
+      return true;
+    } catch (e) {
+      this.showBanner(String(e), "error");
+      return false;
+    }
+  }
+
+  /** The same report as after a meeting (#18), about the practice alone. */
+  private async practiceReport(turns: readonly PracticeTurn[]): Promise<void> {
+    const lines = new TranscriptStore();
+    const say = (speaker: Speaker, text: string) => lines.apply({ speaker, text, isFinal: true, start: 0, duration: 0 });
+    for (const t of turns) {
+      say("them", t.question);
+      say("me", t.answer);
+    }
+    await this.run("report", undefined, false, { screenshot: null, label: "模擬練習報告", coding: false, practice: lines });
+  }
+
   /** Run one AI request and stream it into the answer box. */
   async run(
     mode: Mode,
     question?: string,
     auto = false,
-    reuse?: { screenshot: Screenshot | null; label: string; coding: boolean; rewrite?: RewriteTarget; knowledge?: readonly Snippet[]; sources?: readonly Snippet[] },
+    reuse?: { screenshot: Screenshot | null; label: string; coding: boolean; rewrite?: RewriteTarget; knowledge?: readonly Snippet[]; sources?: readonly Snippet[]; practice?: TranscriptStore },
     /** What to look up in the knowledge base, when it is not `question` or the last thing said. */
     topic?: string,
   ): Promise<void> {
@@ -1645,15 +1714,17 @@ export class App {
       if (!current()) return; // a newer run (or stop) arrived while capturing
       this.showShotButton(screenshot);
       const citeSources = this.settings.showSources && knowledge.length > 0;
-      const report = mode === "report" ? reportInput(this.store.snapshot(), this.settings.promptPreset, new Date()) : undefined;
+      const practice = !!reuse?.practice;
+      const said = reuse?.practice ?? this.store;
+      const report = mode === "report" ? { ...reportInput(said.snapshot(), this.settings.promptPreset, new Date()), practice } : undefined;
       const { earlier, recent: transcript } = report
-        ? { earlier: [], recent: this.store.recentText(REPORT_TRANSCRIPT_CHARS) }
+        ? { earlier: [], recent: said.recentText(REPORT_TRANSCRIPT_CHARS) }
         : this.store.promptParts(this.settings.transcriptContextChars);
       // A rewrite is about the shown answer, not whatever was said since.
       const asked = reuse?.rewrite ? undefined : this.store.lastFinal("them");
       const rewrite = reuse?.rewrite;
       let raw = "";
-      const result = await this.assistant.ask({ mode, question, transcript, earlier, screenshot, asked, knowledge, citeSources, rewrite, report }, this.settings, {
+      const result = await this.assistant.ask({ mode, question, transcript, earlier, screenshot, asked, knowledge, citeSources, rewrite, report, standalone: practice }, this.settings, {
         onText: (delta) => {
           if (!current()) return;
           if (lat !== null) this.latency.firstToken(lat);
@@ -1664,7 +1735,7 @@ export class App {
       });
       if (result === null || !current()) return; // superseded or stopped
       this.answerText = result.text;
-      if (report && result.text) this.answerText += reportSources(this.log.flatMap((e) => e.knowledge));
+      if (report && !practice && result.text) this.answerText += reportSources(this.log.flatMap((e) => e.knowledge));
       const used = cited(result.sources ?? [], knowledge);
       const sources = used.length ? used : (reuse?.sources ?? []);
       this.answerComplete = true;
@@ -1700,6 +1771,7 @@ export class App {
   async openSettings(): Promise<void> {
     // Tray "設定" while the wizard is open: leave the wizard (nothing written).
     await this.wizard.close(false);
+    void this.mock.close(); // releases the microphone, which can wait for a loading model
     const [keys, models] = await Promise.all([this.backend.secretStatus(), this.backend.whisperModels()]);
     this.fillForm(this.settings, models);
     void this.loadDevices(false);

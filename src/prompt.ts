@@ -258,6 +258,8 @@ export interface TurnInput {
   citeSources?: boolean;
   /** Rewrite a shown answer instead of answering (#65). */
   rewrite?: RewriteTarget;
+  /** Not part of the meeting: no earlier answers in, not remembered after (#19). */
+  standalone?: boolean;
   /** What the report after the meeting needs to know (mode "report", #18). */
   report?: ReportInput;
 }

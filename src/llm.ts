@@ -134,12 +134,13 @@ export class Assistant {
 
   /** Messages for the next request: a digest of older turns, the newest ones verbatim. */
   private conversation(turn: TurnInput): Anthropic.Beta.BetaMessageParam[] {
-    const split = Math.max(0, this.history.length - RECENT_TURNS);
-    const recent = this.history.slice(split).flatMap((t): Anthropic.Beta.BetaMessageParam[] => [
+    const history = turn.standalone ? [] : this.history;
+    const split = Math.max(0, history.length - RECENT_TURNS);
+    const recent = history.slice(split).flatMap((t): Anthropic.Beta.BetaMessageParam[] => [
       { role: "user", content: t.user },
       { role: "assistant", content: t.answer },
     ]);
-    return [...earlierTranscriptMessages(turn.earlier), ...recent, { role: "user", content: buildUserContent(turn, memoryDigest(this.history.slice(0, split))) }];
+    return [...earlierTranscriptMessages(turn.earlier), ...recent, { role: "user", content: buildUserContent(turn, memoryDigest(history.slice(0, split))) }];
   }
 
   private newClient(key: string): Anthropic {
@@ -243,6 +244,45 @@ export class Assistant {
    * cancelled (by `abort()` or by a newer `ask()`).
    */
   async ask(turn: TurnInput, settings: Settings, sink: AnswerSink): Promise<AnswerResult | null> {
+    const messages = () => this.conversation({ ...turn, lengthRule: lengthRule(settings, turn.mode) });
+    const sent = await this.send(buildSystemPrompt(settings), messages, settings, effortFor(settings, turn.mode), sink);
+    if (!sent) return null;
+    // The sources line is not part of the answer, nor of the memory.
+    const { text, ids: sources } = turn.citeSources ? splitSources(sent.text) : { text: sent.text, ids: undefined };
+    if (!sent.refused && text && turn.rewrite) {
+      // A rewrite replaces the answer it rewrote, so memory keeps one
+      // version per question and never lists the rewrite instruction.
+      const target = turn.rewrite.answer;
+      for (let i = this.history.length - 1; i >= 0; i--) {
+        if (target.startsWith(this.history[i].answer)) {
+          this.history[i] = { ...this.history[i], answer: text };
+          break;
+        }
+      }
+    } else if (!sent.refused && text && !turn.standalone) {
+      this.history.push({ user: historyText(turn), answer: text, ...(turn.mode === "report" && { report: true as const }) });
+      if (this.history.length > MAX_MEMORY_TURNS) this.history = this.history.slice(-MAX_MEMORY_TURNS);
+    }
+    return { text, notice: sent.notice, sources };
+  }
+
+  /**
+   * One request outside the meeting's conversation (mock interview, #19): own
+   * system prompt, no memory in or out. `null` when cancelled, like `ask`.
+   */
+  async askOnce(system: string, content: string, settings: Settings, sink: AnswerSink): Promise<AnswerResult | null> {
+    const sent = await this.send(system, () => [{ role: "user", content }], settings, settings.llmEffort, sink);
+    return sent && { text: sent.text, notice: sent.notice };
+  }
+
+  /** Stream one request; a newer one (or `abort`) cancels it. */
+  private async send(
+    system: string,
+    messages: () => Anthropic.Beta.BetaMessageParam[],
+    settings: Settings,
+    effort: Settings["llmEffort"],
+    sink: AnswerSink,
+  ): Promise<{ text: string; notice?: string; refused: boolean } | null> {
     this.abort();
     const controller = new AbortController();
     this.controller = controller;
@@ -251,21 +291,14 @@ export class Assistant {
     let complete = false;
     try {
       const client = await this.getClient();
-      const messages = this.conversation({ ...turn, lengthRule: lengthRule(settings, turn.mode) });
       const fallback = FALLBACK_MODELS.has(settings.llmModel);
       const stream = client.beta.messages.stream(
         {
           model: settings.llmModel,
           max_tokens: 16000,
-          system: [
-            {
-              type: "text",
-              text: buildSystemPrompt(settings),
-              cache_control: { type: "ephemeral" },
-            },
-          ],
-          messages,
-          output_config: { effort: effortFor(settings, turn.mode) },
+          system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
+          messages: messages(),
+          output_config: { effort },
           ...(fallback ? { betas: [FALLBACK_BETA], fallbacks: "default" as const } : {}),
         },
         { signal: controller.signal, ...workspaceOptions(settings) },
@@ -281,30 +314,13 @@ export class Assistant {
       received = message;
       complete = true;
       if (this.controller !== controller) return null;
-
-      let sources: number[] | undefined;
-      if (turn.citeSources) ({ text, ids: sources } = splitSources(text)); // not part of the answer, nor of the memory
-      let notice: string | undefined;
-      if (message.stop_reason === "refusal") {
-        notice = "Claude 拒絕回答這個請求。";
-      } else if (message.stop_reason === "max_tokens") {
-        notice = "回答太長，已被截斷。";
-      }
-      if (message.stop_reason !== "refusal" && text && turn.rewrite) {
-        // A rewrite replaces the answer it rewrote, so memory keeps one
-        // version per question and never lists the rewrite instruction.
-        const target = turn.rewrite.answer;
-        for (let i = this.history.length - 1; i >= 0; i--) {
-          if (target.startsWith(this.history[i].answer)) {
-            this.history[i] = { ...this.history[i], answer: text };
-            break;
-          }
-        }
-      } else if (message.stop_reason !== "refusal" && text) {
-        this.history.push({ user: historyText(turn), answer: text, ...(turn.mode === "report" && { report: true as const }) });
-        if (this.history.length > MAX_MEMORY_TURNS) this.history = this.history.slice(-MAX_MEMORY_TURNS);
-      }
-      return { text, notice, sources };
+      const refused = message.stop_reason === "refusal";
+      const notice = refused
+        ? "Claude 拒絕回答這個請求。"
+        : message.stop_reason === "max_tokens"
+          ? "回答太長，已被截斷。"
+          : undefined;
+      return { text, notice, refused };
     } catch (err) {
       if (controller.signal.aborted || err instanceof Anthropic.APIUserAbortError) return null;
       throw new AssistantError(describeError(err));

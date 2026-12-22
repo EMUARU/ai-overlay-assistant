@@ -71,6 +71,22 @@
         <button type="button" id="resize-grip" class="resize-grip" title="拖曳調整視窗大小" aria-label="調整視窗大小">◢</button>
       </section>
 
+      <!-- Mock interview (#19) -->
+      <section id="mock-view" class="view mock" hidden aria-labelledby="mock-title">
+        <div class="mock-head">
+          <span id="mock-title"></span>
+          <button type="button" id="mock-end" class="small">結束練習</button>
+        </div>
+        <div id="mock-question" class="mock-question" aria-live="polite"></div>
+        <textarea id="mock-answer" rows="5" aria-label="我的回答" placeholder="你的回答會出現在這裡"></textarea>
+        <span id="mock-mic" class="muted mock-mic"></span>
+        <div class="row">
+          <button type="button" id="mock-main" class="primary"></button>
+          <span id="mock-status" class="muted" role="status"></span>
+        </div>
+        <div id="mock-feedback" class="pane-body markdown mock-feedback"></div>
+      </section>
+
       <section id="wizard-view" class="view settings wizard" hidden aria-labelledby="wizard-title">
         <div class="wizard-head">
           <span id="wizard-title">設定精靈 <span id="wizard-count">1 / 5</span></span>
@@ -243,6 +259,10 @@
               <ul id="kb-list" class="kb-list"></ul>
               <span id="kb-status" class="muted" role="status"></span>
               <label class="check"><input type="checkbox" name="showSources" />回答下方列出用到的資料，點一下看原文</label>
+            </div>
+            <div class="row">
+              <button type="button" id="btn-mock">模擬面試…</button>
+              <span class="muted">AI 依目前模式和背景資料出 5 題，用麥克風回答，每題給分數和建議。</span>
             </div>
             <label>模型
               <select name="llmModel">
