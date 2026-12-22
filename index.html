@@ -362,8 +362,12 @@
           <details>
             <summary>網路與隱私</summary>
             <label>Proxy（選填，例如 http://127.0.0.1:7890；留空 = 使用系統設定）
-              <input name="proxy" placeholder="http://主機:連接埠" />
+              <input name="proxy" placeholder="http://主機:連接埠，需要登入時 http://帳號@主機:連接埠" />
             </label>
+            <label>Proxy 密碼（存在 Windows 認證管理員）<span id="proxy-status" class="muted"></span>
+              <input type="password" id="key-proxy" placeholder="留空 = 不變更" autocomplete="off" />
+            </label>
+            <div class="row"><button type="button" id="clear-proxy" class="small">刪除 Proxy 密碼</button></div>
             <p class="muted">所有連線都使用 TLS 加密；Proxy 只轉送加密後的資料。變更 Proxy 後請重新啟動程式，AI 請求才會套用。
               程式不收集任何使用紀錄或遙測。選「本機 Whisper」時聲音完全不離開這台電腦；截圖只在要求回答時送往 Claude。</p>
           </details>

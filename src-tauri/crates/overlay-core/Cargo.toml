@@ -21,6 +21,7 @@ tokio = { version = "1", features = ["rt", "macros", "sync", "time", "net", "fs"
 tokio-tungstenite = { version = "0.30", features = ["native-tls"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 url = "2"
+percent-encoding = "2"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 base64 = "0.22"
 sha2 = "0.10"

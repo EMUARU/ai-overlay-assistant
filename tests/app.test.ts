@@ -256,6 +256,28 @@ describe("App", () => {
     expect(backend.setSecret).not.toHaveBeenCalled();
   });
 
+  it("the proxy password goes to the credential store, never into the settings (#28)", async () => {
+    const { app, backend } = await setup();
+    await app.openSettings();
+    const form = document.querySelector<HTMLFormElement>("#settings-form")!;
+    const proxy = form.elements.namedItem("proxy") as HTMLInputElement;
+    const password = $("#key-proxy") as HTMLInputElement;
+    proxy.value = "http://proxy.local:3128";
+    password.value = " s3cret";
+    form.requestSubmit();
+    await vi.waitFor(() => expect($("#settings-error").textContent).toContain("帳號"));
+    expect(backend.setSecret).not.toHaveBeenCalled();
+    proxy.value = "http://me@proxy.local:3128";
+    form.requestSubmit();
+    await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalled());
+    expect(backend.setSecret).toHaveBeenCalledExactlyOnceWith("proxy", " s3cret");
+    expect(JSON.stringify(vi.mocked(backend.saveSettings).mock.calls)).not.toContain("s3cret");
+    await app.openSettings();
+    expect(password.value).toBe("");
+    $("#clear-proxy").click();
+    await vi.waitFor(() => expect(backend.setSecret).toHaveBeenLastCalledWith("proxy", ""));
+  });
+
   it("answers automatically when the other side asks a question", async () => {
     const { emit, requests, backend } = await setup();
     emit("listening", true);
@@ -816,7 +838,7 @@ describe("hotkeys another program holds (PR 60 user report)", () => {
     const warning = "快捷鍵 Ctrl+Alt+R（重新開始聆聽）被其他程式占用，暫時不能用；其他快捷鍵正常。可以到設定 → 快捷鍵換一組。";
     await setup({
       uiState: vi.fn(async () => ({ listening: false, clickThrough: false, settingsBackup: null, hotkeyWarning: warning })),
-      secretStatus: vi.fn(async () => ({ anthropic: "stored" as const, deepgram: "stored" as const })),
+      secretStatus: vi.fn(async () => ({ anthropic: "stored" as const, deepgram: "stored" as const, proxy: "missing" as const })),
     });
     expect($("#banner").hidden).toBe(false);
     expect($("#banner").textContent).toContain("Ctrl+Alt+R（重新開始聆聽）");
@@ -968,6 +990,14 @@ describe("meeting screen (UX §9.2)", () => {
       uiState: vi.fn(async () => ({ listening: false, clickThrough: false, settingsBackup: null, hotkeysMigrated: true })),
     });
     expect($("#banner").textContent).toContain("部分快捷鍵的預設換了");
+  });
+
+  it("says so when an old proxy password could not be moved to the credential store (#28)", async () => {
+    await setup({
+      uiState: vi.fn(async () => ({ listening: false, clickThrough: false, settingsBackup: null, proxyPasswordUnsaved: true })),
+    });
+    expect($("#banner").textContent).toContain("Proxy 密碼存不進 Windows 認證管理員");
+    expect($("#banner").classList.contains("error")).toBe(true);
   });
 });
 
@@ -1215,7 +1245,7 @@ describe("setup wizard (#13, F9.15, UX §3.3)", () => {
     for (const anthropic of ["stored", "env"] as const) {
       const { app } = await setup({
         getSettings: fresh(),
-        secretStatus: vi.fn(async () => ({ anthropic, deepgram: "missing" as const })),
+        secretStatus: vi.fn(async () => ({ anthropic, deepgram: "missing" as const, proxy: "missing" as const })),
       });
       expect(app.wizard.isOpen).toBe(false);
       expect($("#main-view").hidden).toBe(false);

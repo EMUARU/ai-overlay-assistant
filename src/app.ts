@@ -34,6 +34,7 @@ import type {
   ModelStatus,
   PromptPreset,
   Screenshot,
+  SecretName,
   SecretSource,
   Settings,
   SttStatusPayload,
@@ -310,6 +311,10 @@ export class App {
       notices.push(ui.hotkeyWarning);
       error = true;
     }
+    if (ui.proxyPasswordUnsaved) {
+      notices.push("Proxy 密碼存不進 Windows 認證管理員，還留在舊的設定檔裡。這次仍可連線；請到設定重新輸入 Proxy 密碼。");
+      error = true;
+    }
     if (ui.hotkeysMigrated) notices.push("部分快捷鍵的預設換了（都是 Ctrl+Shift+Alt + 一個鍵），設定頁可以看新的鍵或改回來。");
     const keys = await b.secretStatus();
     const autoOpen = shouldAutoOpen(this.settings, keys.anthropic);
@@ -369,6 +374,9 @@ export class App {
     this.el("#btn-minimize").addEventListener("click", () => void this.backend.hideOverlay());
     this.el("#btn-close").addEventListener("click", () => void this.backend.quitApp());
     this.el("#banner").addEventListener("click", () => this.hideBanner());
+    this.el("#compact-line").addEventListener("click", () => {
+      if (this.el("#compact-light").dataset.light === "error") this.hideBanner();
+    });
     this.el("#notice").addEventListener("click", () => void this.noticeAction?.());
     this.el("#resize-grip").addEventListener("pointerdown", (e) => {
       e.preventDefault();
@@ -394,6 +402,7 @@ export class App {
     this.el("#btn-quit").addEventListener("click", () => void this.backend.quitApp());
     this.el("#clear-anthropic").addEventListener("click", () => void this.clearKey("anthropic"));
     this.el("#clear-deepgram").addEventListener("click", () => void this.clearKey("deepgram"));
+    this.el("#clear-proxy").addEventListener("click", () => void this.clearKey("proxy"));
     this.el("#btn-download").addEventListener("click", () => void this.downloadSelectedModel());
     this.el("#btn-cancel-download").addEventListener("click", () => void this.backend.cancelDownload());
     this.el("#btn-refresh-devices").addEventListener("click", () => void this.loadDevices(true));
@@ -665,6 +674,7 @@ export class App {
                 : "",
       error: !banner.hidden && banner.classList.contains("error") ? (banner.querySelector(".banner-text")?.textContent ?? "") : "",
       stealth: this.settings.stealth,
+      clickThrough: this.clickThrough,
     });
     const light = this.el("#compact-light");
     light.dataset.light = view.light;
@@ -672,7 +682,12 @@ export class App {
     const state = this.el("#compact-state");
     state.textContent = view.state;
     state.classList.toggle("exposed", !this.settings.stealth);
-    this.el("#compact-line").textContent = view.line;
+    const line = this.el("#compact-line");
+    line.textContent = view.line;
+    // Dragging starts on mouse down and swallows the click, so not while there is something to close.
+    const closable = view.light === "error";
+    line.title = closable ? "點一下關閉錯誤訊息" : "";
+    line.toggleAttribute("data-tauri-drag-region", !closable);
     this.fitCompact(this.doc.documentElement.offsetHeight ? this.el("#panel").offsetHeight + COMPACT_MARGIN : COMPACT_MIN);
   }
 
@@ -1610,6 +1625,7 @@ export class App {
     void this.loadDevices(false);
     this.el("#anthropic-status").textContent = SOURCE_LABEL[keys.anthropic];
     this.el("#deepgram-status").textContent = SOURCE_LABEL[keys.deepgram];
+    this.el("#proxy-status").textContent = SOURCE_LABEL[keys.proxy];
     this.el("#settings-error").hidden = true;
     void this.backend.appVersion().then(
       (v) => (this.el("#app-version").textContent = `版本 ${v}`),
@@ -1816,6 +1832,7 @@ export class App {
     this.fillHotkeys(s);
     (this.el<HTMLInputElement>("#key-anthropic")).value = "";
     (this.el<HTMLInputElement>("#key-deepgram")).value = "";
+    this.el<HTMLInputElement>("#key-proxy").value = "";
   }
 
   /** One row per action: the keys, "只在聆聽中", and the live check (UX §9.2a). */
@@ -1943,6 +1960,11 @@ export class App {
         const input = this.el<HTMLInputElement>(`#key-${name}`);
         if (input.value.trim()) await this.backend.setSecret(name, input.value.trim());
       }
+      const proxyPassword = this.el<HTMLInputElement>("#key-proxy").value; // spaces may be part of it
+      if (proxyPassword) {
+        if (!/^http:\/\/[^@/]+@/i.test(next.proxy)) throw "Proxy 要密碼時，網址要有帳號：http://帳號@主機:連接埠";
+        await this.backend.setSecret("proxy", proxyPassword);
+      }
       const warning = await this.backend.saveSettings(next);
       this.settings = next;
       this.applyAppearance(next);
@@ -2006,7 +2028,7 @@ export class App {
     }
   }
 
-  private async clearKey(name: "anthropic" | "deepgram"): Promise<void> {
+  private async clearKey(name: SecretName): Promise<void> {
     try {
       const status = await this.backend.setSecret(name, "");
       this.el(`#${name}-status`).textContent = SOURCE_LABEL[status[name]];

@@ -40,6 +40,8 @@ export interface CompactInput {
   /** Text of the error on screen; empty = none. */
   error: string;
   stealth: boolean;
+  /** Clicks pass through, so ⤢ does nothing: say why. */
+  clickThrough: boolean;
 }
 
 export interface CompactView {
@@ -56,10 +58,12 @@ export function compactView(i: CompactInput): CompactView {
   const words = i.error ? "有錯誤" : i.waiting || (i.running ? "回答中" : i.listening ? "聆聽中" : "未聆聽");
   const quiet = light === "listening" || (light === "busy" && !i.waiting);
   const exposed = i.stealth ? "" : "⚠ 未隱身";
+  const through = i.clickThrough ? "滑鼠穿透中" : "";
   return {
     light,
-    state: [exposed, quiet ? "" : words].filter(Boolean).join(" · "),
-    label: [words, exposed].filter(Boolean).join("，"),
-    line: headline(i.answer) || (i.running ? "思考中…" : i.error || "還沒有回答"),
+    state: [exposed, through, quiet ? "" : words].filter(Boolean).join(" · "),
+    label: [words, exposed, through].filter(Boolean).join("，"),
+    // The banner is not shown in compact mode: its text goes here until it is closed.
+    line: (!i.running && i.error) || headline(i.answer) || (i.running ? "思考中…" : "還沒有回答"),
   };
 }

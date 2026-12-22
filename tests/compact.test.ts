@@ -21,14 +21,16 @@ describe("headline (#17)", () => {
 });
 
 describe("compactView (#17)", () => {
-  const base = { answer: "", running: false, listening: false, waiting: "", error: "", stealth: true };
+  const base = { answer: "", running: false, listening: false, waiting: "", error: "", stealth: true, clickThrough: false };
   it.each([
     [{}, "idle", "未聆聽", "還沒有回答"],
     [{ listening: true, answer: "**好**" }, "listening", "", "好"],
     [{ listening: true, running: true }, "busy", "", "思考中…"],
     [{ listening: true, waiting: "重新連線中", answer: "好" }, "busy", "重新連線中", "好"],
     [{ listening: true, error: "金鑰無效" }, "error", "有錯誤", "金鑰無效"],
-    [{ listening: true, error: "金鑰無效", answer: "好" }, "error", "有錯誤", "好"],
+    [{ listening: true, error: "金鑰無效", answer: "好" }, "error", "有錯誤", "金鑰無效"],
+    [{ listening: true, running: true, error: "金鑰無效", answer: "好" }, "error", "有錯誤", "好"],
+    [{ listening: true, clickThrough: true, answer: "好" }, "listening", "滑鼠穿透中", "好"],
     [{ listening: true, stealth: false, answer: "好" }, "listening", "⚠ 未隱身", "好"],
   ])("%j", (over, light, state, line) => {
     const v = compactView({ ...base, ...over });
@@ -75,7 +77,14 @@ describe("compact mode in the app (#17)", () => {
     await vi.waitFor(() => expect($("#compact-light").dataset.light).toBe("listening"));
     emit("app-error", "測試錯誤");
     expect($("#compact-light").dataset.light).toBe("error");
+    expect($("#compact-line").textContent).toBe("測試錯誤");
+    expect($("#compact-line").hasAttribute("data-tauri-drag-region")).toBe(false); // it would swallow the click
+    $("#compact-line").click();
+    expect($("#compact-line").hasAttribute("data-tauri-drag-region")).toBe(true);
     expect($("#compact-line").textContent).toBe("先講結論。");
+    expect($("#compact-light").dataset.light).toBe("listening");
+    emit("click-through", true);
+    expect($("#compact-state").textContent).toBe("滑鼠穿透中");
   });
 
   it("settings open in the full window and closing them goes back", async () => {

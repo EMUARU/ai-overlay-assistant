@@ -215,7 +215,7 @@ pub fn start(
         SttEngine::Deepgram => {
             let key = secrets::get(SecretName::Deepgram).ok_or("尚未設定 Deepgram 金鑰（設定 → 金鑰）")?;
             let mut cfg = DeepgramConfig::new(key, &settings.deepgram_model, &settings.stt_language);
-            cfg.proxy = overlay_core::net::parse_proxy(&settings.proxy)?;
+            cfg.proxy = crate::proxy_config(settings)?;
             Engine::Deepgram(Box::new(cfg))
         }
         SttEngine::Whisper => {

@@ -136,9 +136,12 @@ export interface Screenshot {
 }
 
 export type SecretSource = "stored" | "env" | "missing";
+export type SecretName = "anthropic" | "deepgram" | "proxy";
 export interface SecretStatus {
   anthropic: SecretSource;
   deepgram: SecretSource;
+  /** Password of the HTTP proxy (#28). */
+  proxy: SecretSource;
 }
 
 /** Text pulled out of a picked resume / job description (overlay_core::document). */
@@ -156,6 +159,8 @@ export interface UiState {
   hotkeysMigrated?: boolean;
   /** Hotkeys another program already holds (skipped; the others work). */
   hotkeyWarning?: string | null;
+  /** The proxy password of an older settings file could not be stored (#28). */
+  proxyPasswordUnsaved?: boolean;
 }
 
 export interface ModelStatus {

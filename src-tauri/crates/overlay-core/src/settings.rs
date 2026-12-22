@@ -355,7 +355,9 @@ pub struct Settings {
     pub compact_mode: bool,
     /// No tray icon while stealth is on: a shared screen shows the taskbar (#70).
     pub hide_tray_in_stealth: bool,
-    /// Optional HTTP proxy for every connection (`http://host:port`); empty = system default.
+    /// Optional HTTP proxy for every connection (`http://host:port` or
+    /// `http://user@host:port`); empty = system default. Its password is in the
+    /// credential store (#28).
     pub proxy: String,
     pub hotkeys: Hotkeys,
     /// The first-run setup wizard was finished (F9.15). Older files lack it,
@@ -555,6 +557,9 @@ impl Settings {
         if !valid_workspace_id(&self.anthropic_workspace_id) {
             errors.push("Workspace ID 格式應為 wrkspc_ 開頭（可留空）".into());
         }
+        if crate::net::split_password(&self.proxy).is_some() {
+            errors.push("Proxy 網址裡不要放密碼，請填在「Proxy 密碼」欄（存進 Windows 認證管理員）".into());
+        }
         if let Err(e) = crate::net::parse_proxy(&self.proxy) {
             errors.push(e);
         }
@@ -598,6 +603,9 @@ pub struct Loaded {
     pub backup: Option<PathBuf>,
     /// Some hotkeys moved to the UX §9.2a scheme: save the file and tell the user once.
     pub hotkeys_migrated: bool,
+    /// The file still held the proxy password (before #28): store it in the
+    /// credential store, then save `settings`, which no longer has it.
+    pub proxy_password: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -620,16 +628,22 @@ pub fn load(path: &Path) -> Loaded {
                 settings: Settings::default(),
                 backup: None,
                 hotkeys_migrated: false,
+                proxy_password: None,
             }
         }
     };
     let mut hotkeys_migrated = false;
+    let mut proxy_password = None;
     let parsed = serde_json::from_str::<Settings>(&text).map(|mut s| {
         // The model field used to be free text: a file from before the
         // language check may hold a pair it now refuses. Switch that model
         // to nova-3 (supports every language) instead of discarding the file.
         if deepgram_supports(&s.deepgram_model, &s.stt_language) == Some(false) {
             s.deepgram_model = "nova-3".into();
+        }
+        if let Some((proxy, password)) = crate::net::split_password(&s.proxy) {
+            s.proxy = proxy;
+            proxy_password = Some(password);
         }
         if s.hotkey_scheme < 2 {
             hotkeys_migrated |= s.hotkeys.migrate_to_scheme_2();
@@ -656,6 +670,7 @@ pub fn load(path: &Path) -> Loaded {
             settings: s,
             backup: None,
             hotkeys_migrated,
+            proxy_password,
         },
         _ => {
             let backup = path.with_extension("json.bak");
@@ -664,6 +679,7 @@ pub fn load(path: &Path) -> Loaded {
                 settings: Settings::default(),
                 backup: moved.then_some(backup),
                 hotkeys_migrated: false,
+                proxy_password: None,
             }
         }
     }
@@ -718,6 +734,31 @@ mod tests {
         s.hotkeys.assist = "control+shift+alt+h".into();
         let errs = s.validate().unwrap_err();
         assert!(errs.iter().any(|e| e.contains("同時用在")), "{errs:?}");
+    }
+
+    #[test]
+    fn proxy_password_moves_out_of_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut json = serde_json::to_value(Settings::default()).unwrap();
+        json["proxy"] = "http://me:s3cret@proxy.local:3128".into();
+        std::fs::write(&path, json.to_string()).unwrap();
+
+        let loaded = load(&path);
+        assert!(loaded.backup.is_none());
+        assert_eq!(loaded.proxy_password.as_deref(), Some("s3cret"));
+        assert_eq!(loaded.settings.proxy, "http://me@proxy.local:3128");
+        save(&path, &loaded.settings).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("s3cret"), "{text}");
+        assert!(load(&path).proxy_password.is_none());
+
+        // And it cannot get back in.
+        let bad = Settings {
+            proxy: "http://me:s3cret@proxy.local:3128".into(),
+            ..Settings::default()
+        };
+        assert!(save(&path, &bad).is_err());
     }
 
     #[test]
