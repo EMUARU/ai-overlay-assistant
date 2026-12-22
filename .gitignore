@@ -6,3 +6,6 @@ src-tauri/gen/
 test-assets/
 src-tauri/vulkan/
 coverage/
+# failing inputs become normal tests instead (docs/qa/TEST-STRATEGY.md)
+proptest-regressions/
+*.proptest-regressions

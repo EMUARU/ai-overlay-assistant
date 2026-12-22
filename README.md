@@ -5,6 +5,7 @@
 Windows 10/11 桌面程式 · Tauri 2（Rust）+ TypeScript · Claude Opus 5.5 · Deepgram / 本機 Whisper（Vulkan GPU）
 
 [![CI](https://github.com/EMUARU/ai-overlay-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/EMUARU/ai-overlay-assistant/actions/workflows/ci.yml)
+[![Coverage](docs/media/coverage.svg)](.github/workflows/ci.yml)
 [![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE)
 
 > 🎬 **Demo**：錄製中（放在 `docs/media/demo.gif`）。內容：分享螢幕時對方畫面看不到浮動視窗 → 面試官問完問題、停頓後自動出現答案。
@@ -54,7 +55,7 @@ flowchart LR
 ## 品質
 
 - 每個 PR 在 Windows 上跑：型別檢查、前端測試、Rust fmt / clippy / 測試（含真實 Whisper 模型、GPU 版建置）、打包並安裝後做啟動自我檢查（確認截圖裡看不到視窗）。
-- 測試覆蓋率：每次 CI 的「coverage」工作把前端（vitest）與 Rust 核心（cargo llvm-cov）的覆蓋率寫在執行摘要。
+- 測試覆蓋率：每次 CI 的「coverage」工作把前端（vitest）與 Rust 核心（cargo llvm-cov）的覆蓋率寫在執行摘要，低於門檻 CI 會失敗（徽章顯示的就是門檻）。
   本機：`npm run coverage`（HTML 報告在 `coverage/`）。
 
 ## 功能

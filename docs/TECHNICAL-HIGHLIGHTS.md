@@ -125,7 +125,7 @@
 | frontend | 型別檢查、vitest（jsdom）、Vite 建置 |
 | rust-lint | `cargo fmt --check`、`clippy -D warnings`（含 Vulkan 版） |
 | rust-test | 單元與整合測試，含真的 Whisper 模型端到端與速度比較；固定 SHA-256 的模型下載測試（需網路） |
-| coverage | 前端（vitest）與 Rust 核心（cargo llvm-cov）的覆蓋率寫進執行摘要 |
+| coverage | 前端（vitest）與 Rust 核心（cargo llvm-cov）的覆蓋率寫進執行摘要，低於 `scripts/coverage-minimum.json` 就失敗 |
 | package | 打包 NSIS 安裝檔、**靜默安裝**、啟動安裝好的程式做冒煙測試（快捷鍵註冊、工具視窗樣式、防截圖、Vulkan loader 與授權檔在安裝目錄） |
 
 - 可測試性是架構決定的：邏輯放在不依賴 Tauri 的 `overlay-core` crate（Linux 也能跑測試）或純 TS 模組；前端透過 `Backend` 介面和 Rust 溝通，測試時換成假的實作。

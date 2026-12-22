@@ -62,28 +62,39 @@ jobs:
 
       - uses: taiki-e/install-action@cargo-llvm-cov
 
+      # `tee`, with pipefail on: a number below scripts/coverage-minimum.json fails the job.
       - name: Frontend coverage
+        shell: bash
         run: |
           npm ci
           npm run coverage
-          node -e '
-            const t = require("./coverage/coverage-summary.json").total;
-            const row = (k, n) => `| ${n} | ${t[k].pct}% | ${t[k].covered} / ${t[k].total} |`;
-            const md = ["### Frontend (vitest)", "", "| | Coverage | Covered |", "|---|---|---|",
-              row("lines", "Lines"), row("statements", "Statements"), row("branches", "Branches"), row("functions", "Functions"), ""].join("\n");
-            require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + "\n");'
+          node scripts/coverage.ts frontend coverage/coverage-summary.json | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Rust coverage (overlay-core)
-        working-directory: src-tauri
+      - name: Cache Whisper test assets
+        uses: actions/cache@v4
+        with:
+          path: test-assets
+          key: whisper-test-assets-v1-ubuntu
+
+      # whisper.rs is measured with a real (tiny) model.
+      - name: Download Whisper test assets
         run: |
-          cargo llvm-cov -p overlay-core --summary-only --json --output-path ../rust-coverage.json
-          cargo llvm-cov report -p overlay-core --summary-only | tee ../rust-coverage.txt
-          node -e '
-            const t = require("../rust-coverage.json").data[0].totals;
-            const row = (k, n) => `| ${n} | ${t[k].percent.toFixed(1)}% | ${t[k].covered} / ${t[k].count} |`;
-            const md = ["### Rust overlay-core (cargo llvm-cov)", "", "| | Coverage | Covered |", "|---|---|---|",
-              row("lines", "Lines"), row("regions", "Regions"), row("functions", "Functions"), ""].join("\n");
-            require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + "\n");'
+          mkdir -p test-assets && cd test-assets
+          [ -f ggml-tiny.en.bin ] || curl -fsSL --retry 3 -o ggml-tiny.en.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin
+          [ -f jfk.wav ] || curl -fsSL --retry 3 -o jfk.wav https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.8.2/samples/jfk.wav
+          echo "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f  ggml-tiny.en.bin" | sha256sum -c
+          echo "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e  jfk.wav" | sha256sum -c
+
+      - name: Rust coverage (overlay-core with Whisper on the CPU)
+        shell: bash
+        working-directory: src-tauri
+        env:
+          WHISPER_TEST_MODEL: ${{ github.workspace }}/test-assets/ggml-tiny.en.bin
+          WHISPER_TEST_WAV: ${{ github.workspace }}/test-assets/jfk.wav
+        run: |
+          cargo llvm-cov -p overlay-core --features whisper --summary-only --json --output-path ../rust-coverage.json
+          cargo llvm-cov report -p overlay-core --summary-only
+          node ../scripts/coverage.ts rust ../rust-coverage.json | tee -a "$GITHUB_STEP_SUMMARY"
 
   # Random input to the two parsers that read text from outside. Short on
   # purpose: it catches a parser that breaks easily, every time, for free.
@@ -98,7 +109,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@nightly
+      # A fixed day: a broken nightly must not fail an unrelated PR.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-12-20
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -189,10 +203,12 @@ jobs:
             Invoke-WebRequest https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin -OutFile test-assets/ggml-tiny.en.bin
           }
           if (-not (Test-Path test-assets/jfk.wav)) {
-            Invoke-WebRequest https://github.com/ggml-org/whisper.cpp/raw/master/samples/jfk.wav -OutFile test-assets/jfk.wav
+            Invoke-WebRequest https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.8.2/samples/jfk.wav -OutFile test-assets/jfk.wav
           }
           $hash = (Get-FileHash test-assets/ggml-tiny.en.bin -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f") { throw "tiny.en hash mismatch: $hash" }
+          $hash = (Get-FileHash test-assets/jfk.wav -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e") { throw "jfk.wav hash mismatch: $hash" }
 
       - name: Rust tests
         timeout-minutes: 30
