@@ -18,6 +18,7 @@ index.html, src/              frontend (Vite + TS, no framework)
   status.ts                   one-line summary of engine / model / state
   deepgram.ts                 Deepgram model catalog + language check (mirror of settings.rs)
   tuning.ts                   gain / sensitivity helpers (mirror of tuning.rs)
+  errorLog.ts                 unhandled page errors -> local log, quoted text removed
   latency.ts                  end-to-end answer latency, p50/p95, diagnostics export
   usage.ts                    tokens and estimated cost per meeting, price table with source
   contextImport.ts            put an imported resume / job description into the background text
@@ -57,6 +58,7 @@ src-tauri/
     knowledge.rs              knowledge base: split documents into passages, store locally
     knowledge_search.rs       keyword search (BM25, CJK bigrams) that picks passages for a question
     latency.rs                speech-end -> final-text latency on the monotonic clock
+    logs.rs                   local log: rotating files, keys redacted, diagnostics zip
     mirror.rs                 hide the window while the display is duplicated to a projector
     monitors.rs               which monitor to screenshot (overlay's or the chosen one)
     window_state.rs           remember window position / size, re-place on a monitor that still exists
@@ -67,6 +69,7 @@ src-tauri/
     audio.rs                  cpal capture: WASAPI loopback (system audio) and mic
     listening.rs              capture -> STT engine -> "transcript"/"stt-status" events
     screen.rs                 xcap monitor capture
+    logging.rs                start the log, errors from the page, export
     mirror.rs                 display query + 1 s watcher for overlay_core::mirror
     secrets.rs                API keys in Windows Credential Manager (env var fallback)
     smoke.rs                  launch self-test used by CI (OVERLAY_SMOKE_TEST)
@@ -83,6 +86,8 @@ src-tauri/
   `claude-opus-5-5`; do not hardcode other models without the user asking.
 - Events Rust -> UI: `transcript`, `stt-status`, `listening-starting`, `listening`, `hotkey`,
   `click-through`, `open-settings`, `app-error`, `model-download`, `settings-changed`, `audio-level`.
+- Logging (`tracing`): events, lengths and times only, never what was said, seen or
+  typed (ADR 0016). `println!` goes nowhere in the app.
 - Settings are serde camelCase; mirror any field change in `src/types.ts`, the
   settings form in `index.html`/`app.ts`, and the tests.
 - Tooltips come from `title` and must be drawn in the page (inPagePopups.ts): no

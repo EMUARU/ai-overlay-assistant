@@ -163,3 +163,9 @@ export function diagnosticsJson(
   );
   return JSON.stringify({ kind: "ai-overlay-diagnostics", version: 1, unit: "ms", env, summary, samples, usage }, null, 2);
 }
+
+/** Local date and time for a file name, e.g. 20261222-150430. */
+export function fileStamp(d: Date): string {
+  const n = (v: number, digits = 2): string => String(v).padStart(digits, "0");
+  return `${n(d.getFullYear(), 4)}${n(d.getMonth() + 1)}${n(d.getDate())}-${n(d.getHours())}${n(d.getMinutes())}${n(d.getSeconds())}`;
+}

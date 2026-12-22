@@ -28,6 +28,7 @@ const settings: Settings = {
   captureMonitor: "",
   wakeWord: "",
   theme: "dark",
+  logLevel: "info",
   userNames: "",
   opacity: 0.85,
   fontSize: 13,

@@ -291,7 +291,10 @@ pub fn run_blocking(
     on_event(SttEvent::Connected);
     let (seg_tx, seg_rx) = std::sync::mpsc::channel::<Utterance>();
     std::thread::scope(|scope| {
+        // Threads do not inherit the caller's span.
+        let span = tracing::debug_span!("vad", high_priority);
         scope.spawn(move || {
+            let _in_vad = span.enter();
             let mut segmenter = Segmenter::new(VadConfig::default());
             while let Some(chunk) = audio.blocking_recv() {
                 // Sensitivity can change while listening.
@@ -304,6 +307,11 @@ pub fn run_blocking(
                 // of the speech, not from when the VAD's pause wait ran out.
                 for seg in segments {
                     let end = seg.speech_end as usize;
+                    tracing::debug!(
+                        seconds = seg.samples.len() as f64 / 16_000.0,
+                        threshold = segmenter.threshold(),
+                        "speech found"
+                    );
                     if !stt_queue::enqueue(&seg_tx, gate, high_priority, (seg.samples, end)) {
                         return;
                     }

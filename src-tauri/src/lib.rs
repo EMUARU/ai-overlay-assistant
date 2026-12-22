@@ -1,6 +1,7 @@
 mod audio;
 mod hotkeys;
 mod listening;
+mod logging;
 mod mirror;
 mod screen;
 mod secrets;
@@ -21,11 +22,13 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tracing::{error, info, warn};
 
 const WINDOW: &str = "overlay";
 const MOVE_STEP: i32 = 60;
 
 pub struct AppState {
+    log: logging::Log,
     settings: Mutex<Settings>,
     settings_path: PathBuf,
     /// Last window position and size (window_state, UX §8.8).
@@ -420,6 +423,7 @@ fn start_listening_inner(app: &AppHandle, mic_only: bool) -> Result<(), String> 
             state.listening.store(true, Ordering::SeqCst);
         }
         Err(e) => {
+            error!("listening did not start: {e}");
             let _ = app.emit("listening", false);
             return Err(e);
         }
@@ -456,6 +460,7 @@ fn stop_listening_inner(app: &AppHandle) {
         s.take()
     });
     if old.is_some() {
+        info!("listening stopped");
         // Dropping joins the capture threads; engines finish asynchronously.
         drop(old);
         listening_changed(app);
@@ -509,12 +514,16 @@ async fn stop_level_test(app: AppHandle) {
 /// (small with a GPU, base without). None in builds without GPU support.
 #[tauri::command]
 async fn detect_gpu() -> Option<String> {
+    tauri::async_runtime::spawn_blocking(gpu_name)
+        .await
+        .ok()
+        .flatten()
+}
+
+fn gpu_name() -> Option<String> {
     #[cfg(feature = "vulkan")]
     {
-        tauri::async_runtime::spawn_blocking(overlay_core::whisper::first_gpu)
-            .await
-            .ok()
-            .flatten()
+        overlay_core::whisper::first_gpu()
     }
     #[cfg(not(feature = "vulkan"))]
     {
@@ -741,6 +750,7 @@ fn save_settings(
         };
     // Gain and sensitivity apply at once, also to a running session.
     state.tunings.apply(&settings);
+    state.log.set_level(&settings.log_level);
     if old.stealth != settings.stealth {
         apply_stealth(&app, settings.stealth);
     } else if old.hide_tray_in_stealth != settings.hide_tray_in_stealth {
@@ -915,6 +925,10 @@ async fn download_model(app: AppHandle, model: WhisperModel) -> Result<(), Strin
     )
     .await;
     state.downloading.store(false, Ordering::SeqCst);
+    match &result {
+        Ok(_) => info!(?model, "model downloaded"),
+        Err(e) => warn!(?model, "model download failed: {e}"),
+    }
     result.map_err(|e| e.to_string())
 }
 
@@ -1037,24 +1051,29 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             let settings_path = config_dir.join("settings.json");
             let loaded = settings::load(&settings_path);
+            let log = logging::start(app.path().app_log_dir()?, &loaded.settings.log_level);
+            if loaded.backup.is_some() {
+                warn!("the settings file could not be read; kept a copy and using the defaults");
+            }
             // An older file still has the proxy password (#28). If it cannot be
             // stored, the file stays as it is; saving and the next start try again.
             let password_stored = match &loaded.proxy_password {
                 Some(p) => secrets::migrate_proxy(p)
-                    .map_err(|e| eprintln!("could not store the proxy password: {e}"))
+                    .map_err(|e| warn!("could not store the proxy password: {e}"))
                     .is_ok(),
                 None => true,
             };
             if password_stored && (loaded.hotkeys_migrated || loaded.proxy_password.is_some()) {
                 // Save now so the one-time notice is not shown again next start.
                 if let Err(e) = settings::save(&settings_path, &loaded.settings) {
-                    eprintln!("could not save migrated settings: {e}");
+                    warn!("could not save migrated settings: {e}");
                 }
             }
             let startup_settings = loaded.settings.clone();
             let tunings = listening::Tunings::default();
             tunings.apply(&loaded.settings);
             app.manage(AppState {
+                log,
                 settings: Mutex::new(loaded.settings),
                 settings_path,
                 window_path: config_dir.join("window.json"),
@@ -1122,7 +1141,7 @@ pub fn run() {
             // A taken combo is kept in `hotkey_warning` and shown once the UI is up.
             if let Err(e) = register_hotkeys(&handle, &startup_settings) {
                 // Unparsable (hand-edited file): fall back to the defaults.
-                eprintln!("hotkeys from settings failed ({e}); using defaults");
+                warn!("hotkeys from settings failed ({e}); using defaults");
                 let _ = register_hotkeys(&handle, &Settings::default());
             }
 
@@ -1172,7 +1191,9 @@ pub fn run() {
             toggle_maximize,
             reset_window,
             quit_app,
-            frontend_ready
+            frontend_ready,
+            logging::log_frontend_error,
+            logging::export_diagnostics
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

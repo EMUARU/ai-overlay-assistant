@@ -27,6 +27,7 @@ export const TEST_SETTINGS: Settings = {
   captureMonitor: "",
   wakeWord: "",
   theme: "dark",
+  logLevel: "info",
   userNames: "",
   opacity: 0.85,
   fontSize: 13,

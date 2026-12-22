@@ -4,6 +4,7 @@ use crate::audio::{self, CaptureHandle};
 use crate::secrets::{self, SecretName};
 use overlay_core::deepgram::{self, Backoff, DeepgramConfig};
 use overlay_core::latency::SampleClock;
+use overlay_core::logs::LevelSummary;
 use overlay_core::settings::{Settings, SttEngine};
 use overlay_core::stt::{Speaker, SttEvent};
 use overlay_core::tuning::Tuning;
@@ -12,6 +13,7 @@ use std::path::Path;
 use std::time::Instant;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::mpsc;
+use tracing::{debug, error, info, info_span, warn, Instrument};
 
 /// Live gain and sensitivity for both speakers, shared with running sessions
 /// so a settings change applies without restarting.
@@ -86,6 +88,30 @@ fn emit_event(app: &AppHandle, speaker: Speaker, event: SttEvent) {
     emit_timed(app, speaker, event, None, false);
 }
 
+/// What the log keeps of an engine's events: never the words (#39).
+fn log_event(speaker: Speaker, event: &SttEvent, latency_ms: Option<u32>) {
+    match event {
+        SttEvent::Transcript(t) if t.is_final => debug!(
+            ?speaker,
+            chars = t.text.chars().count(),
+            seconds = t.duration,
+            decode_seconds = t.decode_secs,
+            latency_ms,
+            "transcript"
+        ),
+        SttEvent::Transcript(_) => {}
+        SttEvent::Connected => info!(?speaker, "engine connected"),
+        SttEvent::Reconnecting {
+            attempt,
+            delay_ms,
+            reason,
+        } => warn!(?speaker, attempt, delay_ms, "engine reconnecting: {reason}"),
+        SttEvent::Error(e) => warn!(?speaker, "engine or device: {e}"),
+        SttEvent::Fatal(e) => error!(?speaker, "engine gave up: {e}"),
+        SttEvent::Stopped => info!(?speaker, "engine stopped"),
+    }
+}
+
 /// Like `emit_event`, and measures how late final transcripts are (#36).
 fn emit_timed(
     app: &AppHandle,
@@ -94,6 +120,13 @@ fn emit_timed(
     clock: Option<&SampleClock>,
     practice: bool,
 ) {
+    let latency_ms = match &event {
+        SttEvent::Transcript(t) if t.is_final => {
+            clock.and_then(|c| c.latency_ms(t.start, t.duration, Instant::now()))
+        }
+        _ => None,
+    };
+    log_event(speaker, &event, latency_ms);
     let status = |state: &'static str, message: String| SttStatusPayload {
         speaker,
         state,
@@ -104,9 +137,7 @@ fn emit_timed(
             "transcript",
             TranscriptPayload {
                 speaker,
-                latency_ms: clock
-                    .filter(|_| t.is_final)
-                    .and_then(|c| c.latency_ms(t.start, t.duration, Instant::now())),
+                latency_ms,
                 decode_ms: t.decode_secs.map(|s| (s * 1000.0).round() as u32),
                 text: t.text,
                 is_final: t.is_final,
@@ -217,6 +248,10 @@ pub fn start(
         (false, false) => vec![Speaker::Them],
     };
 
+    let session = info_span!("listening", engine = ?settings.stt_engine);
+    let _in_session = session.enter();
+    info!(?speakers, language = settings.stt_language, "starting");
+
     // Validate the engine before opening any device.
     enum Engine {
         Deepgram(Box<DeepgramConfig>),
@@ -248,11 +283,13 @@ pub fn start(
                     // own reference, so both models can briefly share memory /
                     // VRAM until that worker finishes its current utterance.
                     *cache = None;
+                    let began = Instant::now();
                     let e = overlay_core::whisper::WhisperEngine::load(
                         &models::path_in(models_dir, model),
                         &settings.stt_language,
                         gpu,
                     )?;
+                    info!(?model, seconds = began.elapsed().as_secs_f32(), backend = %e.backend(), "model loaded");
                     *cache = Some((model, settings.stt_language.clone(), gpu, std::sync::Arc::new(e)));
                 }
                 Engine::Whisper(
@@ -288,6 +325,7 @@ pub fn start(
         // When each chunk handed to the engine was captured (#36).
         let clock = SampleClock::new();
         let level_tuning = tuning.clone();
+        let mut levels = LevelSummary::default();
         // A new session (maybe Deepgram) starts with no threshold until the
         // Whisper segmenter publishes one.
         tuning.threshold.set(0.0);
@@ -300,6 +338,9 @@ pub fn start(
             move |e| emit_event(&err_app, speaker, SttEvent::Error(e)),
             move |level| {
                 let threshold = level_tuning.threshold.get();
+                if let Some((average, highest)) = levels.push(level) {
+                    info!(average, highest, threshold, "sound in the last 30 s");
+                }
                 let _ = level_app.emit(
                     "audio-level",
                     AudioLevelPayload {
@@ -315,21 +356,25 @@ pub fn start(
             emit_event(app, speaker, SttEvent::Error(w.clone()));
         }
         let ev_app = app.clone();
+        let span = info_span!("stt", ?speaker);
         // Engine times count the samples sent through `tx` (Deepgram re-bases
         // them across reconnects); `clock` maps them back to capture time.
         let clock = Some(clock);
         match &engine {
             Engine::Deepgram(cfg) => {
                 let cfg = (**cfg).clone();
-                tauri::async_runtime::spawn(async move {
-                    deepgram::run(
-                        cfg,
-                        rx,
-                        move |e| emit_timed(&ev_app, speaker, e, clock.as_ref(), mic_only),
-                        Backoff::default(),
-                    )
-                    .await;
-                });
+                tauri::async_runtime::spawn(
+                    async move {
+                        deepgram::run(
+                            cfg,
+                            rx,
+                            move |e| emit_timed(&ev_app, speaker, e, clock.as_ref(), mic_only),
+                            Backoff::default(),
+                        )
+                        .await;
+                    }
+                    .instrument(span),
+                );
             }
             #[cfg(feature = "whisper")]
             Engine::Whisper(engine) => {
@@ -339,6 +384,7 @@ pub fn start(
                 std::thread::Builder::new()
                     .name(format!("whisper-{speaker:?}"))
                     .spawn(move || {
+                        let _in_stt = span.enter();
                         let backend = engine.backend().to_string();
                         // The other side's words drive auto-answer: they go first.
                         let high_priority = speaker == Speaker::Them;
@@ -352,6 +398,7 @@ pub fn start(
                                 match e {
                                     // Tell the UI where Whisper runs (GPU name or CPU).
                                     SttEvent::Connected => {
+                                        info!(backend, "engine ready");
                                         let _ = ev_app.emit(
                                             "stt-status",
                                             SttStatusPayload {

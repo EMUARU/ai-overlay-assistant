@@ -64,6 +64,10 @@ export interface Backend {
   /** Default size, top-left of the primary monitor. */
   resetWindow(): Promise<void>;
   appVersion(): Promise<string>;
+  /** One line for the local log (#39); see errorLog.ts for what may be in it. */
+  logError(message: string): Promise<void>;
+  /** Zip of log, settings and devices in the Downloads folder; resolves with its path. */
+  exportDiagnostics(stamp: string, latency: string): Promise<string>;
   frontendReady(): Promise<void>;
   on<T>(event: string, handler: (payload: T) => void): Promise<() => void>;
 }
@@ -102,6 +106,8 @@ export const tauriBackend: Backend = {
   startResize: () => getCurrentWindow().startResizeDragging("SouthEast"),
   resetWindow: () => invoke("reset_window"),
   appVersion: () => getVersion(),
+  logError: (message) => invoke("log_frontend_error", { message }),
+  exportDiagnostics: (stamp, latency) => invoke("export_diagnostics", { stamp, latency }),
   frontendReady: () => invoke("frontend_ready"),
   on: (event, handler) => listen(event, (e) => handler(e.payload as never)),
 };

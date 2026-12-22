@@ -380,6 +380,8 @@ pub struct Settings {
     /// `http://user@host:port`); empty = system default. Its password is in the
     /// credential store (#28).
     pub proxy: String,
+    /// How much goes into the local log: one of `logs::LOG_LEVELS` (#39).
+    pub log_level: String,
     pub hotkeys: Hotkeys,
     /// The first-run setup wizard was finished (F9.15). Older files lack it,
     /// so it defaults to false; the wizard opens only when there is no key either.
@@ -487,6 +489,7 @@ impl Default for Settings {
             wake_word: String::new(),
             user_names: String::new(),
             theme: "dark".into(),
+            log_level: "info".into(),
             opacity: 0.85,
             font_size: 13,
             transcript_font_size: 12,
@@ -607,6 +610,9 @@ impl Settings {
         }
         if self.answer_language.trim().is_empty() {
             errors.push("回答語言不可為空".into());
+        }
+        if !crate::logs::LOG_LEVELS.contains(&self.log_level.as_str()) {
+            errors.push(format!("不支援的日誌等級：{}", self.log_level));
         }
         if !THEMES.contains(&self.theme.as_str()) {
             errors.push(format!("不支援的主題：{}", self.theme));
@@ -923,6 +929,7 @@ mod tests {
         assert_eq!(json["captureMonitor"], "");
         assert_eq!(json["wakeWord"], "");
         assert_eq!(json["theme"], "dark");
+        assert_eq!(json["logLevel"], "info");
         assert_eq!(json["userNames"], "");
         assert_eq!(json["fontSize"], 13);
         assert_eq!(json["anthropicWorkspaceId"], "");

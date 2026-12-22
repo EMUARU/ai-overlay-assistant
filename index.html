@@ -403,7 +403,7 @@
           </details>
 
           <details id="diagnostics">
-            <summary>診斷：延遲與用量</summary>
+            <summary>診斷：延遲、用量與日誌</summary>
             <p class="muted">最近 50 次回答各段花的時間（p50 = 一半的回答比這快，p95 = 最慢的 5% 從這裡開始）。只記數字，不記逐字稿內容。</p>
             <table id="latency-table" class="latency-table">
               <thead><tr><th>階段</th><th>次數</th><th>p50</th><th>p95</th></tr></thead>
@@ -419,6 +419,19 @@
               <button type="button" id="btn-export-diag" class="small">複製診斷資料（JSON，含顯示卡型號，不含逐字稿）</button>
               <button type="button" id="btn-clear-diag" class="small">清除量測</button>
             </div>
+            <label>日誌（只存在這台電腦，用來查問題）
+              <select name="logLevel">
+                <option value="info">一般：啟動、連線、裝置、錯誤</option>
+                <option value="debug">詳細：每句話的長度與時間也記</option>
+                <option value="error">只記警告與錯誤</option>
+                <option value="off">不記錄</option>
+              </select>
+            </label>
+            <p class="muted">不記金鑰、逐字稿、回答和截圖的內容，最多約 3 MB，滿了刪掉最舊的。</p>
+            <div class="row">
+              <button type="button" id="btn-export-log" class="small">匯出診斷資料（zip）</button>
+            </div>
+            <p class="muted">存到「下載」資料夾：日誌、延遲數字、設定（文字欄位只留字數）、版本與裝置名稱。不會自動傳給任何人，寄出前可以先打開看。</p>
           </details>
 
           <details>
