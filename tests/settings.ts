@@ -25,6 +25,7 @@ export const TEST_SETTINGS: Settings = {
   translate: false,
   translateTo: "zh-TW",
   captureMonitor: "",
+  wakeWord: "",
   userNames: "",
   opacity: 0.85,
   fontSize: 13,

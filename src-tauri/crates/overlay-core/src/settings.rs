@@ -356,6 +356,8 @@ pub struct Settings {
     /// Monitor to screenshot (`monitors::Monitor::id`); empty = the one the
     /// overlay is on (#24).
     pub capture_monitor: String,
+    /// Said into the microphone, it asks for an answer (#26); empty = off.
+    pub wake_word: String,
     /// What others call the user (separated by `、` or commas): a question that
     /// names someone else is not answered automatically (#66).
     pub user_names: String,
@@ -477,6 +479,7 @@ impl Default for Settings {
             translate: false,
             translate_to: "zh-TW".into(),
             capture_monitor: String::new(),
+            wake_word: String::new(),
             user_names: String::new(),
             opacity: 0.85,
             font_size: 13,
@@ -562,6 +565,12 @@ impl Settings {
         }
         if !(300..=5_000).contains(&self.auto_answer_delay_ms) {
             errors.push("自動回答等待時間必須介於 300 與 5000 毫秒之間".into());
+        }
+        // Shorter words come up by chance in normal speech.
+        let spoken = self.wake_word.chars().filter(|c| c.is_alphanumeric()).count();
+        let min = if self.wake_word.is_ascii() { 4 } else { 3 };
+        if !self.wake_word.trim().is_empty() && !(min..=20).contains(&spoken) {
+            errors.push("喚醒詞要 3–20 個字（英文至少 4 個字母）".into());
         }
         if self.user_names.chars().count() > 200 {
             errors.push("你的名字最多 200 字".into());
@@ -833,6 +842,25 @@ mod tests {
     }
 
     #[test]
+    fn wake_word_is_off_or_long_enough() {
+        for (word, ok) in [
+            ("", true),
+            ("小幫手", true),
+            ("Hey Nova", true),
+            ("助理", false),
+            ("ok", false),
+            ("，。！", false),
+            (&"字".repeat(21), false),
+        ] {
+            let s = Settings {
+                wake_word: word.into(),
+                ..Settings::default()
+            };
+            assert_eq!(s.validate().is_ok(), ok, "{word}");
+        }
+    }
+
+    #[test]
     fn only_known_translation_languages_are_accepted() {
         for lang in TRANSLATE_LANGUAGES {
             let s = Settings {
@@ -863,6 +891,7 @@ mod tests {
         assert_eq!(json["translate"], false);
         assert_eq!(json["translateTo"], "zh-TW");
         assert_eq!(json["captureMonitor"], "");
+        assert_eq!(json["wakeWord"], "");
         assert_eq!(json["userNames"], "");
         assert_eq!(json["fontSize"], 13);
         assert_eq!(json["anthropicWorkspaceId"], "");

@@ -20,6 +20,7 @@ import { cited, reportSources, sourceLabel, splitSources } from "./sources";
 import { summarize } from "./status";
 import { SPEAKER_LABEL, TranscriptStore } from "./transcript";
 import { Translator } from "./translate";
+import { WakeWord } from "./wakeWord";
 import {
   DEFAULT_SENSITIVITY,
   gainOf,
@@ -174,6 +175,7 @@ export class App {
   private answerCoding = false;
   readonly wizard: SetupWizard;
   private readonly translator: Translator;
+  private readonly wake = new WakeWord();
   readonly knowledge: KnowledgePanel;
   readonly mock: MockInterview;
   /** End-to-end latency of answers (#36, settings → 診斷). */
@@ -273,15 +275,16 @@ export class App {
     this.bindDom();
 
     await Promise.all([
-      b.on<TranscriptPayload>("transcript", (p) => {
+      b.on<TranscriptPayload>("transcript", (heard) => {
         // A practice is not a meeting: its words stay out of the transcript,
         // also the last ones, which arrive after it has ended (#19).
-        if (p.practice) {
+        if (heard.practice) {
           this.lastTranscriptAt = Date.now();
           if (this.loadingBanner) this.hideBanner();
-          this.mock.onTranscript(p);
+          this.mock.onTranscript(heard);
           return;
         }
+        const { payload: p, called } = this.wake.hear(heard);
         this.store.apply(p);
         if (p.isFinal && p.speaker === "them" && p.text.trim() && !this.wizard.isOpen) {
           this.translator.add(this.store.lastFinalLine("them")!.id);
@@ -299,6 +302,7 @@ export class App {
         if (this.listening && !this.wizard.isOpen && !this.mock.isOpen) {
           if (p.speaker === "them") void this.assistant.warm(this.settings);
           this.auto.onTranscript(p);
+          if (called) this.onHotkey("assist");
         }
         this.wizard.onTranscript(p);
       }),
@@ -917,6 +921,7 @@ export class App {
 
   private applyAuto(s: Settings): void {
     this.auto.enabled = s.autoAnswer;
+    this.wake.setWord(s.wakeWord);
     this.auto.setDelay(s.autoAnswerDelayMs);
     this.auto.setJudging({
       names: parseNames(s.userNames),
@@ -2010,6 +2015,7 @@ export class App {
       "llmEffort",
       "answerLanguage",
       "translateTo",
+      "wakeWord",
       "userNames",
       "userContext",
       "proxy",
@@ -2166,6 +2172,7 @@ export class App {
       translate: this.field("translate").checked,
       translateTo: this.field("translateTo").value,
       captureMonitor: this.field("captureMonitor").value,
+      wakeWord: this.field("wakeWord").value.trim(),
       fontSize: Number(this.field("fontSize").value),
       transcriptFontSize: Number(this.field("transcriptFontSize").value),
       proxy: this.field("proxy").value.trim(),

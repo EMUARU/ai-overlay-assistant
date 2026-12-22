@@ -26,6 +26,7 @@ const settings: Settings = {
   translate: false,
   translateTo: "zh-TW",
   captureMonitor: "",
+  wakeWord: "",
   userNames: "",
   opacity: 0.85,
   fontSize: 13,
