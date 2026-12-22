@@ -1,0 +1,31 @@
+[package]
+name = "overlay-core-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+license = "PolyForm-Noncommercial-1.0.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+serde_json = "1"
+overlay-core = { path = ".." }
+
+# Its own workspace: cargo-fuzz needs a nightly compiler, the app does not.
+[workspace]
+
+[[bin]]
+name = "deepgram_message"
+path = "fuzz_targets/deepgram_message.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "settings"
+path = "fuzz_targets/settings.rs"
+test = false
+doc = false
+bench = false

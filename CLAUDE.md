@@ -36,7 +36,7 @@ index.html, src/              frontend (Vite + TS, no framework)
   compact.ts                  compact mode: first line of the answer + status light
   markdown.ts                 marked + DOMPurify (model output is untrusted)
   api.ts                      Backend interface over Tauri invoke/listen (faked in tests)
-tests/                        vitest (jsdom for DOM tests)
+tests/                        vitest (jsdom for DOM tests); properties.test.ts = random input (fast-check)
 scripts/release.ts            version check + changelog notes (CI and release.yml)
 docs/                         SPEC.md, DEVELOPMENT.md (process), adr/ (design decisions)
 src-tauri/
@@ -59,6 +59,8 @@ src-tauri/
     mirror.rs                 hide the window while the display is duplicated to a projector
     monitors.rs               which monitor to screenshot (overlay's or the chosen one)
     window_state.rs           remember window position / size, re-place on a monitor that still exists
+    tests/properties.rs       random input (proptest)
+    fuzz/                     cargo-fuzz targets (own workspace, nightly; CI job on ubuntu)
   src/                        Tauri app (thin glue, Windows-only device code behind cfg(windows))
     lib.rs                    state, commands, hotkeys, tray, window behaviour
     audio.rs                  cpal capture: WASAPI loopback (system audio) and mic

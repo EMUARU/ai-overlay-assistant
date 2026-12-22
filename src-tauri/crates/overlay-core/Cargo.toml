@@ -38,3 +38,4 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2-zli
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
 tempfile = "3"
 hound = "3"
+proptest = { version = "1", default-features = false, features = ["std"] }

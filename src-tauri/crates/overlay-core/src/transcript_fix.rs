@@ -59,6 +59,18 @@ fn run_of(chars: &[char], i: usize, len: usize) -> (usize, usize) {
 /// Keep one copy of any phrase that repeats [`LOOP_REPEATS`] or more times
 /// in a row (three copies of a single character are kept: "哈哈哈").
 pub fn collapse_repeats(text: &str) -> String {
+    let mut text = collapse_once(text);
+    loop {
+        // What is left can form a loop with its new neighbour.
+        let next = collapse_once(&text);
+        if next.len() == text.len() {
+            return text;
+        }
+        text = next;
+    }
+}
+
+fn collapse_once(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
@@ -208,6 +220,12 @@ pub fn tidy(text: &str, stt_language: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_loop_left_by_removing_another_goes_too() {
+        let once = collapse_repeats("ok ok ok kkkkk");
+        assert_eq!(collapse_repeats(&once), once);
+    }
 
     #[test]
     fn collapses_decoder_loops() {

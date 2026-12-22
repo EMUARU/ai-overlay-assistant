@@ -145,13 +145,14 @@ cd src-tauri && cargo fmt --all && cargo clippy --workspace --all-targets -- -D 
 
 ## 7. 持續整合（CI，`.github/workflows/ci.yml`）
 
-每個 PR 和每次推到 `main` 都在 `windows-latest` 上自動跑 4 個平行工作：
+每個 PR 和每次推到 `main` 都在 `windows-latest` （標明的例外）上自動跑 6 個平行工作：
 
 | 工作 | 內容 |
 |---|---|
 | frontend | `npm ci`、型別檢查、vitest、Vite 建置 |
 | rust-lint | `cargo fmt --check`、`cargo clippy -D warnings`（含 Whisper GPU 版） |
 | rust-test | `cargo test --workspace --features vulkan`、Whisper 端到端與速度比較（無 GPU，驗證 CPU 退回）、模型雜湊驗證（需網路） |
+| fuzz | ubuntu：把亂數輸入餵給 Deepgram 訊息與設定檔的解析，各 60 秒。本機：`cd src-tauri/crates/overlay-core && cargo +nightly fuzz run settings fuzz/corpus/settings fuzz/seeds/settings` |
 | package | `tauri build` 產出 NSIS 安裝檔（附 Vulkan loader）、靜默安裝後對安裝好的程式做冒煙測試、上傳 `installer` |
 | coverage | （Ubuntu）前端 vitest 與 Rust `overlay-core` 的測試覆蓋率，寫在執行摘要 |
 
