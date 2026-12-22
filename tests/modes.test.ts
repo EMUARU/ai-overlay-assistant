@@ -4,9 +4,9 @@ import { TEST_SETTINGS } from "./settings";
 
 describe("modes (UX §9.3)", () => {
   it("defaults follow the mode table", () => {
-    expect(modeDefaults("meeting")).toEqual({ autoAnswer: false, attachScreen: true, transcriptExpanded: true });
+    expect(modeDefaults("meeting")).toEqual({ answerLength: "standard", autoAnswer: false, attachScreen: true, transcriptExpanded: true });
     for (const p of ["interview", "coding", "sales", "custom"] as const) {
-      expect(modeDefaults(p)).toEqual({ autoAnswer: true, attachScreen: true, transcriptExpanded: false });
+      expect(modeDefaults(p)).toEqual({ answerLength: "standard", autoAnswer: true, attachScreen: true, transcriptExpanded: false });
     }
   });
 

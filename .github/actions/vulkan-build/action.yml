@@ -19,6 +19,10 @@ runs:
     - name: Install Vulkan SDK (GPU Whisper)
       uses: jakoch/install-vulkan-sdk-action@v1
       with:
+        # Pinned: the cached CMake build of whisper.cpp stores the SDK's path, so
+        # a new SDK over an old cache fails to generate. When changing this, also
+        # change the rust-cache prefix-key in ci.yml and release.yml.
+        vulkan_version: 1.4.363.1
         install_runtime: true
         cache: true
 

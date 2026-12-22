@@ -34,6 +34,9 @@ pub struct AppState {
     /// Shortcut id -> action, for the global shortcut handler.
     shortcuts: Mutex<HashMap<u32, HotkeyAction>>,
     session: Mutex<Option<listening::Session>>,
+    /// Whether `session` is set, changed under its lock. For the main thread:
+    /// the lock itself is held for seconds while a Whisper model loads.
+    listening: AtomicBool,
     /// Meter-only capture of the setup wizard's device step.
     meter: Mutex<Vec<audio::CaptureHandle>>,
     whisper_cache: listening::WhisperCache,
@@ -45,9 +48,12 @@ pub struct AppState {
     pub(crate) frontend_ready: AtomicBool,
     /// Hotkeys another program holds (they are skipped), for the UI.
     hotkey_warning: Mutex<Option<String>>,
+    /// All global hotkeys are off while a hotkey field in Settings is being
+    /// recorded, so pressing a combo records it instead of running it.
+    hotkeys_suspended: AtomicBool,
     /// Set when the settings file was corrupt and moved aside at startup.
     settings_backup: Mutex<Option<PathBuf>>,
-    /// Hotkeys moved to the UX §9.2a scheme at this start (shown once).
+    /// Default hotkeys moved to a newer scheme at this start (shown once).
     hotkeys_migrated: bool,
     /// Tray menu checkbox mirroring the stealth setting.
     stealth_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
@@ -294,41 +300,51 @@ fn start_listening_inner(app: &AppHandle) -> Result<(), String> {
         &state.whisper_cache,
         &state.tunings,
     ) {
-        Ok(s) => *session = Some(s),
+        Ok(s) => {
+            *session = Some(s);
+            state.listening.store(true, Ordering::SeqCst);
+        }
         Err(e) => {
             let _ = app.emit("listening", false);
             return Err(e);
         }
     }
     drop(session);
-    // Meeting hotkeys exist only while listening (UX §9.2a).
-    // Meeting keys are registered only now: a taken one is reported now (F2.6).
-    if let Ok(Some(warning)) = register_hotkeys(app, &settings, true) {
-        let _ = app.emit("app-error", warning);
-    }
-    let _ = app.emit("listening", true);
+    listening_changed(app);
     Ok(())
+}
+
+/// Bring the hotkeys (meeting ones exist only while listening, UX §9.2a) and
+/// the UI in step with the listening state. Both read the state on the main
+/// thread, so when a start and a stop overlap, the last one to run is right.
+fn listening_changed(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let state = handle.state::<AppState>();
+        let on = state.listening.load(Ordering::SeqCst);
+        // Meeting keys are registered only now: a taken one is reported now (F2.6).
+        if let (Ok(Some(warning)), true) = (refresh_hotkeys(&handle), on) {
+            let _ = handle.emit("app-error", warning);
+        }
+        // Its hotkey is gone, so click-through must not stay on (UX §9.2a).
+        if !on && state.click_through.load(Ordering::SeqCst) {
+            let _ = apply_click_through(&handle, false);
+        }
+        let _ = handle.emit("listening", on);
+    });
 }
 
 fn stop_listening_inner(app: &AppHandle) {
     let state = app.state::<AppState>();
-    let old = state.session.lock().ok().and_then(|mut s| s.take());
+    let old = state.session.lock().ok().and_then(|mut s| {
+        state.listening.store(false, Ordering::SeqCst);
+        s.take()
+    });
     if old.is_some() {
         // Dropping joins the capture threads; engines finish asynchronously.
         drop(old);
-        if let Ok(settings) = state.settings.lock().map(|s| s.clone()) {
-            let _ = register_hotkeys(app, &settings, false);
-        }
-        // Its hotkey is gone now, so click-through must not stay on (UX §9.2a).
-        if state.click_through.load(Ordering::SeqCst) {
-            let _ = apply_click_through(app, false);
-        }
-        let _ = app.emit("listening", false);
+        listening_changed(app);
     }
-}
-
-fn is_listening(state: &AppState) -> bool {
-    state.session.lock().map(|s| s.is_some()).unwrap_or(false)
 }
 
 fn stop_level_test_inner(state: &AppState) {
@@ -418,7 +434,11 @@ fn toggle_listening(app: &AppHandle) {
 fn on_hotkey(app: &AppHandle, action: HotkeyAction) {
     match action {
         HotkeyAction::ToggleOverlay => toggle_overlay(app),
-        HotkeyAction::Assist | HotkeyAction::Summary | HotkeyAction::Followup => {
+        HotkeyAction::Assist
+        | HotkeyAction::Summary
+        | HotkeyAction::Followup
+        | HotkeyAction::Shorter
+        | HotkeyAction::Longer => {
             show_overlay(app, false);
             let _ = app.emit("hotkey", action);
         }
@@ -444,23 +464,62 @@ fn on_hotkey(app: &AppHandle, action: HotkeyAction) {
     }
 }
 
+/// Register the hotkeys for the current settings (see `register_hotkeys`).
+/// Main thread only.
+fn refresh_hotkeys(app: &AppHandle) -> Result<Option<String>, String> {
+    let settings = app
+        .state::<AppState>()
+        .settings
+        .lock()
+        .map_err(|_| "狀態鎖定失敗")?
+        .clone();
+    register_hotkeys(app, &settings)
+}
+
+/// Main thread only (sync commands, the hotkey handler and the tray run
+/// there; from other threads use `run_on_main_thread`). That is what keeps
+/// read state -> unregister -> register from interleaving. Do not add a lock
+/// instead: off the main thread the global-shortcut plugin blocks until the
+/// main thread has run each call, so a lock held across it can freeze the app.
+///
 /// Register the hotkeys for the current state: "only while listening" keys
 /// only while listening (UX §9.2a), so other programs get them back.
 /// Err only when they don't parse; a combo another program holds is skipped
 /// (the rest still work) and reported in the Ok value.
-fn register_hotkeys(app: &AppHandle, settings: &Settings, listening: bool) -> Result<Option<String>, String> {
+fn register_hotkeys(app: &AppHandle, settings: &Settings) -> Result<Option<String>, String> {
     let parsed = hotkeys::parse_all(&settings.hotkeys).map_err(|e| e.join("；"))?;
-    let active = hotkeys::active(settings, &parsed, listening);
-    let gs = app.global_shortcut();
     let state = app.state::<AppState>();
+    let active = if state.hotkeys_suspended.load(Ordering::SeqCst) {
+        Vec::new()
+    } else {
+        hotkeys::active(settings, &parsed, state.listening.load(Ordering::SeqCst))
+    };
+    let gs = app.global_shortcut();
     let _ = gs.unregister_all();
-    let (map, warning) = hotkeys::register_each(&settings.hotkeys, &active, |s| gs.register(s));
+    let (mut map, warning) = hotkeys::register_each(&settings.hotkeys, &active, |s| gs.register(s));
+    // Extras: when one is taken, the action's own key still works, so say nothing.
+    for (action, shortcut) in hotkeys::numpad_extras(&parsed, &active) {
+        if gs.register(shortcut).is_ok() {
+            map.insert(shortcut.id(), action);
+        }
+    }
     *state.shortcuts.lock().map_err(|_| "狀態鎖定失敗")? = map;
     *state.hotkey_warning.lock().map_err(|_| "狀態鎖定失敗")? = warning.clone();
     Ok(warning)
 }
 
 // ---- commands ------------------------------------------------------------------
+
+/// Settings: a hotkey field got (true) or lost (false) focus. While true no
+/// global hotkey is registered, so the field receives the keys (#65 review:
+/// recording Ctrl+Shift+Alt+… while listening ran the action instead).
+#[tauri::command]
+fn set_hotkeys_suspended(app: AppHandle, state: State<AppState>, suspended: bool) -> Result<(), String> {
+    if state.hotkeys_suspended.swap(suspended, Ordering::SeqCst) == suspended {
+        return Ok(());
+    }
+    refresh_hotkeys(&app).map(|_| ())
+}
 
 #[tauri::command]
 fn get_settings(state: State<AppState>) -> Result<Settings, String> {
@@ -478,17 +537,15 @@ fn save_settings(
     hotkeys::parse_all(&settings.hotkeys).map_err(|e| e.join("；"))?;
     let old = state.settings.lock().map_err(|_| "狀態鎖定失敗")?.clone();
     settings::save(&state.settings_path, &settings).map_err(|e| e.to_string())?;
+    *state.settings.lock().map_err(|_| "狀態鎖定失敗")? = settings.clone();
     // Parsing was checked above, so only a taken combo can be reported. The UI
     // shows it from the return value (an event would be cleared by the form).
     let warning =
         if old.hotkeys != settings.hotkeys || old.hotkeys_listening_only != settings.hotkeys_listening_only {
-            register_hotkeys(&app, &settings, is_listening(&state))
-                .ok()
-                .flatten()
+            refresh_hotkeys(&app).ok().flatten()
         } else {
             None
         };
-    *state.settings.lock().map_err(|_| "狀態鎖定失敗")? = settings.clone();
     // Gain and sensitivity apply at once, also to a running session.
     state.tunings.apply(&settings);
     if old.stealth != settings.stealth {
@@ -779,6 +836,7 @@ pub fn run() {
                 models_dir: data_dir.join("models"),
                 shortcuts: Mutex::new(HashMap::new()),
                 session: Mutex::new(None),
+                listening: AtomicBool::new(false),
                 meter: Mutex::new(Vec::new()),
                 whisper_cache: Default::default(),
                 tunings,
@@ -787,6 +845,7 @@ pub fn run() {
                 downloading: AtomicBool::new(false),
                 frontend_ready: AtomicBool::new(false),
                 hotkey_warning: Mutex::new(None),
+                hotkeys_suspended: AtomicBool::new(false),
                 settings_backup: Mutex::new(loaded.backup),
                 hotkeys_migrated: loaded.hotkeys_migrated,
                 stealth_item: Mutex::new(None),
@@ -828,10 +887,10 @@ pub fn run() {
 
             let handle = app.handle().clone();
             // A taken combo is kept in `hotkey_warning` and shown once the UI is up.
-            if let Err(e) = register_hotkeys(&handle, &startup_settings, false) {
+            if let Err(e) = register_hotkeys(&handle, &startup_settings) {
                 // Unparsable (hand-edited file): fall back to the defaults.
                 eprintln!("hotkeys from settings failed ({e}); using defaults");
-                let _ = register_hotkeys(&handle, &Settings::default(), false);
+                let _ = register_hotkeys(&handle, &Settings::default());
             }
 
             // contentProtected is on in tauri.conf.json (so the window is never
@@ -851,6 +910,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_settings,
             save_settings,
+            set_hotkeys_suspended,
             secret_status,
             set_secret,
             get_anthropic_key,

@@ -101,8 +101,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          # Bump when native build flags change (cached C++ objects are reused otherwise).
-          prefix-key: v2-ggml-vulkan
+          # Bump when native build flags or the Vulkan SDK change (cached C++ objects are reused otherwise).
+          prefix-key: v3-vulkan-1.4.363.1
 
       - name: Vulkan build setup (short path, SDK, loader)
         uses: ./.github/actions/vulkan-build
@@ -129,8 +129,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          # Bump when native build flags change (cached C++ objects are reused otherwise).
-          prefix-key: v2-ggml-vulkan
+          # Bump when native build flags or the Vulkan SDK change (cached C++ objects are reused otherwise).
+          prefix-key: v3-vulkan-1.4.363.1
 
       - name: Vulkan build setup (short path, SDK, loader)
         uses: ./.github/actions/vulkan-build
@@ -189,8 +189,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          # Bump when native build flags change (cached C++ objects are reused otherwise).
-          prefix-key: v2-ggml-vulkan
+          # Bump when native build flags or the Vulkan SDK change (cached C++ objects are reused otherwise).
+          prefix-key: v3-vulkan-1.4.363.1
 
       - name: Vulkan build setup (short path, SDK, loader)
         uses: ./.github/actions/vulkan-build

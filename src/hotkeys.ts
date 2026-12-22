@@ -23,6 +23,8 @@ export const HOTKEY_LABELS: Record<HotkeyAction, string> = {
   toggleListening: "開始 / 停止聆聽",
   toggleOverlay: "顯示 / 隱藏視窗",
   toggleStealth: "隱身開 / 關",
+  shorter: "上一個回答改短",
+  longer: "上一個回答展開",
 };
 
 /** Same as `Hotkeys::default()` in settings.rs. */
@@ -32,8 +34,8 @@ export const DEFAULT_HOTKEYS: Hotkeys = {
   followup: "Ctrl+Shift+Alt+Q",
   scrollUp: "Ctrl+Shift+Alt+PageUp",
   scrollDown: "Ctrl+Shift+Alt+PageDown",
-  prevAnswer: "Ctrl+Shift+Alt+Comma",
-  nextAnswer: "Ctrl+Shift+Alt+Period",
+  prevAnswer: "Ctrl+Shift+Alt+9",
+  nextAnswer: "Ctrl+Shift+Alt+0",
   toggleTranscript: "Ctrl+Shift+Alt+D",
   toggleClickThrough: "Ctrl+Shift+Alt+X",
   clearSession: "Ctrl+Shift+Alt+Backspace",
@@ -44,6 +46,8 @@ export const DEFAULT_HOTKEYS: Hotkeys = {
   toggleListening: "Ctrl+Shift+Alt+A",
   toggleOverlay: "Ctrl+Shift+Alt+H",
   toggleStealth: "Ctrl+Shift+Alt+P",
+  shorter: "Ctrl+Shift+Alt+B",
+  longer: "Ctrl+Shift+Alt+E",
 };
 
 /** Always registered by default; the rest only while listening (`listening_only_by_default`). */
@@ -126,10 +130,51 @@ export function checkHotkeys(hotkeys: Hotkeys): Partial<Record<HotkeyAction, Hot
   return out;
 }
 
+/**
+ * The accelerator's key name for a key press, by Windows virtual key
+ * (`keyCode`). The backend registers virtual keys, and `code` is the key's
+ * place on a US keyboard: on AZERTY the key labelled A has the code KeyQ, on
+ * JIS the "^" key has the code Equal but is not the key registered as Equal.
+ * Falls back to `code` (IME: 229, and keys not listed here).
+ */
+export function hotkeyKey(e: Pick<KeyboardEvent, "code"> & { keyCode?: number }): string {
+  const vk = e.keyCode ?? 0;
+  if ((vk >= 48 && vk <= 57) || (vk >= 65 && vk <= 90)) return String.fromCharCode(vk);
+  return VK_NAMES[vk] ?? e.code.replace(/^(Key|Digit)(?=.$)/, "").replace(/^NumpadEnter$/, "Enter");
+}
+
+/** Virtual keys whose `code` depends on the layout or on NumLock (names as in global-hotkey's key_to_vk). */
+const VK_NAMES: Record<number, string> = {
+  13: "Enter",
+  33: "PageUp",
+  34: "PageDown",
+  35: "End",
+  36: "Home",
+  37: "ArrowLeft",
+  38: "ArrowUp",
+  39: "ArrowRight",
+  40: "ArrowDown",
+  45: "Insert",
+  46: "Delete",
+  186: "Semicolon",
+  187: "Equal",
+  188: "Comma",
+  189: "Minus",
+  190: "Period",
+  191: "Slash",
+  192: "Backquote",
+  219: "BracketLeft",
+  220: "Backslash",
+  221: "BracketRight",
+  222: "Quote",
+};
+
 /** "Ctrl+Shift+Alt+Comma" → "Ctrl+Shift+Alt+," for tooltips. */
 export function displayHotkey(combo: string): string {
   return combo
     .replace(/Comma$/, ",")
     .replace(/Period$/, ".")
+    .replace(/Minus$/, "-")
+    .replace(/Equal$/, "=")
     .replace(/Arrow(Up|Down|Left|Right)$/, (_, d: string) => ({ Up: "↑", Down: "↓", Left: "←", Right: "→" })[d] ?? d);
 }

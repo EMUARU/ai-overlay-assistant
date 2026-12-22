@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { buildSystemPrompt, buildUserContent, historyText, memoryDigest, type MemoryTurn, type TurnInput } from "./prompt";
+import { buildSystemPrompt, buildUserContent, historyText, lengthRule, memoryDigest, type MemoryTurn, type TurnInput } from "./prompt";
 import type { Settings } from "./types";
 
 /** The newest question/answer pairs sent word for word (#15). */
@@ -154,7 +154,7 @@ export class Assistant {
     let text = "";
     try {
       const client = await this.getClient();
-      const messages = this.conversation(turn);
+      const messages = this.conversation({ ...turn, lengthRule: lengthRule(settings, turn.mode) });
       const fallback = FALLBACK_MODELS.has(settings.llmModel);
       const stream = client.beta.messages.stream(
         {
@@ -187,7 +187,17 @@ export class Assistant {
       } else if (message.stop_reason === "max_tokens") {
         notice = "回答太長，已被截斷。";
       }
-      if (message.stop_reason !== "refusal" && text) {
+      if (message.stop_reason !== "refusal" && text && turn.rewrite) {
+        // A rewrite replaces the answer it rewrote, so memory keeps one
+        // version per question and never lists the rewrite instruction.
+        const target = turn.rewrite.answer;
+        for (let i = this.history.length - 1; i >= 0; i--) {
+          if (target.startsWith(this.history[i].answer)) {
+            this.history[i] = { ...this.history[i], answer: text };
+            break;
+          }
+        }
+      } else if (message.stop_reason !== "refusal" && text) {
         this.history.push({ user: historyText(turn), answer: text });
         if (this.history.length > MAX_MEMORY_TURNS) this.history = this.history.slice(-MAX_MEMORY_TURNS);
       }

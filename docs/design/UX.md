@@ -636,7 +636,8 @@ graph TD
 | 摘要 | `Ctrl+Shift+Alt+S` | Summary | 聆聽中 |
 | 反問 | `Ctrl+Shift+Alt+Q` | Question | 聆聽中 |
 | 回答往上 / 往下捲 | `Ctrl+Shift+Alt+PageUp` / `PageDown` | 翻頁 | 聆聽中 |
-| 上一則 / 下一則回答 | `Ctrl+Shift+Alt+,` / `.` | 鍵帽上的 `<` `>` | 聆聽中 |
+| 上一則 / 下一則回答 | `Ctrl+Shift+Alt+9` / `0` | 左右相鄰：左 = 上一則 | 聆聽中 |
+| 上一個回答改短 / 展開（#65） | `Ctrl+Shift+Alt+B` / `E`（數字鍵盤 `-` / `+` 也可以） | Brief / Expand | 聆聽中 |
 | 逐字稿展開 / 收回 | `Ctrl+Shift+Alt+D` | Dialogue | 聆聽中 |
 | 滑鼠穿透 | `Ctrl+Shift+Alt+X` | | 聆聽中（停止聆聽時自動關閉穿透） |
 | 清除 | `Ctrl+Shift+Alt+Backspace` | 刪除 | 聆聽中 |
@@ -658,7 +659,7 @@ graph TD
 | Zoom | 無（Zoom 用 `Alt+字母`） | |
 | Office | 無（Office 鍵是 `Ctrl+Shift+Alt+Win+字母`，多一個 Win，不同組合） | |
 
-所以預設只用 Enter、S、Q、D、X、M、A、H、P、Backspace、PageUp/PageDown、`,`、`.`，都不在表上。唯一已知衝突是移動視窗的方向鍵（JetBrains、Teams），列進 §5.1 已知衝突表，設定頁標黃；它只在聆聽中有效。Intel 顯示卡的旋轉螢幕是 `Ctrl+Alt+方向鍵`，修飾鍵不同理論上不衝突，但沒有官方鍵表可查，列入實機 QA（開著 Intel Graphics Command Center 測方向鍵）。
+所以預設只用 Enter、S、Q、D、X、M、A、H、P、B、E、9、0、Backspace、PageUp/PageDown，都不在表上（B、E、9、0 於 2026-12-22 對照三份官方表）。不用標點鍵：它們的位置與代碼隨鍵盤配置改變（SPEC F2.7）。唯一已知衝突是移動視窗的方向鍵（JetBrains、Teams），列進 §5.1 已知衝突表，設定頁標黃；它只在聆聽中有效。Intel 顯示卡的旋轉螢幕是 `Ctrl+Alt+方向鍵`，修飾鍵不同理論上不衝突，但沒有官方鍵表可查，列入實機 QA（開著 Intel Graphics Command Center 測方向鍵）。
 
 **AltGr**：Windows 把 `Ctrl+Alt` 當成 AltGr，所以德文、波蘭文等有 AltGr 的鍵盤配置上，`Ctrl+Shift+Alt+字母` 等於 `AltGr+Shift+字母`，有些會打出字元。美式與注音鍵盤沒有這個問題；其他配置可在設定頁改鍵。
 
@@ -675,7 +676,7 @@ graph TD
 ### 9.2b 文字框怎麼控制
 
 - **逐字稿框**：預設只顯示最新一兩行（一般會議模式預設展開）。點標題 ▾ 或按 `Ctrl+Shift+Alt+D` 展開成完整逐字稿，再按一次收回；記在該模式。
-- **回答框**：佔剩下的全部空間，不能關、不能收。太長時用滾輪或 `Ctrl+Shift+Alt+PageUp/PageDown` 捲；`Ctrl+Shift+Alt+,` / `.` 看上一則 / 下一則。
+- **回答框**：佔剩下的全部空間，不能關、不能收。太長時用滾輪或 `Ctrl+Shift+Alt+PageUp/PageDown` 捲；`Ctrl+Shift+Alt+9` / `0` 看上一則 / 下一則。
 - **程式碼**：沒有獨立的框，直接在回答裡，每段一個「複製」。
 - 沒有各框的拖拉調大小、關閉、叫回、版面選單；整個視窗拖邊框調大小一次，之後記住。字體大小在 ⚙ 設定（另有 `Ctrl+滾輪`），透明度在 ⚙。
 - 畫面真的不夠時用精簡模式（`Ctrl+Shift+Alt+M`，#17），只剩一行回答。

@@ -33,6 +33,6 @@ export const TEST_SETTINGS: Settings = {
   setupCompleted: false,
   hotkeys: { ...DEFAULT_HOTKEYS },
   hotkeysListeningOnly: {},
-  hotkeyScheme: 2,
+  hotkeyScheme: 3,
   modeOverrides: {},
 };

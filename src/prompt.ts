@@ -1,5 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import type { Mode, PromptPreset, Screenshot, Settings } from "./types";
+import { modeState } from "./modes";
+import type { AnswerLength, Mode, PromptPreset, Screenshot, Settings } from "./types";
 
 export const MODE_LABEL: Record<Mode, string> = {
   assist: "回答",
@@ -17,7 +18,13 @@ const MODE_TASK: Record<Exclude<Mode, "ask">, string> = {
     "3. 逐字稿裡沒有新的問題、只有畫面上的題目時，就解畫面上的題目：空的函式本體、TODO 或註解寫著題目，就寫出完整可執行的程式碼；" +
       "畫面上已經有使用者寫好的程式，就指出哪裡錯並只給要改的行。",
   ].join("\n"),
-  summary: "整理到目前為止的對話重點：討論了什麼、做了哪些決定、待辦事項（誰、做什麼、何時）。",
+  // #65: what I may have missed first, then the whole meeting; to-dos last (replaces #23).
+  summary: [
+    "整理對話給我：",
+    "1. **最近幾分鐘**（我可能沒聽到的部分）：2–3 點，最新的在最後。",
+    "2. **整場重點**：討論了什麼、做了哪些決定。",
+    "3. **待辦事項**放在最後，用 Markdown 勾選清單，一項一行：`- [ ] 負責人：事項（期限）`；沒提到負責人或期限就省略那部分；沒有待辦就省略這一段。",
+  ].join("\n"),
   followup: "建議我接下來可以問對方的 3 個好問題，每個附一句為什麼要問。",
 };
 
@@ -107,9 +114,86 @@ export const PRESETS: Record<PromptPreset, PresetInfo> = {
   },
 };
 
+/** Extra rule per answer length (#65); standard keeps the mode's format as written. */
+export const LENGTH_RULE: Record<AnswerLength, string> = {
+  // Positioning G1 "cue card" (草 approved 2026-12-07). Not used in the
+  // technical-interview mode, whose sectioned layout needs its headings.
+  short: [
+    "回答長度：短（提詞卡）。這一題不用系統提示裡的回答格式，改成：",
+    "- 第一行是 3–6 個口語關鍵詞，或一句短句（粗體），讓我看一眼就講得出口。",
+    "- 下面最多 2 點。",
+    "- 全篇口說體：短句，每句 25 字內；沒有開場白；不用「此外」「綜上所述」「首先」這類書面連接詞；不加小標題。",
+  ].join("\n"),
+  standard: "",
+  long: "回答長度：長。在原本的格式之後展開：步驟、具體例子、取捨或替代做法，總長 400 字內；第一行仍然是可以直接說出口的答案。",
+};
+
+/** Typed in the question box: rewrite the last answer instead of asking (#65). */
+const SHORTER_TYPED = /^(說|講)?(再)?(短|簡短|精簡|簡單)一?點(好嗎|好不好)?[。！!？?]?$|^shorter$/i;
+const LONGER_TYPED = /^(說|講)?(再)?(詳細|長|展開|多說)一?點(好嗎|好不好)?[。！!？?]?$|^(展開|more detail|longer)$/i;
+
+export function rewriteRequest(typed: string): "shorter" | "longer" | null {
+  const t = typed.trim();
+  if (SHORTER_TYPED.test(t)) return "shorter";
+  if (LONGER_TYPED.test(t)) return "longer";
+  return null;
+}
+
+export type RewriteDirection = "shorter" | "longer";
+
+/** Rewrite one shown answer (#65): the target goes in the request itself. */
+export interface RewriteTarget {
+  direction: RewriteDirection;
+  /** The answer being rewritten, as shown. */
+  answer: string;
+  /** What it answered (its log label), for context. */
+  label: string;
+  /** Technical-interview layout: keep the section headings. */
+  coding: boolean;
+}
+
+export const REWRITE_TASK: Record<RewriteDirection, string> = {
+  shorter: "把 <answer> 裡的回答改短：同一題、同樣的格式，只留第一行可以直接說出口的一句和最關鍵的 1–2 點，總長 60 字內。",
+  longer: "把 <answer> 裡的回答展開：同一題、同樣的格式，第一行不變，再補上步驟、具體例子與取捨，總長 400 字內。",
+};
+/** Technical-interview answers keep their sections (UX §9.2c) when rewritten. */
+export const REWRITE_TASK_CODING: Record<RewriteDirection, string> = {
+  shorter: "把 <answer> 裡的技術面試回答改短：小標題一字不改；思路只留粗體那一句，程式碼完整保留，複雜度一行，測試只留一個邊界案例。",
+  longer: "把 <answer> 裡的技術面試回答展開：小標題一字不改；思路可以多 2 條，程式碼加關鍵註解，複雜度說明理由，測試補到 3–4 個。",
+};
+
+function rewriteTask(r: RewriteTarget): string {
+  const how = (r.coding ? REWRITE_TASK_CODING : REWRITE_TASK)[r.direction];
+  return [
+    how,
+    "只根據 <answer> 和原本的題目重寫，不要改答逐字稿裡更新的問題；不要說「好的」或解釋你改了什麼。",
+    `原本的題目：${r.label}`,
+    "<answer>",
+    r.answer.trim(),
+    "</answer>",
+  ].join("\n");
+}
+
+/**
+ * The length rule for this turn (#65): only for answering questions (回答,
+ * auto answers, typed questions), never for 摘要 / 反問, which keep their own
+ * formats. Sent with the turn, so the system prompt stays the same across
+ * lengths (cacheable). The cue card is skipped in the technical-interview
+ * mode, whose sectioned layout needs its headings.
+ */
+export function lengthRule(
+  s: Pick<Settings, "promptPreset"> & Partial<Pick<Settings, "modeOverrides">>,
+  mode: Mode,
+): string {
+  if (mode !== "assist" && mode !== "ask") return "";
+  const length = modeState({ promptPreset: s.promptPreset, modeOverrides: s.modeOverrides ?? {} }).answerLength;
+  if (length === "short" && s.promptPreset === "coding") return "";
+  return LENGTH_RULE[length];
+}
+
 /** Stable system prompt: same bytes for a whole session, so it can be cached. */
 export function buildSystemPrompt(
-  s: Pick<Settings, "answerLanguage" | "userContext" | "promptPreset" | "customPrompt">,
+  s: Pick<Settings, "answerLanguage" | "userContext" | "promptPreset" | "customPrompt"> & Partial<Pick<Settings, "modeOverrides">>,
 ): string {
   const preset = PRESETS[s.promptPreset] ?? PRESETS.interview;
   const parts = [
@@ -158,6 +242,10 @@ export interface TurnInput {
   screenshot?: Screenshot | null;
   /** What the other side said last, kept in memory when there is no typed question. */
   asked?: string;
+  /** Answer-length rule for this turn (`lengthRule`). */
+  lengthRule?: string;
+  /** Rewrite a shown answer instead of answering (#65). */
+  rewrite?: RewriteTarget;
 }
 
 /** A finished question/answer pair kept for the rest of the session (#15). */
@@ -180,12 +268,14 @@ export function answerGist(answer: string, max = DIGEST_ANSWER_CHARS): string {
   const cut = (text: string) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
   let inCode = false;
   let firstHeading = "";
+  let sawTable = false;
   for (const raw of answer.split("\n")) {
     const line = raw.trim();
     if (line.startsWith("```")) {
       inCode = !inCode;
       continue;
     }
+    if (line.startsWith("|")) sawTable ||= !inCode;
     if (inCode || !line || /^#{1,6}\s/.test(line) || line.startsWith(">") || line.startsWith("|")) continue;
     // A bold sub-heading alone on its line (maybe with a note in brackets) has no content yet.
     const heading = /^\*\*([^*]+)\*\*\s*([（(][^）)]*[）)])?\s*[:：]?$/.exec(line);
@@ -197,7 +287,7 @@ export function answerGist(answer: string, max = DIGEST_ANSWER_CHARS): string {
     if (!text) continue;
     return cut(text);
   }
-  return firstHeading ? cut(firstHeading) : "（程式碼）";
+  return firstHeading ? cut(firstHeading) : sawTable ? "（表格）" : "（程式碼）";
 }
 
 /**
@@ -230,10 +320,12 @@ export function buildUserContent(t: TurnInput, digest = ""): Anthropic.Beta.Beta
   }
   const transcript = t.transcript.trim() || "（目前沒有逐字稿）";
   const question = t.question?.trim();
-  const task =
-    t.mode === "ask"
+  const base = t.rewrite
+    ? rewriteTask(t.rewrite)
+    : t.mode === "ask"
       ? (question ?? "")
       : MODE_TASK[t.mode] + (question ? `\n\n補充：${question}` : "");
+  const task = t.lengthRule && !t.rewrite ? `${base}\n\n${t.lengthRule}` : base;
   const earlier = digest ? `<earlier_answers>\n本場更早的問答（只有要點）：\n${digest}\n</earlier_answers>\n\n` : "";
   blocks.push({
     type: "text",

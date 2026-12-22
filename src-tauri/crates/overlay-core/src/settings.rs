@@ -48,6 +48,8 @@ pub enum WhisperModel {
 }
 
 /// Global hotkeys (UX §9.2a): all `Ctrl+Shift+Alt` + one mnemonic key.
+/// Defaults use no punctuation keys: which key that is differs between
+/// keyboard layouts (on JIS, "Equal" is the ";" key).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Hotkeys {
@@ -68,6 +70,8 @@ pub struct Hotkeys {
     pub toggle_listening: String,
     pub toggle_overlay: String,
     pub toggle_stealth: String,
+    pub shorter: String,
+    pub longer: String,
 }
 
 impl Default for Hotkeys {
@@ -78,8 +82,9 @@ impl Default for Hotkeys {
             followup: "Ctrl+Shift+Alt+Q".into(),
             scroll_up: "Ctrl+Shift+Alt+PageUp".into(),
             scroll_down: "Ctrl+Shift+Alt+PageDown".into(),
-            prev_answer: "Ctrl+Shift+Alt+Comma".into(),
-            next_answer: "Ctrl+Shift+Alt+Period".into(),
+            // Side by side on every layout; punctuation keys are not.
+            prev_answer: "Ctrl+Shift+Alt+9".into(),
+            next_answer: "Ctrl+Shift+Alt+0".into(),
             toggle_transcript: "Ctrl+Shift+Alt+D".into(),
             toggle_click_through: "Ctrl+Shift+Alt+X".into(),
             clear_session: "Ctrl+Shift+Alt+Backspace".into(),
@@ -90,6 +95,10 @@ impl Default for Hotkeys {
             toggle_listening: "Ctrl+Shift+Alt+A".into(),
             toggle_overlay: "Ctrl+Shift+Alt+H".into(),
             toggle_stealth: "Ctrl+Shift+Alt+P".into(),
+            // Brief / Expand: rewrite the answer shorter / longer (#65). The
+            // app also registers numpad - / + for them (src/hotkeys.rs).
+            shorter: "Ctrl+Shift+Alt+B".into(),
+            longer: "Ctrl+Shift+Alt+E".into(),
         }
     }
 }
@@ -115,6 +124,8 @@ pub enum HotkeyAction {
     ToggleListening,
     ToggleOverlay,
     ToggleStealth,
+    Shorter,
+    Longer,
 }
 
 impl HotkeyAction {
@@ -129,10 +140,11 @@ impl HotkeyAction {
 }
 
 /// Settings version of the hotkey scheme; files without it predate UX §9.2a.
-pub const HOTKEY_SCHEME: u32 = 2;
+/// 3 = no punctuation keys in the defaults (#65).
+pub const HOTKEY_SCHEME: u32 = 3;
 
 impl Hotkeys {
-    pub fn entries(&self) -> [(HotkeyAction, &str); 17] {
+    pub fn entries(&self) -> [(HotkeyAction, &str); 19] {
         use HotkeyAction::*;
         [
             (Assist, &self.assist),
@@ -152,6 +164,8 @@ impl Hotkeys {
             (ToggleListening, &self.toggle_listening),
             (ToggleOverlay, &self.toggle_overlay),
             (ToggleStealth, &self.toggle_stealth),
+            (Shorter, &self.shorter),
+            (Longer, &self.longer),
         ]
     }
 
@@ -175,6 +189,8 @@ impl Hotkeys {
             ToggleListening => &mut self.toggle_listening,
             ToggleOverlay => &mut self.toggle_overlay,
             ToggleStealth => &mut self.toggle_stealth,
+            Shorter => &mut self.shorter,
+            Longer => &mut self.longer,
         }
     }
 
@@ -198,31 +214,55 @@ impl Hotkeys {
             (MoveRight, &["Ctrl+Alt+ArrowRight"]),
             (ToggleStealth, &["Ctrl+Shift+H"]),
         ];
-        let defaults = Hotkeys::default();
-        let mut changed = false;
-        let mut kept: Vec<HotkeyAction> = Vec::new();
+        let moved = self.move_old_defaults(old);
+        // A key the user kept may now equal a new default of another action.
+        let kept = |a: &HotkeyAction| old.iter().any(|(o, _)| o == a) && !moved.contains(a);
+        let rest: Vec<HotkeyAction> = self
+            .entries()
+            .iter()
+            .map(|(a, _)| *a)
+            .filter(|a| !kept(a))
+            .collect();
+        let freed = self.free_added_defaults(&rest);
+        !moved.is_empty() || freed
+    }
+
+    /// Move the punctuation-key defaults (scheme 2) to keys every keyboard
+    /// layout has; keys the user changed stay. Returns true when anything changed.
+    fn migrate_to_scheme_3(&mut self) -> bool {
+        use HotkeyAction::*;
+        let moved = self.move_old_defaults(&[
+            (PrevAnswer, &["Ctrl+Shift+Alt+Comma"]),
+            (NextAnswer, &["Ctrl+Shift+Alt+Period"]),
+            (Shorter, &["Ctrl+Shift+Alt+Minus"]),
+            (Longer, &["Ctrl+Shift+Alt+Equal"]),
+        ]);
+        self.free_added_defaults(&moved);
+        !moved.is_empty()
+    }
+
+    /// Give each action still on one of its old defaults the current default.
+    /// Returns the actions that moved.
+    fn move_old_defaults(&mut self, old: &[(HotkeyAction, &[&str])]) -> Vec<HotkeyAction> {
+        let mut defaults = Hotkeys::default();
+        let mut moved = Vec::new();
         for (action, olds) in old {
             let current = normalize_hotkey(self.get_mut(*action));
             if olds.iter().any(|o| normalize_hotkey(o) == current) {
-                let new = defaults
-                    .entries()
-                    .iter()
-                    .find(|(a, _)| a == action)
-                    .unwrap()
-                    .1
-                    .to_string();
-                *self.get_mut(*action) = new;
-                changed = true;
-            } else {
-                kept.push(*action);
+                *self.get_mut(*action) = defaults.get_mut(*action).clone();
+                moved.push(*action);
             }
         }
-        // A key the user kept may now equal a new default of another action.
-        let actions: Vec<HotkeyAction> = self.entries().iter().map(|(a, _)| *a).collect();
-        for action in actions {
-            if kept.contains(&action) {
-                continue;
-            }
+        moved
+    }
+
+    /// Actions added after a file was saved take their defaults (serde
+    /// `default`); if a key the user picked for another action already uses
+    /// that default, the new action gets a free key instead, so validation
+    /// never discards the file. Returns true when anything changed.
+    fn free_added_defaults(&mut self, added: &[HotkeyAction]) -> bool {
+        let mut changed = false;
+        for &action in added {
             let mine = normalize_hotkey(self.get_mut(action));
             let clash = self
                 .entries()
@@ -245,6 +285,10 @@ impl Hotkeys {
         changed
     }
 }
+
+/// Hotkey actions added after scheme 2 (#65): files without them load with
+/// the defaults, moved aside on a clash.
+const ADDED_ACTIONS: &[HotkeyAction] = &[HotkeyAction::Shorter, HotkeyAction::Longer];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -310,10 +354,21 @@ pub struct Settings {
     pub mode_overrides: std::collections::BTreeMap<String, ModeOverride>,
 }
 
+/// Answer length per mode (#65); the prompt adds a rule for short / long.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AnswerLength {
+    Short,
+    Standard,
+    Long,
+}
+
 /// One mode's user overrides (UX §9.3). `None` = the mode's default.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ModeOverride {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answer_length: Option<AnswerLength>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_answer: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -550,10 +605,14 @@ pub fn load(path: &Path) -> Loaded {
         if deepgram_supports(&s.deepgram_model, &s.stt_language) == Some(false) {
             s.deepgram_model = "nova-3".into();
         }
-        if s.hotkey_scheme < HOTKEY_SCHEME {
-            hotkeys_migrated = s.hotkeys.migrate_to_scheme_2();
-            s.hotkey_scheme = HOTKEY_SCHEME;
+        if s.hotkey_scheme < 2 {
+            hotkeys_migrated |= s.hotkeys.migrate_to_scheme_2();
         }
+        if s.hotkey_scheme < 3 {
+            hotkeys_migrated |= s.hotkeys.migrate_to_scheme_3();
+        }
+        s.hotkey_scheme = s.hotkey_scheme.max(HOTKEY_SCHEME);
+        s.hotkeys.free_added_defaults(ADDED_ACTIONS);
         // The global auto-answer switch becomes the current mode's value.
         if s.mode_overrides.is_empty() && s.auto_answer != mode_defaults(&s.prompt_preset).0 {
             s.mode_overrides.insert(
@@ -692,7 +751,7 @@ mod tests {
         assert_eq!(json["sttEngine"], "deepgram");
         assert_eq!(json["whisperModel"], "small");
         assert_eq!(json["hotkeys"]["toggleOverlay"], "Ctrl+Shift+Alt+H");
-        assert_eq!(json["hotkeyScheme"], 2);
+        assert_eq!(json["hotkeyScheme"], 3);
         assert_eq!(json["autoAnswer"], true);
         assert_eq!(json["autoAnswerDelayMs"], 1200);
         assert_eq!(json["fontSize"], 13);
@@ -881,6 +940,97 @@ mod tests {
         };
         save(&path, &done).unwrap();
         assert!(load(&path).settings.setup_completed);
+    }
+
+    #[test]
+    fn file_from_before_answer_length_loads_with_new_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut old = serde_json::to_value(Settings::default()).unwrap();
+        let hk = old["hotkeys"].as_object_mut().unwrap();
+        hk.remove("shorter");
+        hk.remove("longer");
+        // The user had put "clear" on the key that is now "shorter"'s default.
+        hk.insert("clearSession".into(), "Ctrl+Shift+Alt+B".into());
+        std::fs::write(&path, old.to_string()).unwrap();
+        let l = load(&path);
+        assert!(l.backup.is_none(), "must not discard the file");
+        let h = &l.settings.hotkeys;
+        assert_eq!(h.clear_session, "Ctrl+Shift+Alt+B", "the user's key stays");
+        assert_eq!(h.shorter, "Ctrl+Shift+Alt+F1", "the new action moves aside");
+        assert_eq!(h.longer, "Ctrl+Shift+Alt+E");
+        assert!(l.settings.validate().is_ok());
+    }
+
+    #[test]
+    fn punctuation_defaults_move_to_keys_every_keyboard_has() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let write = |edit: &dyn Fn(&mut serde_json::Value)| {
+            let mut old = serde_json::to_value(Settings::default()).unwrap();
+            old["hotkeyScheme"] = 2.into();
+            old["hotkeys"]["prevAnswer"] = "Ctrl+Shift+Alt+Comma".into();
+            old["hotkeys"]["nextAnswer"] = "Ctrl+Shift+Alt+Period".into();
+            old["hotkeys"]["shorter"] = "Ctrl+Shift+Alt+Minus".into();
+            old["hotkeys"]["longer"] = "Ctrl+Shift+Alt+Equal".into();
+            edit(&mut old);
+            std::fs::write(&path, old.to_string()).unwrap();
+        };
+        write(&|_| {});
+        let l = load(&path);
+        assert_eq!(l.settings.hotkeys, Hotkeys::default());
+        assert!(l.hotkeys_migrated, "the UI tells the user once");
+
+        // Keys the user picked stay, and a new default steps aside for them.
+        write(&|v| {
+            v["hotkeys"]["shorter"] = "Ctrl+Shift+Alt+9".into();
+            v["hotkeys"]["assist"] = "Ctrl+Shift+Alt+E".into();
+        });
+        let l = load(&path);
+        assert!(l.backup.is_none(), "must not discard the file");
+        let h = &l.settings.hotkeys;
+        assert_eq!(h.shorter, "Ctrl+Shift+Alt+9");
+        assert_eq!(h.assist, "Ctrl+Shift+Alt+E");
+        assert_eq!(h.prev_answer, "Ctrl+Shift+Alt+F1");
+        assert_eq!(h.next_answer, "Ctrl+Shift+Alt+0");
+        assert_eq!(h.longer, "Ctrl+Shift+Alt+F2");
+        l.settings.validate().unwrap();
+
+        // Choosing the old key again later is respected.
+        let mut again = l.settings.clone();
+        again.hotkeys.prev_answer = "Ctrl+Shift+Alt+Comma".into();
+        save(&path, &again).unwrap();
+        let l = load(&path);
+        assert_eq!(l.settings.hotkeys.prev_answer, "Ctrl+Shift+Alt+Comma");
+        assert!(!l.hotkeys_migrated);
+    }
+
+    #[test]
+    fn default_hotkeys_use_no_layout_dependent_key() {
+        for (action, combo) in Hotkeys::default().entries() {
+            let key = combo.rsplit('+').next().unwrap();
+            let ok = (key.len() == 1 && key.chars().all(|c| c.is_ascii_alphanumeric()))
+                || ["Enter", "Backspace", "PageUp", "PageDown"].contains(&key)
+                || key.starts_with("Arrow");
+            assert!(ok, "{action:?}: {combo}");
+        }
+    }
+
+    #[test]
+    fn answer_length_round_trips_per_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        write_old(&path, |v| {
+            v["modeOverrides"] = serde_json::json!({ "coding": { "answerLength": "short" } });
+        });
+        let s = load(&path).settings;
+        assert_eq!(
+            s.mode_overrides["coding"].answer_length,
+            Some(AnswerLength::Short)
+        );
+        save(&path, &s).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains(r#""answerLength": "short""#) || text.contains(r#""answerLength":"short""#));
     }
 
     #[test]

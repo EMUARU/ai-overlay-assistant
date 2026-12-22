@@ -49,6 +49,8 @@ pub fn label(action: HotkeyAction) -> &'static str {
         HotkeyAction::ToggleListening => "開始 / 停止聆聽",
         HotkeyAction::ToggleOverlay => "顯示 / 隱藏視窗",
         HotkeyAction::ToggleStealth => "隱身開 / 關",
+        HotkeyAction::Shorter => "上一個回答改短",
+        HotkeyAction::Longer => "上一個回答展開",
     }
 }
 
@@ -62,6 +64,28 @@ pub fn active(
         .iter()
         .filter(|(a, _)| listening || !settings.hotkey_listening_only(*a))
         .copied()
+        .collect()
+}
+
+/// Numpad keys that also run an action, on top of its own key. Keyboards
+/// without a numpad lose nothing. Only keys that Shift leaves alone: with
+/// NumLock on, Shift turns numpad digits into navigation keys.
+const NUMPAD_KEYS: &[(HotkeyAction, &str)] = &[
+    (HotkeyAction::Shorter, "Ctrl+Shift+Alt+NumpadSubtract"),
+    (HotkeyAction::Longer, "Ctrl+Shift+Alt+NumpadAdd"),
+];
+
+/// The numpad keys to register along with `active`, except those the user
+/// gave to some action.
+pub fn numpad_extras(
+    parsed: &[(HotkeyAction, Shortcut)],
+    active: &[(HotkeyAction, Shortcut)],
+) -> Vec<(HotkeyAction, Shortcut)> {
+    NUMPAD_KEYS
+        .iter()
+        .filter(|(action, _)| active.iter().any(|(a, _)| a == action))
+        .filter_map(|(action, combo)| Some((*action, combo.parse::<Shortcut>().ok()?)))
+        .filter(|(_, s)| !parsed.iter().any(|(_, p)| p.id() == s.id()))
         .collect()
 }
 
@@ -148,6 +172,27 @@ mod tests {
         let (all, none) = register_each(&hotkeys, &parsed, |_| Ok::<(), &str>(()));
         assert_eq!(all.len(), parsed.len());
         assert!(none.is_none());
+    }
+
+    #[test]
+    fn numpad_keys_follow_their_action_and_yield_to_the_user() {
+        let settings = Settings::default();
+        let parsed = parse_all(&settings.hotkeys).unwrap();
+        let extras = |s: &Settings, listening| {
+            let parsed = parse_all(&s.hotkeys).unwrap();
+            let on = active(s, &parsed, listening);
+            numpad_extras(&parsed, &on)
+        };
+        assert!(extras(&settings, false).is_empty(), "only while listening");
+        let on = extras(&settings, true);
+        assert_eq!(on.len(), NUMPAD_KEYS.len(), "every numpad key parses");
+        assert!(on
+            .iter()
+            .all(|(_, s)| parsed.iter().all(|(_, p)| p.id() != s.id())));
+        let mut mine = settings.clone();
+        mine.hotkeys.clear_session = "Ctrl+Shift+Alt+NumpadAdd".into();
+        let actions: Vec<_> = extras(&mine, true).iter().map(|(a, _)| *a).collect();
+        assert_eq!(actions, [HotkeyAction::Shorter], "the user's own key wins");
     }
 
     #[test]

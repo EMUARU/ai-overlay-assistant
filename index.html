@@ -203,6 +203,13 @@
               <select name="promptPreset" id="settings-preset"></select>
             </label>
             <p id="preset-description" class="muted"></p>
+            <label>回答長度（這個模式，立即生效；會議中可用快捷鍵把上一個回答改短或展開）
+              <select name="answerLength">
+                <option value="short">短：提詞卡，看一眼就能講（技術面試不適用）</option>
+                <option value="standard">標準</option>
+                <option value="long">長：展開步驟與例子</option>
+              </select>
+            </label>
             <label class="check"><input type="checkbox" name="attachScreen" />這個模式附上畫面：回答、自動回答、輸入框的問題都會附上截圖（立即生效）</label>
             <label>自訂指示（會加在模式之後；選「自訂…」時只用這段）
               <textarea name="customPrompt" rows="4" placeholder="例如：回答要附一個我做過的專案當例子；數字用阿拉伯數字；先講結論。"></textarea>
