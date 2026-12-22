@@ -117,6 +117,26 @@ describe("報告 button", () => {
     expect(app.exportMarkdown()).toContain("會後報告\n\n# 會後報告 2026-12-02");
   });
 
+  it("can be followed up, but is not sent along with the next meeting's answers", async () => {
+    const { emit, requests } = await setup({}, ["# 會後報告\n感謝信草稿"]);
+    const idle = () => vi.waitFor(() => expect($("#btn-stop").hidden).toBe(true));
+    say(emit, "me", "謝謝");
+    $("#btn-report").click();
+    await idle();
+    const ask = async () => {
+      document.querySelector<HTMLInputElement>("#ask input")!.value = "感謝信短一點";
+      document.querySelector<HTMLFormElement>("#ask")!.requestSubmit();
+      await idle();
+    };
+    await ask();
+    expect(requests).toHaveLength(2);
+    expect(JSON.stringify(requests[1].body.messages.slice(0, -1))).toContain("［會後報告］");
+    emit("listening", true);
+    await ask();
+    expect(requests).toHaveLength(3);
+    expect(JSON.stringify(requests[2].body.messages)).not.toContain("［會後報告］");
+  });
+
   it("model output in the report cannot run scripts", async () => {
     const { emit } = await setup({}, ['# 會後報告\n<img src=x onerror="alert(1)"><script>alert(1)</script>']);
     say(emit, "me", "謝謝");

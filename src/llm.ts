@@ -111,6 +111,14 @@ export class Assistant {
     this.history = [];
   }
 
+  /**
+   * A new meeting starts: a report of the last one would go out in full with
+   * every live answer. Until then it stays, for follow-ups in the text box.
+   */
+  dropReports(): void {
+    this.history = this.history.filter((t) => !t.report);
+  }
+
   /** History, for undoing a clear. */
   snapshot(): MemoryTurn[] {
     return [...this.history];
@@ -288,7 +296,7 @@ export class Assistant {
           }
         }
       } else if (message.stop_reason !== "refusal" && text) {
-        this.history.push({ user: historyText(turn), answer: text });
+        this.history.push({ user: historyText(turn), answer: text, ...(turn.mode === "report" && { report: true as const }) });
         if (this.history.length > MAX_MEMORY_TURNS) this.history = this.history.slice(-MAX_MEMORY_TURNS);
       }
       return { text, notice };

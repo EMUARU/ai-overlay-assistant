@@ -19,7 +19,7 @@ pub struct Extracted {
     pub text: String,
     /// Page count for PDFs.
     pub pages: Option<usize>,
-    /// The text was longer than [`MAX_TEXT_CHARS`] and was cut.
+    /// The text was longer than the limit and was cut.
     pub truncated: bool,
 }
 
@@ -74,6 +74,11 @@ fn kind(file_name: &str, bytes: &[u8]) -> Result<Kind, DocError> {
 /// Extracts plain text from a picked file. `file_name` decides TXT/MD/DOCX;
 /// PDFs are recognised by their header.
 pub fn extract(file_name: &str, bytes: &[u8]) -> Result<Extracted, DocError> {
+    extract_up_to(file_name, bytes, MAX_TEXT_CHARS)
+}
+
+/// [`extract`] with another length limit (the knowledge base keeps more, #51).
+pub fn extract_up_to(file_name: &str, bytes: &[u8], max_chars: usize) -> Result<Extracted, DocError> {
     if bytes.len() > MAX_FILE_BYTES {
         return Err(DocError::TooLarge);
     }
@@ -95,9 +100,9 @@ pub fn extract(file_name: &str, bytes: &[u8]) -> Result<Extracted, DocError> {
     if text.is_empty() {
         return Err(DocError::Empty);
     }
-    let truncated = text.chars().count() > MAX_TEXT_CHARS;
+    let truncated = text.chars().count() > max_chars;
     let text = if truncated {
-        text.chars().take(MAX_TEXT_CHARS).collect()
+        text.chars().take(max_chars).collect()
     } else {
         text
     };

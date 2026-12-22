@@ -80,7 +80,8 @@ pub fn proxy_with_password(setting: &str, password: Option<&str>) -> Result<Opti
     }
 }
 
-fn percent_decode(s: &str) -> String {
+/// Decodes `encodeURIComponent` / URL user-info text.
+pub fn percent_decode(s: &str) -> String {
     percent_encoding::percent_decode_str(s)
         .decode_utf8_lossy()
         .into_owned()

@@ -5,6 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
   DeviceList,
   ExtractedDoc,
+  KnowledgeDoc,
   ModelStatus,
   Screenshot,
   SecretName,
@@ -33,6 +34,11 @@ export interface Backend {
   detectGpu(): Promise<string | null>;
   /** Text of a resume / job description, parsed locally; rejects with a Chinese message. */
   extractDocument(extension: string, bytes: Uint8Array): Promise<ExtractedDoc>;
+  /** Files of the personal knowledge base, by name (#51). */
+  knowledgeList(): Promise<KnowledgeDoc[]>;
+  /** Read, split and store a file on this computer; the same name again replaces it. */
+  knowledgeAdd(fileName: string, bytes: Uint8Array): Promise<KnowledgeDoc>;
+  knowledgeRemove(id: string): Promise<void>;
   /** Turn all global hotkeys off while a hotkey field is being recorded. */
   setHotkeysSuspended(suspended: boolean): Promise<void>;
   uiState(): Promise<UiState>;
@@ -70,6 +76,10 @@ export const tauriBackend: Backend = {
   detectGpu: () => invoke("detect_gpu"),
   extractDocument: (extension, bytes) =>
     invoke("extract_document", bytes, { headers: { "x-file-ext": extension } }),
+  knowledgeList: () => invoke("knowledge_list"),
+  // Headers are ASCII only.
+  knowledgeAdd: (fileName, bytes) => invoke("knowledge_add", bytes, { headers: { "x-file-name": encodeURIComponent(fileName) } }),
+  knowledgeRemove: (id) => invoke("knowledge_remove", { id }),
   setHotkeysSuspended: (suspended) => invoke("set_hotkeys_suspended", { suspended }),
   uiState: () => invoke("ui_state"),
   setClickThrough: (enabled) => invoke("set_click_through", { enabled }),

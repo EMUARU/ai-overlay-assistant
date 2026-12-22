@@ -179,3 +179,13 @@ export interface DownloadProgress {
 }
 
 export type Mode = "assist" | "summary" | "followup" | "ask" | "report";
+
+/** A file in the personal knowledge base (#51). */
+export interface KnowledgeDoc {
+  id: string;
+  name: string;
+  /** Bytes of the original file. */
+  size: number;
+  passages: number;
+  truncated: boolean;
+}

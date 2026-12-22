@@ -33,6 +33,7 @@ pub struct AppState {
     /// Bumped on every move / resize; a save runs once it stays put.
     window_moves: Arc<std::sync::atomic::AtomicU64>,
     models_dir: PathBuf,
+    knowledge: overlay_core::knowledge::Library,
     /// Shortcut id -> action, for the global shortcut handler.
     shortcuts: Mutex<HashMap<u32, HotkeyAction>>,
     session: Mutex<Option<listening::Session>>,
@@ -542,6 +543,45 @@ async fn extract_document(
     .map_err(|e| e.to_string())
 }
 
+/// Files of the personal knowledge base (#51), by name.
+#[tauri::command]
+async fn knowledge_list(state: State<'_, AppState>) -> Result<Vec<overlay_core::knowledge::DocInfo>, String> {
+    let library = state.knowledge.clone();
+    tauri::async_runtime::spawn_blocking(move || library.list())
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+/// Adds a file to the knowledge base: raw bytes as in [`extract_document`],
+/// the name URI-encoded in `x-file-name` (headers are ASCII only).
+#[tauri::command]
+async fn knowledge_add(
+    request: tauri::ipc::Request<'_>,
+    state: State<'_, AppState>,
+) -> Result<overlay_core::knowledge::DocInfo, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("檔案沒有傳過來".into());
+    };
+    let name = request
+        .headers()
+        .get("x-file-name")
+        .and_then(|v| v.to_str().ok())
+        .map(overlay_core::net::percent_decode)
+        .unwrap_or_default();
+    let bytes = bytes.clone();
+    let library = state.knowledge.clone();
+    tauri::async_runtime::spawn_blocking(move || library.add(&name, &bytes))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn knowledge_remove(id: String, state: State<'_, AppState>) -> Result<(), String> {
+    state.knowledge.remove(&id).map_err(|e| e.to_string())
+}
+
 /// Runs on the main thread, so it must not wait for the `session` lock while
 /// a model loads (#83).
 fn toggle_listening(app: &AppHandle) {
@@ -990,6 +1030,9 @@ pub fn run() {
                 window_path: config_dir.join("window.json"),
                 window_moves: Arc::new(std::sync::atomic::AtomicU64::new(0)),
                 models_dir: data_dir.join("models"),
+                knowledge: overlay_core::knowledge::Library::new(overlay_core::knowledge::library_dir(
+                    &data_dir,
+                )),
                 shortcuts: Mutex::new(HashMap::new()),
                 session: Mutex::new(None),
                 listening: AtomicBool::new(false),
@@ -1083,6 +1126,9 @@ pub fn run() {
             stop_level_test,
             detect_gpu,
             extract_document,
+            knowledge_list,
+            knowledge_add,
+            knowledge_remove,
             ui_state,
             set_click_through,
             set_compact,
