@@ -5,6 +5,8 @@ export interface Line {
   speaker: Speaker;
   text: string;
   isFinal: boolean;
+  /** The line in the user's language (#20). Shown only, never sent with a question. */
+  translation?: string;
 }
 
 export const SPEAKER_LABEL: Record<Speaker, string> = { them: "對方", me: "我" };
@@ -52,6 +54,25 @@ export class TranscriptStore {
     }
   }
 
+  get(id: number): Line | undefined {
+    return this.lines.find((l) => l.id === id);
+  }
+
+  /** The newest final line of one speaker. */
+  lastFinalLine(speaker: Speaker): Line | undefined {
+    for (let i = this.lines.length - 1; i >= 0; i--) {
+      const l = this.lines[i];
+      if (l.isFinal && l.speaker === speaker) return l;
+    }
+    return undefined;
+  }
+
+  /** The final line before this one, for context. */
+  finalBefore(id: number): Line | undefined {
+    const i = this.lines.findIndex((l) => l.id === id);
+    return this.lines.slice(0, Math.max(0, i)).filter((l) => l.isFinal).pop();
+  }
+
   all(): readonly Line[] {
     return this.lines;
   }
@@ -76,11 +97,7 @@ export class TranscriptStore {
 
   /** The newest final line of one speaker (empty if none). */
   lastFinal(speaker: Speaker): string {
-    for (let i = this.lines.length - 1; i >= 0; i--) {
-      const l = this.lines[i];
-      if (l.isFinal && l.speaker === speaker) return l.text;
-    }
-    return "";
+    return this.lastFinalLine(speaker)?.text ?? "";
   }
 
   /**

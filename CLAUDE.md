@@ -12,7 +12,7 @@ index.html, src/              frontend (Vite + TS, no framework)
   app.ts                      UI controller (DOM wiring, settings form, answer rendering)
   autoAnswer.ts               when to answer automatically (question detection + pause timer)
   addressee.ts                who a question names (skip questions to someone else)
-  llm.ts                      Claude streaming via the official @anthropic-ai/sdk; yes/no second opinion from Haiku
+  llm.ts                      Claude streaming via the official @anthropic-ai/sdk; yes/no second opinion from Haiku, live translation
   prompt.ts                   system prompt and per-turn content
   transcript.ts               live transcript state (interim/final per speaker)
   status.ts                   one-line summary of engine / model / state
@@ -27,6 +27,7 @@ index.html, src/              frontend (Vite + TS, no framework)
   knowledge.ts                knowledge base file list in Settings
   sources.ts                  which knowledge base passages an answer used (last line, taken out)
   mockInterview.ts            mock interview: ask, hear the microphone, grade, report
+  translate.ts                live translation of the other side's lines (small model, queue)
   report.ts                   report after the meeting: one template per mode
   wizard.ts                   first-run setup wizard (5 steps, writes each step on 下一步)
   inPagePopups.ts             tooltips / selects inside the page: native ones leak into screen capture

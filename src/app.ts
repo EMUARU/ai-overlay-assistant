@@ -19,6 +19,7 @@ import { MODE_LABEL, PRESETS, type RewriteTarget, rewriteRequest } from "./promp
 import { cited, reportSources, sourceLabel, splitSources } from "./sources";
 import { summarize } from "./status";
 import { SPEAKER_LABEL, TranscriptStore } from "./transcript";
+import { Translator } from "./translate";
 import {
   DEFAULT_SENSITIVITY,
   gainOf,
@@ -161,6 +162,7 @@ export class App {
   /** The answer being shown may use the technical-interview layout. */
   private answerCoding = false;
   readonly wizard: SetupWizard;
+  private readonly translator: Translator;
   readonly knowledge: KnowledgePanel;
   readonly mock: MockInterview;
   /** End-to-end latency of answers (#36, settings → 診斷). */
@@ -194,6 +196,13 @@ export class App {
         this.renderStatus();
         if (turns.length) void this.practiceReport(turns);
       },
+    });
+    this.translator = new Translator({
+      line: (id) => this.store.get(id),
+      before: (id) => this.store.finalBefore(id),
+      translate: (input, signal) => this.assistant.translate(input, this.settings, signal),
+      changed: () => this.renderTranscript(),
+      failed: (msg) => this.showBanner(`翻譯失敗，原文照常顯示：${msg}`, "error"),
     });
     this.wizard = new SetupWizard(doc, {
       backend: this.backend,
@@ -242,6 +251,7 @@ export class App {
     this.clickThrough = ui.clickThrough;
     this.applyAppearance(this.settings);
     this.applyAuto(this.settings);
+    this.applyTranslation(this.settings);
     this.fillPresetOptions(this.el<HTMLSelectElement>("#preset"));
     this.fillPresetOptions(this.el<HTMLSelectElement>("#settings-preset"));
     this.el<HTMLSelectElement>("#preset").value = this.settings.promptPreset;
@@ -262,6 +272,9 @@ export class App {
           return;
         }
         this.store.apply(p);
+        if (p.isFinal && p.speaker === "them" && p.text.trim() && !this.wizard.isOpen) {
+          this.translator.add(this.store.lastFinalLine("them")!.id);
+        }
         if (p.isFinal) this.latency.onFinal(p);
         this.lastTranscriptAt = Date.now();
         if (this.stalled) {
@@ -328,6 +341,7 @@ export class App {
         this.settings = s;
         this.applyAppearance(s);
         this.applyAuto(s);
+        this.applyTranslation(s);
         this.syncLiveControls();
         this.renderStatus();
         this.renderHotkeyTitles();
@@ -901,6 +915,12 @@ export class App {
     if (!s.autoAnswer) this.auto.reset();
   }
 
+  /** Turning it off, or another language, only affects what is said from now on. */
+  private applyTranslation(s: Settings): void {
+    this.translator.setLanguage(s.translate ? s.translateTo : null);
+    this.el(".transcript-pane").classList.toggle("translated", s.translate);
+  }
+
   /** The rules are unsure: ask the small model, with the last few lines only (#69). */
   private secondOpinion(question: string): Promise<boolean | null> {
     const s = this.settings;
@@ -986,6 +1006,7 @@ export class App {
       this.settings = next;
       if (warning) this.showBanner(warning, "error");
       this.applyAuto(next);
+      this.applyTranslation(next);
       this.applyAppearance(next);
       this.syncLiveControls();
       this.renderStatus();
@@ -1287,7 +1308,11 @@ export class App {
   /** The whole session as Markdown: transcript, then every answer. */
   exportMarkdown(): string {
     const out = ["# 會議記錄", "", "## 逐字稿", ""];
-    for (const l of this.store.all()) if (l.isFinal) out.push(`- **${SPEAKER_LABEL[l.speaker]}**：${l.text}`);
+    for (const l of this.store.all()) {
+      if (!l.isFinal) continue;
+      out.push(`- **${SPEAKER_LABEL[l.speaker]}**：${l.text}`);
+      if (l.translation) out.push(`  - 翻譯：${l.translation}`);
+    }
     if (this.log.length) {
       out.push("", "## AI 回答", "");
       for (const e of this.log) {
@@ -1331,6 +1356,13 @@ export class App {
       text.className = "text";
       text.textContent = line.text;
       row.append(who, text);
+      const pending = !line.translation && this.translator.isPending(line.id);
+      if (this.translator.enabled && (line.translation || pending)) {
+        const t = this.doc.createElement("span");
+        t.className = "translation";
+        t.textContent = line.translation ?? "翻譯中…";
+        row.append(t);
+      }
       box.append(row);
     }
     if (atBottom) box.scrollTop = box.scrollHeight;
@@ -1356,6 +1388,7 @@ export class App {
     };
     const hadContent = snapshot.lines.length > 0 || snapshot.log.length > 0;
     this.auto.reset();
+    this.translator.reset();
     this.runGen++;
     this.running = false;
     this.assistant.clear();
@@ -1947,6 +1980,7 @@ export class App {
       "llmModel",
       "llmEffort",
       "answerLanguage",
+      "translateTo",
       "userNames",
       "userContext",
       "proxy",
@@ -1977,6 +2011,7 @@ export class App {
     this.field("autoAnswerDelayMs").value = String(s.autoAnswerDelayMs);
     this.field("autoAnswerSecondOpinion").checked = s.autoAnswerSecondOpinion;
     this.field("showSources").checked = s.showSources;
+    this.field("translate").checked = s.translate;
     this.field("fontSize").value = String(s.fontSize);
     this.field("transcriptFontSize").value = String(s.transcriptFontSize);
     this.applyOpacity(s.opacity);
@@ -2097,6 +2132,8 @@ export class App {
       autoAnswerDelayMs: Number(this.field("autoAnswerDelayMs").value),
       autoAnswerSecondOpinion: this.field("autoAnswerSecondOpinion").checked,
       showSources: this.field("showSources").checked,
+      translate: this.field("translate").checked,
+      translateTo: this.field("translateTo").value,
       fontSize: Number(this.field("fontSize").value),
       transcriptFontSize: Number(this.field("transcriptFontSize").value),
       proxy: this.field("proxy").value.trim(),
@@ -2124,6 +2161,7 @@ export class App {
       this.settings = next;
       this.applyAppearance(next);
       this.applyAuto(next);
+      this.applyTranslation(next);
       this.renderStatus();
       this.closeSettings();
       this.hideBanner();

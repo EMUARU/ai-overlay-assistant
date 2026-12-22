@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AutoAnswerer, judge } from "../src/autoAnswer";
-import { Assistant, SECOND_OPINION_MODEL } from "../src/llm";
+import { Assistant, SMALL_MODEL } from "../src/llm";
 import { type CaseSet, FRESH, LISTENER_NAMES, MORE, TUNE } from "./data/autoAnswerCases";
 import { errorResponse, fakeFetch, type Responder } from "./helpers";
 import { TEST_SETTINGS as settings } from "./settings";
@@ -12,7 +12,7 @@ function reply(text: string, stop_reason = "end_turn"): Response {
     id: "msg_1",
     type: "message",
     role: "assistant",
-    model: SECOND_OPINION_MODEL,
+    model: SMALL_MODEL,
     content: text ? [{ type: "text", text }] : [],
     stop_reason,
     stop_sequence: null,

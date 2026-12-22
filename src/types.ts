@@ -62,6 +62,10 @@ export interface Settings {
   autoAnswerSecondOpinion: boolean;
   /** List the knowledge base passages an answer used below it (#53). */
   showSources: boolean;
+  /** Translate the other side's finished lines (#20). */
+  translate: boolean;
+  /** Language to translate into, a key of `TRANSLATE_LANGUAGES` in translate.ts. */
+  translateTo: string;
   /** What others call the user, separated by 、 or commas (#66). */
   userNames: string;
   opacity: number;
