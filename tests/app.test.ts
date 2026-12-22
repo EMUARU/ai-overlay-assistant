@@ -232,14 +232,14 @@ describe("App", () => {
   });
 
   it("tests the typed key before saving", async () => {
-    const { requests } = await setup();
+    const { lookups } = await setup();
     $("#btn-settings").click();
     await vi.waitFor(() => expect($("#settings-view").hidden).toBe(false));
     ($("#key-anthropic") as HTMLInputElement).value = "sk-ant-usr-typed";
     $("#btn-test-key").click();
     await vi.waitFor(() => expect($("#test-key-status").textContent).not.toBe("測試中…"));
-    expect(requests[0].url).toContain("/v1/models/claude-opus-5-5");
-    const h = requests[0].headers;
+    expect(lookups[0].url).toContain("/v1/models/claude-opus-5-5");
+    const h = lookups[0].headers;
     expect(h["authorization"] ?? h["x-api-key"]).toContain("sk-ant-usr-typed");
   });
 
@@ -1438,9 +1438,37 @@ describe("latency diagnostics (#36)", () => {
     expect(app.latency.all()).toHaveLength(0);
   });
 
+  it("shows and exports token usage and cost (#67); clearing resets them", async () => {
+    const { emit, copied, app } = await setup();
+    emit("hotkey", "assist");
+    await vi.waitFor(() => expect($("#btn-stop").hidden).toBe(true));
+    await app.openSettings();
+    const rows = () => [...document.querySelectorAll("#usage-table tbody tr")].map((r) => r.textContent ?? "");
+    expect(rows()[0]).toContain("1（0）1（0）");
+    expect(rows().at(-1)).toBe("估計費用US$0.0001US$0.0001");
+    expect($("#usage-note").textContent).toContain("Anthropic Console");
+    $("#btn-export-diag").click();
+    await vi.waitFor(() => expect(copied.at(-1)).toContain("ai-overlay-diagnostics"));
+    expect(JSON.parse(copied.at(-1)!).usage.meeting).toMatchObject({ requests: 1, input: 10, output: 5 });
+    $("#btn-clear-diag").click();
+    expect(rows()[0]).toContain("0（0）0（0）");
+  });
+
+  it("opens the connection when listening starts, without asking for an answer (#67)", async () => {
+    const { emit, requests, lookups } = await setup();
+    expect(lookups).toHaveLength(0);
+    emit("listening-starting", null);
+    emit("listening", true);
+    await vi.waitFor(() => expect(lookups).toHaveLength(1));
+    emit("transcript", { speaker: "them", text: "你好", isFinal: false, start: 0, duration: 1 });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(lookups).toHaveLength(1);
+    expect(requests).toHaveLength(0);
+  });
+
   it("the meeting screen shows no latency numbers (UX rule: no metrics in the meeting UI)", async () => {
     await setup();
-    expect($("#main-view").textContent).not.toMatch(/p50|延遲|秒/);
+    expect($("#main-view").textContent).not.toMatch(/p50|延遲|秒|token|費用|US\$/);
   });
 });
 

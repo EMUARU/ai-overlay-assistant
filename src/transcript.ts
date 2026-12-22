@@ -9,6 +9,14 @@ export interface Line {
 
 export const SPEAKER_LABEL: Record<Speaker, string> = { them: "對方", me: "我" };
 
+/** Size limits of a cached transcript block: too small drops often, too big stays uncached for long. */
+const MIN_BLOCK_CHARS = 800;
+const MAX_BLOCK_CHARS = 4000;
+
+function promptRow(l: Line): string {
+  return `${SPEAKER_LABEL[l.speaker]}：${l.text}${l.isFinal ? "" : "…"}`;
+}
+
 /**
  * Live transcript. Each speaker has at most one interim (still changing) line,
  * which is replaced by the final text when the engine settles it.
@@ -76,6 +84,40 @@ export class TranscriptStore {
   }
 
   /**
+   * `recentText` split for prompt caching (#67): `earlier` is whole blocks of
+   * lines that can no longer change, cut at the same places every time, so the
+   * same bytes are sent again and read from the cache; `recent` is the rest.
+   * Together they stay within `maxChars` (plus joining newlines); when they
+   * don't fit, whole blocks are dropped from the oldest end.
+   */
+  promptParts(maxChars: number): { earlier: string[]; recent: string } {
+    const blockChars = Math.min(MAX_BLOCK_CHARS, Math.max(MIN_BLOCK_CHARS, Math.floor(maxChars / 4)));
+    const finals = this.lines.filter((l) => l.isFinal);
+    // The newest final can still grow: `apply` joins the next one onto it.
+    const settled = finals.slice(0, -1);
+    const blocks: string[] = [];
+    let rows: string[] = [];
+    let used = 0;
+    let closed = 0; // settled lines that are in a finished block
+    settled.forEach((l, i) => {
+      const row = promptRow(l);
+      rows.push(row);
+      used += row.length + 1;
+      if (used < blockChars) return;
+      blocks.push(rows.join("\n"));
+      rows = [];
+      used = 0;
+      closed = i + 1;
+    });
+    const recent = [...finals.slice(closed), ...this.lines.filter((l) => !l.isFinal)].map(promptRow).join("\n");
+    let room = maxChars - recent.length;
+    if (room < 0) return { earlier: [], recent: this.recentText(maxChars) };
+    let from = blocks.length;
+    while (from > 0 && blocks[from - 1].length <= room) room -= blocks[--from].length;
+    return { earlier: blocks.slice(from), recent };
+  }
+
+  /**
    * Transcript text for the prompt: the most recent lines that fit in
    * `maxChars`, oldest first, cut at line boundaries.
    */
@@ -84,7 +126,7 @@ export class TranscriptStore {
     let used = 0;
     for (let i = this.lines.length - 1; i >= 0; i--) {
       const l = this.lines[i];
-      const row = `${SPEAKER_LABEL[l.speaker]}：${l.text}${l.isFinal ? "" : "…"}`;
+      const row = promptRow(l);
       if (used + row.length + 1 > maxChars) {
         if (out.length === 0) out.push(row.slice(row.length - maxChars));
         break;

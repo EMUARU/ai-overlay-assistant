@@ -1,6 +1,10 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { buildSystemPrompt, buildUserContent, historyText, lengthRule, memoryDigest, type MemoryTurn, type TurnInput } from "./prompt";
+import { buildSystemPrompt, buildUserContent, earlierTranscriptMessages, historyText, lengthRule, memoryDigest, type MemoryTurn, type TurnInput } from "./prompt";
 import type { Settings } from "./types";
+import { UsageMeter } from "./usage";
+
+/** An idle connection is opened again after this long (#67). */
+export const WARM_INTERVAL_MS = 60_000;
 
 /** The newest question/answer pairs sent word for word (#15). */
 export const RECENT_TURNS = 4;
@@ -32,6 +36,7 @@ export interface AssistantOptions {
   getApiKey: () => Promise<string | null>;
   /** Injected in tests. */
   fetch?: typeof fetch;
+  now?: () => number;
 }
 
 /** Map SDK errors to messages a user can act on. */
@@ -67,7 +72,16 @@ export class Assistant {
   private client: Anthropic | null = null;
   private clientKey: string | null = null;
 
-  constructor(private readonly opts: AssistantOptions) {}
+  /** Tokens and estimated cost, for the diagnostics panel (#67). */
+  readonly usage: UsageMeter;
+  private readonly now: () => number;
+  /** When the connection to Anthropic was last used. */
+  private lastContact = Number.NEGATIVE_INFINITY;
+
+  constructor(private readonly opts: AssistantOptions) {
+    this.now = opts.now ?? (() => Date.now());
+    this.usage = new UsageMeter(this.now);
+  }
 
   get busy(): boolean {
     return this.controller !== null;
@@ -104,7 +118,7 @@ export class Assistant {
       { role: "user", content: t.user },
       { role: "assistant", content: t.answer },
     ]);
-    return [...recent, { role: "user", content: buildUserContent(turn, memoryDigest(this.history.slice(0, split))) }];
+    return [...earlierTranscriptMessages(turn.earlier), ...recent, { role: "user", content: buildUserContent(turn, memoryDigest(this.history.slice(0, split))) }];
   }
 
   private newClient(key: string): Anthropic {
@@ -126,6 +140,23 @@ export class Assistant {
       this.clientKey = key;
     }
     return this.client;
+  }
+
+  /**
+   * Open the connection to Anthropic before the first answer needs it (#67),
+   * so that answer does not wait for DNS, TCP and TLS. Looks up the selected
+   * model: no tokens, no cost. Does nothing when the connection was used
+   * lately; failures are ignored, the real request reports them.
+   */
+  async warm(settings: Settings): Promise<void> {
+    if (this.busy || this.now() - this.lastContact < WARM_INTERVAL_MS) return;
+    this.lastContact = this.now();
+    try {
+      const client = await this.getClient();
+      await client.models.retrieve(settings.llmModel, null, { ...workspaceOptions(settings), maxRetries: 0, timeout: 10_000 });
+    } catch {
+      // No key yet, or offline.
+    }
   }
 
   /**
@@ -152,6 +183,8 @@ export class Assistant {
     const controller = new AbortController();
     this.controller = controller;
     let text = "";
+    let received: Anthropic.Beta.BetaMessage | null = null;
+    let complete = false;
     try {
       const client = await this.getClient();
       const messages = this.conversation({ ...turn, lengthRule: lengthRule(settings, turn.mode) });
@@ -173,12 +206,16 @@ export class Assistant {
         },
         { signal: controller.signal, ...workspaceOptions(settings) },
       );
+      // Kept as it arrives, so a stopped answer still counts its input tokens.
+      stream.on("streamEvent", (_event, snapshot) => (received = snapshot));
       stream.on("text", (delta) => {
         if (this.controller !== controller) return;
         text += delta;
         sink.onText(delta);
       });
       const message = await stream.finalMessage();
+      received = message;
+      complete = true;
       if (this.controller !== controller) return null;
 
       let notice: string | undefined;
@@ -206,6 +243,9 @@ export class Assistant {
       if (controller.signal.aborted || err instanceof Anthropic.APIUserAbortError) return null;
       throw new AssistantError(describeError(err));
     } finally {
+      this.lastContact = this.now();
+      const last = received as Anthropic.Beta.BetaMessage | null; // assigned in a callback
+      if (last) this.usage.add(settings.llmModel, last.model, last.usage, complete);
       if (this.controller === controller) this.controller = null;
     }
   }

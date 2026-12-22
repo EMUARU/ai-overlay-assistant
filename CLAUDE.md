@@ -18,6 +18,7 @@ index.html, src/              frontend (Vite + TS, no framework)
   deepgram.ts                 Deepgram model catalog + language check (mirror of settings.rs)
   tuning.ts                   gain / sensitivity helpers (mirror of tuning.rs)
   latency.ts                  end-to-end answer latency, p50/p95, diagnostics export
+  usage.ts                    tokens and estimated cost per meeting, price table with source
   contextImport.ts            put an imported resume / job description into the background text
   modes.ts                    per-mode switches (auto answer, screen, transcript) over mode defaults
   hotkeys.ts                  hotkey names, defaults, conflict / duplicate checks (mirror of settings.rs)
