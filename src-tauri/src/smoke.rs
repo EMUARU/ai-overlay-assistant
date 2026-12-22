@@ -312,6 +312,7 @@ pub fn spawn(app: AppHandle, report: PathBuf) {
                 "allRegistered": keys.all_registered,
                 "deadKeys": keys.dead_keys,
             },
+            "displayMirrored": crate::mirror::status(),
             "screenCapture": screen,
             "secondsToReady": start.elapsed().as_secs_f32(),
         });

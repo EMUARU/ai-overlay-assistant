@@ -8,6 +8,7 @@ pub mod deepgram;
 pub mod document;
 pub mod dsp;
 pub mod latency;
+pub mod mirror;
 pub mod models;
 pub mod net;
 pub mod settings;

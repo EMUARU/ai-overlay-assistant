@@ -1,6 +1,7 @@
 mod audio;
 mod hotkeys;
 mod listening;
+mod mirror;
 mod screen;
 mod secrets;
 mod smoke;
@@ -148,6 +149,31 @@ fn apply_stealth(app: &AppHandle, enabled: bool) {
         if let Some(item) = item.as_ref() {
             let _ = item.set_checked(enabled);
         }
+    }
+    refresh_tray(app);
+}
+
+/// The taskbar is not part of our window, so a shared screen shows the tray
+/// icon: hide it in stealth mode (#70). It stays when the show / hide hotkey is
+/// not registered (taken by another program), or a hidden window could never
+/// be brought back.
+fn refresh_tray(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if state.hotkeys_suspended.load(Ordering::SeqCst) {
+        return; // only while a hotkey is being recorded: keep it as it is
+    }
+    let hide = state
+        .settings
+        .lock()
+        .map(|s| s.stealth && s.hide_tray_in_stealth)
+        .unwrap_or(false);
+    let can_reopen = state
+        .shortcuts
+        .lock()
+        .map(|m| m.values().any(|a| *a == HotkeyAction::ToggleOverlay))
+        .unwrap_or(false);
+    if let Some(tray) = app.tray_by_id("main") {
+        let _ = tray.set_visible(!(hide && can_reopen));
     }
 }
 
@@ -529,6 +555,7 @@ fn register_hotkeys(app: &AppHandle, settings: &Settings) -> Result<Option<Strin
     }
     *state.shortcuts.lock().map_err(|_| "狀態鎖定失敗")? = map;
     *state.hotkey_warning.lock().map_err(|_| "狀態鎖定失敗")? = warning.clone();
+    refresh_tray(app);
     Ok(warning)
 }
 
@@ -574,6 +601,8 @@ fn save_settings(
     state.tunings.apply(&settings);
     if old.stealth != settings.stealth {
         apply_stealth(&app, settings.stealth);
+    } else if old.hide_tray_in_stealth != settings.hide_tray_in_stealth {
+        refresh_tray(&app);
     }
     let _ = app.emit("settings-changed", settings);
     Ok(warning)
@@ -932,6 +961,8 @@ pub fn run() {
             hide_from_task_switcher(&win);
 
             build_tray(app)?;
+            refresh_tray(&handle);
+            mirror::watch(handle.clone());
 
             if let Ok(report_path) = std::env::var("OVERLAY_SMOKE_TEST") {
                 smoke::spawn(handle, PathBuf::from(report_path));
