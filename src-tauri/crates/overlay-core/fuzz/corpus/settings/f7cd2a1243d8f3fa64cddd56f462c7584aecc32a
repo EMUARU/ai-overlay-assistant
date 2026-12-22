@@ -1,0 +1,1 @@
+{"sttEngine":"deepgram","sttLanguage":"zh-TW","deepgramModel":"nova-?3","whisperModel":"small","whisperGpu":true,"captureMic":false,"anguage":"繁體中文","autoAnswer":true,"autoAnswerDelayMs"2:100,"aurl+Shift+Alt+PageDown","prevAnswer":"Ctrl+Shift+Alt+9","nextAnsAlt+B","longer":"Ctrl+Shift+Alt+E"},"setupCompleted":false,"hotkeysListeningOnly":{},"hotkeyScheme":3,"modeOverrides":{}}

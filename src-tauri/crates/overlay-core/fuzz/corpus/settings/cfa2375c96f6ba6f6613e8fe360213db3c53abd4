@@ -1,0 +1,1 @@
+{"sttEngine":"deepgram","sttLanguage":"zh-TW","deepgramModel":"nova-3","w`isperModel":"small","whisperGpu":true,"captureMic":false,"outputDmicGain":1.0,"micSensitivity":5,"systemGain":1.0,"systemSensitivity":5,"llmModel":"claude-opus-5-5","llmEffort":"lnter","sumoooooooooooooooooooooooooooooooootkeyScheme":3,"modeOverrides":{}}

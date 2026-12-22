@@ -122,9 +122,9 @@ mod os {
         MOUSEINPUT,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetClassNameW, GetWindow, GetWindowDisplayAffinity, GetWindowLongPtrW, GetWindowRect,
-        GetWindowThreadProcessId, IsWindowVisible, SetCursorPos, GWL_EXSTYLE, GW_OWNER, WS_EX_NOACTIVATE,
-        WS_EX_TOOLWINDOW,
+        EnumWindows, GetClassNameW, GetLayeredWindowAttributes, GetWindow, GetWindowDisplayAffinity,
+        GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, SetCursorPos,
+        GWL_EXSTYLE, GW_OWNER, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     };
 
     fn mouse(flags: u32, dx: i32) {
@@ -195,10 +195,30 @@ mod os {
     }
 
     pub struct TopWindow {
+        pub handle: isize,
         pub class: String,
+        /// Left, top, right, bottom in physical pixels.
+        pub rect: (i32, i32, i32, i32),
         pub affinity: u32,
         /// Listed in Alt+Tab: no owner and not a tool window.
         pub in_alt_tab: bool,
+    }
+
+    /// tao's window for messages between threads. It has the visible style, but
+    /// it is layered and never gets any content, so Windows draws nothing.
+    fn never_drawn(hwnd: HWND, class: &str) -> bool {
+        // SAFETY: null outputs are allowed; the call fails for a layered window
+        // without attributes.
+        class == "Tao Thread Event Target"
+            && unsafe {
+                GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_LAYERED != 0
+                    && GetLayeredWindowAttributes(
+                        hwnd,
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                    ) == 0
+            }
     }
 
     unsafe extern "system" fn collect(hwnd: HWND, out: LPARAM) -> i32 {
@@ -232,11 +252,17 @@ mod os {
                     }
                     let mut name = [0u16; 128];
                     let n = GetClassNameW(hwnd, name.as_mut_ptr(), name.len() as i32).max(0) as usize;
+                    let class = String::from_utf16_lossy(&name[..n]);
+                    if never_drawn(hwnd, &class) {
+                        return None;
+                    }
                     let mut affinity = 0u32;
                     GetWindowDisplayAffinity(hwnd, &mut affinity);
                     let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
                     Some(TopWindow {
-                        class: String::from_utf16_lossy(&name[..n]),
+                        handle: hwnd as isize,
+                        class,
+                        rect: (r.left, r.top, r.right, r.bottom),
                         affinity,
                         in_alt_tab: GetWindow(hwnd, GW_OWNER).is_null()
                             && ex & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) == 0,
@@ -250,7 +276,9 @@ mod os {
 #[cfg(not(windows))]
 mod os {
     pub struct TopWindow {
+        pub handle: isize,
         pub class: String,
+        pub rect: (i32, i32, i32, i32),
         pub affinity: u32,
         pub in_alt_tab: bool,
     }
@@ -290,6 +318,7 @@ pub fn verify(app: &AppHandle) -> (bool, Value) {
         }
         settle(500);
         let closed = grab()?;
+        let before: Vec<isize> = os::visible_windows().iter().map(|w| w.handle).collect();
         os::point_at(on_probe.0, on_probe.1);
         if probe.click {
             os::click();
@@ -302,18 +331,17 @@ pub fn verify(app: &AppHandle) -> (bool, Value) {
             .filter(|w| w.affinity != EXCLUDE_FROM_CAPTURE)
             .map(|w| w.class.as_str())
             .collect();
+        // The windows this popup opened: explains a control that is not captured.
+        let opened: Vec<Value> = windows
+            .iter()
+            .filter(|w| !before.contains(&w.handle))
+            .map(|w| json!({ "class": w.class, "rect": w.rect, "affinity": w.affinity }))
+            .collect();
         let in_alt_tab: Vec<&str> = windows
             .iter()
             .filter(|w| w.in_alt_tab)
             .map(|w| w.class.as_str())
             .collect();
-        if probe.native {
-            let ok = captured > SEEN;
-            return Ok((
-                ok,
-                json!({ "ok": ok, "captured": captured, "exposedWindows": exposed }),
-            ));
-        }
         // It must really have been open: without protection it can be seen.
         set_protected(app, false);
         settle(800);
@@ -322,6 +350,19 @@ pub fn verify(app: &AppHandle) -> (bool, Value) {
         os::point_at(away.0, away.1);
         settle(800);
         let shown = crate::screen::changed_fraction(&open, &grab()?);
+        if probe.native {
+            let ok = captured > SEEN;
+            return Ok((
+                ok,
+                json!({
+                    "ok": ok,
+                    "captured": captured,
+                    "shownUnprotected": shown,
+                    "openedWindows": opened,
+                    "exposedWindows": exposed,
+                }),
+            ));
+        }
         let ok = captured < UNSEEN && shown > SEEN && exposed.is_empty() && in_alt_tab.is_empty();
         Ok((
             ok,
@@ -329,6 +370,7 @@ pub fn verify(app: &AppHandle) -> (bool, Value) {
                 "ok": ok,
                 "captured": captured,
                 "shownUnprotected": shown,
+                "openedWindows": opened,
                 "exposedWindows": exposed,
                 "inAltTab": in_alt_tab,
             }),

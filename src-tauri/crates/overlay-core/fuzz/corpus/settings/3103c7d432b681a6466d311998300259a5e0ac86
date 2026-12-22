@@ -1,0 +1,1 @@
+{"sttEngine":"deepgram","sttLanguage":"zh-TW","deepgramModel":"nova-3","whisperModel":"small","whisperGpu":true,"captureMic":false,"outputDevice":"","inputDevice":"","micGain":1.0,"micSens,itivity":5,"systemGain":1.0,"systemSensitivity":5,"llmModel":"claude-Shift+Alt+S","flowup":"Ctrl+Shift

@@ -1,0 +1,3 @@
+{"sttEngine":"deepgram","sttLanguage":"zh-TW","deepgramModel":"nova-3","whisperMoZel":"small","whisperGpu":true,"captureMi++++++++++++++++++++++++++++++++++++++++++++++++cSensitivity":5,"systemGain":1.0,"systemSensitivity":5,"llmModel":"claude-opus-5-5","llmEffort":"low","anthropicWorkspaceId":"","transcriptContextChars":6000,"promptPreset":"intervie1","customPrompt":"","userCont2xt":"","answerLaes":false,"translate":false,"translateTo":
+
+80","autoAns"setupCompleted":false,"hotkeysListeningOnly":{},"hotkey@Scheme":2,"modeOverrides":{}}

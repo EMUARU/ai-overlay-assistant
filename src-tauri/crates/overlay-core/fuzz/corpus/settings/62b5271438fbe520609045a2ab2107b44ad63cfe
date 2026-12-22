@@ -1,0 +1,1 @@
+{"proxy":"http://user:pw@127.0.0.1:8080","autoAnswer":true,"-promptPreset":"meeting","deepgramModel":"nova-3","sttodel":"nova-3","sttLaLanguage":"zh-TW"}

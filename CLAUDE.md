@@ -68,6 +68,8 @@ src-tauri/
   `click-through`, `open-settings`, `app-error`, `model-download`, `settings-changed`, `audio-level`.
 - Settings are serde camelCase; mirror any field change in `src/types.ts`, the
   settings form in `index.html`/`app.ts`, and the tests.
+- Tooltips come from `title` and must be drawn in the page (inPagePopups.ts): no
+  shadow DOM in the UI, its `title`s would open the browser's own tooltip.
 
 ## Checks (CI runs all of these on windows-latest)
 
