@@ -1,3 +1,4 @@
 # Test documents are compared byte for byte: git on Windows must not turn LF
 # into CRLF in them (a PDF finds its parts by byte offset).
 src-tauri/crates/overlay-core/tests/fixtures/** -text
+*.cmd -text

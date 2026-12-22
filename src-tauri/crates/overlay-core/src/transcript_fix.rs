@@ -207,6 +207,12 @@ pub fn to_taiwan_traditional(text: &str) -> String {
     out
 }
 
+/// All of it, also clauses that could already be Traditional. Only to compare
+/// two texts: it can change a correct "里" or "台".
+pub(crate) fn to_traditional_for_comparing(text: &str) -> String {
+    converter().map_or_else(|| text.to_string(), |cc| cc.convert(text))
+}
+
 /// Everything applied to one final line, for the given language setting.
 pub fn tidy(text: &str, stt_language: &str) -> String {
     let text = collapse_repeats(text);

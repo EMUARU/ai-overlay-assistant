@@ -4,6 +4,7 @@
 //! be unit tested on any OS. The Tauri app (`src-tauri/src`) wires these pieces
 //! to real devices, windows and events.
 
+pub mod accuracy;
 pub mod deepgram;
 pub mod document;
 pub mod dsp;

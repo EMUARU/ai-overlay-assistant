@@ -58,7 +58,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          prefix-key: v3-vulkan-1.4.363.1
+          prefix-key: v4-vulkan-1.4.363.1
 
       - name: Vulkan build setup (short path, SDK, loader)
         uses: ./.github/actions/vulkan-build
@@ -77,6 +77,10 @@ jobs:
 
       - name: Build installer
         run: npx tauri build --features vulkan --config src-tauri/tauri.vulkan.conf.json
+
+      - name: The app runs on any CPU
+        shell: pwsh
+        run: ./scripts/check-portable-build.ps1
 
       - name: Launch smoke test
         shell: pwsh

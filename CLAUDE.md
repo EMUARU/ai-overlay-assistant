@@ -62,6 +62,7 @@ src-tauri/
     mirror.rs                 hide the window while the display is duplicated to a projector
     monitors.rs               which monitor to screenshot (overlay's or the chosen one)
     window_state.rs           remember window position / size, re-place on a monitor that still exists
+    accuracy.rs               CER / WER for the Whisper benchmark (examples/whisper_bench.rs, docs/benchmarks.md)
     tests/properties.rs       random input (proptest)
     fuzz/                     cargo-fuzz targets (own workspace, nightly; CI job on ubuntu)
   src/                        Tauri app (thin glue, Windows-only device code behind cfg(windows))
