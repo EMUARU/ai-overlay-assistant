@@ -265,6 +265,15 @@ pub fn clean_settings(settings: &Settings) -> Value {
     all
 }
 
+/// Audio devices for the export: how many, and which one (from 1) is the
+/// default. No names: Windows names a headset after its owner.
+pub fn device_summary(names: &[String], default: Option<&str>) -> Value {
+    json!({
+        "count": names.len(),
+        "default": default.and_then(|d| names.iter().position(|n| n == d)).map(|i| i + 1),
+    })
+}
+
 /// A zip with the log files, the settings without private text, and `info`
 /// (version and devices) and `latency` (numbers) as given.
 pub fn diagnostics_zip(
@@ -393,6 +402,17 @@ mod tests {
         assert_eq!(done.len(), 2);
         assert!((done[0].0 - 0.101).abs() < 1e-4 && done[0].1 == 0.4);
         assert!(done[1].1 < 0.11);
+    }
+
+    #[test]
+    fn devices_are_counted_not_named() {
+        let names = [
+            "喇叭 (Realtek)".to_string(),
+            "Headphones (Joey's AirPods)".to_string(),
+        ];
+        let one = device_summary(&names, Some("Headphones (Joey's AirPods)"));
+        assert_eq!(one, json!({ "count": 2, "default": 2 }));
+        assert_eq!(device_summary(&[], None), json!({ "count": 0, "default": null }));
     }
 
     #[test]

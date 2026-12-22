@@ -7,11 +7,15 @@ const MAX_PER_RUN = 50;
 /** One entry for the log: the kind of error, its message without quotes, where it happened. */
 export function describeError(error: unknown): string {
   if (!(error instanceof Error)) return `not an Error: ${typeof error}`;
-  const message = error.message.replace(/(["'`「“])[^]*(["'`」”])/, "$1…$2").slice(0, 300);
-  // Stack lines hold code positions only; the first one repeats the message.
+  // The first line says what went wrong; more lines are more of what it was working on.
+  const message = error.message
+    .replace(/(["'`「“])[^]*(["'`」”])/, "$1…$2")
+    .split("\n")[0]
+    .slice(0, 300);
+  // Lines with a code position; the stack starts with the message, which can have several lines.
   const where = (error.stack ?? "")
     .split("\n")
-    .filter((line) => /^\s*at |@/.test(line) && !line.includes(error.message))
+    .filter((line) => /^\s*at /.test(line) && !error.message.includes(line))
     .slice(0, 5)
     .map((line) => line.trim());
   return [`${error.name}: ${message}`, ...where].join("\n");

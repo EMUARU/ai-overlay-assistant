@@ -113,7 +113,10 @@ fn device_info() -> Value {
         "arch": std::env::consts::ARCH,
         "webview": tauri::webview_version().ok(),
         "gpu": crate::gpu_name(),
-        "audio": audio,
+        "audio": {
+            "outputs": logs::device_summary(&audio.outputs, audio.default_output.as_deref()),
+            "inputs": logs::device_summary(&audio.inputs, audio.default_input.as_deref()),
+        },
         "monitors": monitors,
     })
 }

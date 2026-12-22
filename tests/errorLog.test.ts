@@ -20,6 +20,13 @@ describe("describeError", () => {
     expect(lines[1]).toBe("at f0 (http://tauri.localhost/a.js:1:0)");
   });
 
+  it("keeps no line of a longer message", () => {
+    const e = new Error("bad input\nwang@example.com\n at home with 王小明");
+    e.stack = `Error: ${e.message}\n    at f (http://tauri.localhost/a.js:1:1)`;
+    const lines = describeError(e).split("\n").slice(1);
+    expect(lines).toEqual(["at f (http://tauri.localhost/a.js:1:1)"]);
+  });
+
   it("does not print a thrown value: it could be anything", () => {
     expect(describeError("王小明的履歷")).toBe("not an Error: string");
     expect(describeError(undefined)).toBe("not an Error: undefined");
