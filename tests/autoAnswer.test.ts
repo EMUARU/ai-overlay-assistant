@@ -3,6 +3,7 @@ import { appendFileSync } from "node:fs";
 import { addressee, parseNames } from "../src/addressee";
 import { AutoAnswerer, continuesSpeaking, isSmallTalk, judge, lastSentence, looksLikeQuestion } from "../src/autoAnswer";
 import { CATEGORY_LABEL, type Category, FRESH, LISTENER_NAMES, MORE, TUNE } from "./data/autoAnswerCases";
+import { FOUND_IN_REVIEW, HELD_OUT } from "./data/autoAnswerHeldOut";
 
 describe("looksLikeQuestion", () => {
   it.each([
@@ -52,6 +53,16 @@ describe("looksLikeQuestion", () => {
     expect(right / total, wrong).toBeGreaterThanOrEqual(0.95);
     const other = rows.find((r) => r.k === "other")!;
     expect(other.right / other.total, wrong).toBeGreaterThanOrEqual(0.9);
+  });
+
+  // Reported, not gated: a gate would invite tuning the rules to these too.
+  it("reports the score on sentences the rules were not tuned on", () => {
+    const wrong = HELD_OUT.filter(({ text, answer, ...opts }) => looksLikeQuestion(text, { oneOnOne: true, ...opts }) !== answer);
+    const right = HELD_OUT.length - wrong.length;
+    const md = `沒用來調整規則的句子（\`tests/data/autoAnswerHeldOut.ts\`）：${right} / ${HELD_OUT.length} 正確${wrong.length ? `，判斷錯的：${wrong.map((c) => c.text).join("；")}` : ""}\n`;
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${md}\n`);
+    else console.info(md);
+    expect(HELD_OUT.length).toBeGreaterThan(30);
   });
 
   // Real questions that a rule against statements, small talk or names could swallow.
@@ -207,16 +218,15 @@ describe("AutoAnswerer", () => {
     expect(h.triggered.at(-1)).toBe("你的期望薪資是多少？");
   });
 
+  it.each(FOUND_IN_REVIEW)("from review: $text", ({ text, answer, ...opts }) => {
+    expect(looksLikeQuestion(text, { oneOnOne: true, ...opts })).toBe(answer);
+  });
+
   it.each([
-    ["我們團隊目前用 Kubernetes 跑大概三十幾個服務。", false],
-    ["說一下你處理過最難的 bug", true],
-    ["這個問題沒有標準答案，你就照你的想法說", true],
     ["你們團隊有幾個人", true],
     ["我先說一下我們團隊的狀況", false],
-    ["你帶過十幾個人的團隊嗎", true],
-  ])("from review: %s", (text, want) => {
-    expect(looksLikeQuestion(text)).toBe(want);
-  });
+    ["我們有十幾個人", false],
+  ])("%s", (text, want) => expect(looksLikeQuestion(text)).toBe(want));
 
   it("a second question within the cooldown joins the first in one answer (#66)", () => {
     const h = harness(1000, 5000);

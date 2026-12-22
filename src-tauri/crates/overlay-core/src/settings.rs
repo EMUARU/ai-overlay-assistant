@@ -330,6 +330,9 @@ pub struct Settings {
     pub auto_answer: bool,
     /// Pause after the question before answering automatically.
     pub auto_answer_delay_ms: u32,
+    /// Ask a small model when the rules are unsure about a question (#69).
+    /// Off by default: it sends the last few transcript lines once more.
+    pub auto_answer_second_opinion: bool,
     /// What others call the user (separated by `、` or commas): a question that
     /// names someone else is not answered automatically (#66).
     pub user_names: String,
@@ -440,6 +443,7 @@ impl Default for Settings {
             answer_language: "繁體中文".into(),
             auto_answer: true,
             auto_answer_delay_ms: 1_200,
+            auto_answer_second_opinion: false,
             user_names: String::new(),
             opacity: 0.85,
             font_size: 13,
@@ -761,6 +765,7 @@ mod tests {
         assert_eq!(json["hotkeyScheme"], 3);
         assert_eq!(json["autoAnswer"], true);
         assert_eq!(json["autoAnswerDelayMs"], 1200);
+        assert_eq!(json["autoAnswerSecondOpinion"], false);
         assert_eq!(json["userNames"], "");
         assert_eq!(json["fontSize"], 13);
         assert_eq!(json["anthropicWorkspaceId"], "");

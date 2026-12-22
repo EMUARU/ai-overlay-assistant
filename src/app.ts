@@ -110,6 +110,14 @@ interface LogEntry {
   coding: boolean;
 }
 
+/** Transcript sent with a second opinion: the last few lines (#69). */
+const SECOND_OPINION_CHARS = 600;
+
+/** One interviewer, one candidate: a name in a question is most likely the user's. */
+function isOneOnOne(s: Settings): boolean {
+  return s.promptPreset === "interview" || s.promptPreset === "coding";
+}
+
 export class App {
   readonly store = new TranscriptStore();
   readonly assistant: Assistant;
@@ -746,9 +754,21 @@ export class App {
     this.auto.setDelay(s.autoAnswerDelayMs);
     this.auto.setJudging({
       names: parseNames(s.userNames),
-      oneOnOne: s.promptPreset === "interview" || s.promptPreset === "coding",
+      oneOnOne: isOneOnOne(s),
     });
+    this.auto.setSecondOpinion(s.autoAnswerSecondOpinion ? (question) => this.secondOpinion(question) : null);
     if (!s.autoAnswer) this.auto.reset();
+  }
+
+  /** The rules are unsure: ask the small model, with the last few lines only (#69). */
+  private secondOpinion(question: string): Promise<boolean | null> {
+    const s = this.settings;
+    // An answer the user asked for is running, so nothing would be answered.
+    if (this.running && !this.currentAuto) return Promise.resolve(null);
+    return this.assistant.secondOpinion(
+      { transcript: this.store.recentText(SECOND_OPINION_CHARS), question, names: parseNames(s.userNames), oneOnOne: isOneOnOne(s) },
+      s,
+    );
   }
 
   private async toggleAuto(): Promise<void> {
@@ -1698,6 +1718,7 @@ export class App {
     this.renderPresetDescription();
     this.field("autoAnswer").checked = s.autoAnswer;
     this.field("autoAnswerDelayMs").value = String(s.autoAnswerDelayMs);
+    this.field("autoAnswerSecondOpinion").checked = s.autoAnswerSecondOpinion;
     this.field("fontSize").value = String(s.fontSize);
     this.field("transcriptFontSize").value = String(s.transcriptFontSize);
     this.applyOpacity(s.opacity);
@@ -1814,6 +1835,7 @@ export class App {
       opacity: Number(this.field("opacity").value),
       autoAnswer: this.field("autoAnswer").checked,
       autoAnswerDelayMs: Number(this.field("autoAnswerDelayMs").value),
+      autoAnswerSecondOpinion: this.field("autoAnswerSecondOpinion").checked,
       fontSize: Number(this.field("fontSize").value),
       transcriptFontSize: Number(this.field("transcriptFontSize").value),
       proxy: this.field("proxy").value.trim(),

@@ -1,8 +1,9 @@
 import { addressee } from "./addressee";
 import type { TranscriptPayload } from "./types";
 
+/** 幾 after a number is "a few", not "how many": 三十幾個服務. */
 const ZH_QUESTION =
-  /(什麼|甚麼|什么|怎麼|怎么|怎樣|怎样|為什麼|为什么|為何|如何|哪|多少|多(?:久|大|長|快|高|常|遠)|幾|几|是否|能不能|可不可以|可以.{0,6}嗎|會不會|会不会|有沒有|有没有|是不是|要不要|請問|请问|請你|请你|請說|请说|說明一下|说明一下|介紹一下|介绍一下|談談|谈谈|說說|说说|分享一下|講一下|說一下|说一下|聊一下|聊聊|講講|舉個例|举个例|解釋|解释|比較一下|比较一下)/;
+  /(什麼|甚麼|什么|怎麼|怎么|怎樣|怎样|為什麼|为什么|為何|如何|哪|多少|多(?:久|大|長|快|高|常|遠)|(?<![一二三四五六七八九十百兩\d])[幾几]|是否|能不能|可不可以|可以.{0,6}嗎|會不會|会不会|有沒有|有没有|是不是|要不要|請問|请问|請你|请你|請說|请说|說明一下|说明一下|介紹一下|介绍一下|談談|谈谈|說說|说说|分享一下|講一下|說一下|说一下|聊一下|聊聊|講講|舉個例|举个例|解釋|解释|比較一下|比较一下)/;
 const SELF_ANNOUNCE = /^(那|好|嗯|所以)?[，, ]*(我|我們|我们)(先|再|來|来|就|想)?(簡單)?(介紹|介绍|說明|说明|分享|解釋|解释|講|讲|說說|说说|說一下|说一下)/;
 const ZH_TAIL = /[嗎吗呢][\s，,。.]*$/;
 const EN_START =
@@ -21,7 +22,6 @@ const ZH_NOT_ASKING: RegExp[] = [
   /(有什麼|哪裡).{0,8}(隨時|都可以|再(問|跟|說|聯絡))/,
   /(多少|幾|怎麼|什麼).{0,3}都/,
   /(這|那)就?是(為什麼|為何|怎麼)/,
-  /[一二三四五六七八九十百\d]幾(?!歲|點)/, // "三十幾個服務"
   /^(?!.*[你妳您]).*(有|這|那|好|前|後|過)幾(個|位|年|天|次|週|周|月|季|十|百)/,
   /(我|我們|人資|主管|同事|有人|之後|後面|等一下|待會|稍後|會後).{0,8}會.{0,12}(說明|解釋|介紹|分享|寄|講|告訴)/,
   /(其實)?不(重要|是重點)[。.]?$/,
@@ -174,7 +174,7 @@ export interface JudgeOptions {
 
 export interface Judgement {
   answer: boolean;
-  /** The rules could be wrong here (#69 may ask a small model). */
+  /** The rules could be wrong here: a small model may be asked (#69). */
   unsure: boolean;
   /** The question names someone else. */
   toOther: boolean;
@@ -243,6 +243,12 @@ export interface AutoAnswerOptions {
 }
 
 /**
+ * Asked when the rules are unsure: should `question` be answered? `null` = no
+ * usable reply (timeout, offline, …), so the rules decide (#69).
+ */
+export type SecondOpinion = (question: string) => Promise<boolean | null>;
+
+/**
  * Decides *when* to answer without being asked: after the other side finishes
  * a question and pauses for `delayMs`. Speech that continues cancels the wait;
  * the user starting to answer themselves also cancels it.
@@ -255,6 +261,9 @@ export class AutoAnswerer {
   /** What the last automatic answer was about; empty once the user spoke. */
   private lastQuestion = "";
   private judgeOpts: JudgeOptions = {};
+  private secondOpinion: SecondOpinion | null = null;
+  /** Changes whenever the moment passes, so a late second opinion is ignored. */
+  private moment = 0;
   private readonly now: () => number;
   private readonly setTimer: (fn: () => void, ms: number) => unknown;
   private readonly clearTimer: (h: unknown) => void;
@@ -273,7 +282,13 @@ export class AutoAnswerer {
     this.judgeOpts = opts;
   }
 
+  /** `null`: the rules decide alone. */
+  setSecondOpinion(ask: SecondOpinion | null): void {
+    this.secondOpinion = ask;
+  }
+
   cancel(): void {
+    this.moment++;
     if (this.timer !== null) this.clearTimer(this.timer);
     this.timer = null;
   }
@@ -318,10 +333,28 @@ export class AutoAnswerer {
     // pauses: answer what they asked before that.
     if (continuesSpeaking(question)) question = meaningfulSentences(question).slice(0, -1).join(" ");
     const j = judge(question, this.judgeOpts);
-    // Someone else's question is no context for the next one either.
-    if (j.toOther) this.pending = "";
-    if (!j.answer) return;
+    // Counted from the end of the pause, not from when the second opinion arrives.
     const merged = !!this.lastQuestion && this.now() - this.lastTrigger < (this.opts.cooldownMs ?? 5000);
+    if (!j.unsure || !this.secondOpinion) {
+      this.settle(question, j.answer, j.toOther, merged);
+      return;
+    }
+    const moment = this.moment;
+    void this.secondOpinion(question)
+      .catch(() => null)
+      .then((opinion) => {
+        // They went on talking, the user spoke, or auto answer was turned off.
+        if (moment !== this.moment || !this.enabled) return;
+        this.settle(question, opinion ?? j.answer, j.toOther, merged);
+      });
+  }
+
+  private settle(question: string, answer: boolean, toOther: boolean, merged: boolean): void {
+    if (!answer) {
+      // Someone else's question is no context for the next one either.
+      if (toOther) this.pending = "";
+      return;
+    }
     if (merged) question = `${this.lastQuestion} ${question}`.slice(-MAX_PENDING);
     this.lastTrigger = this.now();
     this.lastQuestion = question;

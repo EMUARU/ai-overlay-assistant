@@ -20,6 +20,7 @@ export const TEST_SETTINGS: Settings = {
   answerLanguage: "繁體中文",
   autoAnswer: true,
   autoAnswerDelayMs: 1200,
+  autoAnswerSecondOpinion: false,
   userNames: "",
   opacity: 0.85,
   fontSize: 13,
