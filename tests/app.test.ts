@@ -267,6 +267,28 @@ describe("App", () => {
     await vi.waitFor(() => expect($("#answer").innerHTML).toContain("<strong>建議</strong>"));
   });
 
+  it("names in settings decide whose question it is; the interview mode answers all without them (#66)", async () => {
+    const { emit, requests, app, backend } = await setup();
+    emit("listening", true);
+    const ask = async (text: string) => {
+      emit("transcript", { speaker: "them", text, isFinal: true, start: 0, duration: 1 });
+      await new Promise((r) => setTimeout(r, 30));
+    };
+    await ask("Kevin，你為什麼想換工作？");
+    expect(requests).toHaveLength(1);
+    await app.openSettings();
+    const form = document.querySelector<HTMLFormElement>("#settings-form")!;
+    (form.elements.namedItem("userNames") as HTMLInputElement).value = " 小安、Andy ";
+    form.requestSubmit();
+    await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalled());
+    expect(vi.mocked(backend.saveSettings).mock.calls.at(-1)![0].userNames).toBe("小安、Andy");
+    app.auto.setDelay(0); // saving applied the real pause
+    await ask("Kevin，你最大的缺點是什麼？");
+    expect(requests).toHaveLength(1);
+    await ask("Andy，你最大的缺點是什麼？");
+    expect(requests).toHaveLength(2);
+  });
+
   it("does not auto-answer statements, when not listening, or when turned off", async () => {
     const { emit, requests, app } = await setup();
     emit("transcript", { speaker: "them", text: "你好嗎？", isFinal: true, start: 0, duration: 1 }); // not listening

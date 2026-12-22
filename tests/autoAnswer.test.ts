@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { AutoAnswerer, continuesSpeaking, isSmallTalk, lastSentence, looksLikeQuestion } from "../src/autoAnswer";
+import { appendFileSync } from "node:fs";
+import { addressee, parseNames } from "../src/addressee";
+import { AutoAnswerer, continuesSpeaking, isSmallTalk, judge, lastSentence, looksLikeQuestion } from "../src/autoAnswer";
+import { CATEGORY_LABEL, type Category, FRESH, LISTENER_NAMES, MORE, TUNE } from "./data/autoAnswerCases";
 
 describe("looksLikeQuestion", () => {
   it.each([
@@ -23,76 +26,85 @@ describe("looksLikeQuestion", () => {
     "",
   ])("ignores %s", (q) => expect(looksLikeQuestion(q)).toBe(false));
 
-  // Labelled examples from interviews and meetings: [speech, should answer].
-  const CASES: Array<[string, boolean]> = [
-    // Real questions (zh)
-    ["你為什麼想離開現在的公司？", true],
-    ["可以說說你在上一份工作負責什麼嗎", true],
-    ["如果流量突然暴增十倍，你會怎麼處理", true],
-    ["你覺得自己最大的缺點是什麼", true],
-    ["請你說明一下你的專案架構", true],
-    ["我們有一個訂單系統，每天大概一百萬筆。你會怎麼設計資料庫", true],
-    ["這段程式碼有什麼問題", true],
-    ["你有沒有帶過團隊", true],
-    ["Redis 和 Memcached 差在哪", true],
-    ["談談你對敏捷開發的看法", true],
-    ["你期望的薪資是多少？嗯。", true],
-    ["你怎麼看待加班？好。", true],
-    ["舉個例子說明你怎麼解決衝突", true],
-    // Real questions (en)
-    ["What is the difference between a process and a thread?", true],
-    ["How do you handle disagreements with your manager", true],
-    ["Tell me about a time you failed.", true],
-    ["We have a legacy monolith. How would you migrate it to microservices?", true],
-    ["Why should we hire you? Um.", true],
-    ["Could you explain how a hash map works", true],
-    ["Give me an example of a project you led.", true],
-    // Requests with a tag question, and questions about what is on screen
-    ["請你簡單自我介紹一下，好嗎？", true],
-    ["如果流量暴增十倍，你會怎麼處理，可以嗎？", true],
-    ["Tell me about your last project, OK?", true],
-    ["你看到我畫面上的這段程式碼，有什麼問題？", true],
-    ["你有聽清楚我的問題嗎", true],
-    ["我們開始吧。先說說你為什麼離職？", true],
-    ["Can you see my screen? What does this function return?", true],
-    // Small talk, checks, reactions (zh)
-    ["你之前用過 Kubernetes，對吧？", false],
-    ["現在看得到嗎？", false],
-    ["請問你看得到我分享的畫面嗎？", false],
-    ["請問聽得到嗎", false],
-    ["你聽得到我嗎", false],
-    ["你好嗎？", false],
-    ["聽得到我的聲音嗎？", false],
-    ["可以聽到嗎", false],
-    ["看得到我的畫面嗎？", false],
-    ["準備好了嗎？", false],
-    ["那我們開始吧。", false],
-    ["吃飯了嗎？", false],
-    ["這樣做比較快，對吧？", false],
-    ["我們先這樣，好嗎？", false],
-    ["嗯？", false],
-    ["蛤？", false],
-    // Small talk (en)
-    ["How are you?", false],
-    ["Can you hear me?", false],
-    ["Can you see my screen?", false],
-    ["Are you ready?", false],
-    ["That makes sense, right?", false],
-    ["Shall we get started?", false],
-    // Statements
-    ["好，我們今天面試大概一個小時。", false],
-    ["我先介紹一下我們團隊。", false],
-    ["This role is mostly backend work.", false],
-    ["我補充一下背景，這個系統是十年前寫的", false],
-    ["你覺得呢？我再補充一下", false],
-    ["Let me add one more thing", false],
-  ];
-
-  it("classifies the labelled examples", () => {
-    const wrong = CASES.filter(([text, want]) => looksLikeQuestion(text) !== want);
-    expect(CASES.length).toBeGreaterThanOrEqual(40);
-    expect(wrong).toEqual([]);
+  // The labelled set (#66): gates per category, and a table in the CI summary.
+  it("reaches the accuracy targets on the labelled set", () => {
+    const rows = (Object.keys(CATEGORY_LABEL) as Category[]).map((k) => {
+      const cases = [TUNE, MORE, FRESH].flatMap((set) => set[k]);
+      const wrong = cases.filter(([text, want]) => looksLikeQuestion(text, { names: LISTENER_NAMES }) !== want);
+      return { k, total: cases.length, right: cases.length - wrong.length, wrong: wrong.map(([t]) => t) };
+    });
+    const total = rows.reduce((n, r) => n + r.total, 0);
+    const right = rows.reduce((n, r) => n + r.right, 0);
+    const pct = (a: number, b: number) => `${((100 * a) / b).toFixed(1)}%`;
+    const md = [
+      "### 自動回答判斷正確率（標註集）",
+      "",
+      "| 類別 | 正確率 | 正確 / 句數 |",
+      "|---|---|---|",
+      ...rows.map((r) => `| ${CATEGORY_LABEL[r.k]} | ${pct(r.right, r.total)} | ${r.right} / ${r.total} |`),
+      `| **整體** | **${pct(right, total)}** | ${right} / ${total} |`,
+      "",
+    ].join("\n");
+    const summary = process.env.GITHUB_STEP_SUMMARY;
+    if (summary) appendFileSync(summary, `${md}\n`);
+    const wrong = rows.flatMap((r) => r.wrong).join("\n");
+    expect(total).toBeGreaterThanOrEqual(200);
+    expect(right / total, wrong).toBeGreaterThanOrEqual(0.95);
+    const other = rows.find((r) => r.k === "other")!;
+    expect(other.right / other.total, wrong).toBeGreaterThanOrEqual(0.9);
   });
+
+  // Real questions that a rule against statements, small talk or names could swallow.
+  it.each([
+    "你有幾年的管理經驗",
+    "過去那幾年你學到什麼",
+    "你帶過幾個人",
+    "你有沒有什麼想補充的",
+    "如果你不知道答案，你會怎麼辦",
+    "有幾個同事意見不合，你會怎麼處理",
+    "你會怎麼解決網路延遲",
+    "你有做過麥克風降噪嗎",
+    "你的畫面為什麼會卡",
+    "家庭跟工作你怎麼平衡",
+    "高階主管你會怎麼溝通",
+    "信心你都怎麼建立",
+    "Ruby 你用過嗎",
+    "小組，你會怎麼分工",
+    "When I say scale, what do you think of",
+    "What is it like working with you",
+    "Where are you based",
+  ])("still answers %s", (q) => expect(looksLikeQuestion(q)).toBe(true));
+
+  it("someone else's name: skipped, unless one of the user's names is there too", () => {
+    const names = parseNames("小安、Andy, 安哥");
+    expect(names).toEqual(["小安", "Andy", "安哥"]);
+    expect(judge("Kevin，你怎麼看？", { names })).toEqual({ answer: false, unsure: false, toOther: true });
+    expect(judge("ANDY，你怎麼看？", { names }).answer).toBe(true);
+    expect(judge("Alice 跟小安，你們怎麼看？", { names }).answer).toBe(true);
+    // "Andy" is not in "Andyson".
+    expect(addressee("Andyson, how are the numbers?", ["Andy"])).toBe("none");
+  });
+
+  it("a follow-up after a question to someone else is still theirs, until the speaker turns", () => {
+    expect(judge("Kevin，進度如何？什麼時候會好？").toOther).toBe(true);
+    expect(judge("Kevin，進度如何？那你怎麼看？").answer).toBe(true);
+    expect(judge("謝謝 Kevin。這個做法有什麼風險？").answer).toBe(true);
+  });
+
+  it("one interviewer: with no names set, a name is taken as the user's own", () => {
+    const q = "Kevin，你為什麼想離職？";
+    expect(judge(q, { oneOnOne: true })).toEqual({ answer: true, unsure: true, toOther: false });
+    expect(judge(q, { oneOnOne: true, names: ["小安"] }).toOther).toBe(true);
+    expect(judge(q).toOther).toBe(true);
+  });
+
+  it("marks what the rules cannot tell for sure", () => {
+    expect(judge("Yulia，你覺得呢？")).toMatchObject({ answer: true, unsure: true }); // a name we don't know
+    expect(judge("這兩個方案差在哪").unsure).toBe(true); // only a word hints at a question
+    expect(judge("你為什麼想離職？").unsure).toBe(false);
+    expect(judge("我們今天的議程有三項。").unsure).toBe(false);
+  });
+
 
   it("recognises small talk and speakers who are not done", () => {
     expect(isSmallTalk("聽得到嗎？")).toBe(true);
@@ -112,10 +124,14 @@ function harness(delayMs = 1000, cooldownMs = 5000) {
   const timers: Array<{ at: number; fn: () => void; id: number }> = [];
   let nextId = 1;
   const triggered: string[] = [];
+  const merged: boolean[] = [];
   const auto = new AutoAnswerer({
     delayMs,
     cooldownMs,
-    onTrigger: (q) => triggered.push(q),
+    onTrigger: (q, m) => {
+      triggered.push(q);
+      merged.push(m);
+    },
     now: () => now,
     setTimer: (fn, ms) => {
       const t = { at: now + ms, fn, id: nextId++ };
@@ -138,7 +154,7 @@ function harness(delayMs = 1000, cooldownMs = 5000) {
   };
   const say = (speaker: "them" | "me", text: string, isFinal = true) =>
     auto.onTranscript({ speaker, text, isFinal, start: 0, duration: 0 });
-  return { auto, advance, say, triggered };
+  return { auto, advance, say, triggered, merged };
 }
 
 describe("AutoAnswerer", () => {
@@ -180,22 +196,49 @@ describe("AutoAnswerer", () => {
     expect(h.triggered).toEqual([]);
   });
 
-  it("respects the cooldown and can be disabled", () => {
+  it("a second question within the cooldown joins the first in one answer (#66)", () => {
     const h = harness(1000, 5000);
     h.say("them", "第一個問題是什麼？");
     h.advance(1000);
     h.say("them", "第二個問題是什麼？");
     h.advance(1000);
-    expect(h.triggered).toHaveLength(1);
+    expect(h.triggered).toEqual(["第一個問題是什麼？", "第一個問題是什麼？ 第二個問題是什麼？"]);
+    expect(h.merged).toEqual([false, true]);
     h.advance(5000);
     h.say("them", "第三個問題是什麼？");
     h.advance(1000);
-    expect(h.triggered).toHaveLength(2);
+    expect(h.triggered.at(-1)).toBe("第三個問題是什麼？");
+    expect(h.merged.at(-1)).toBe(false);
+  });
 
+  it("does not join a question the user has already spoken after", () => {
+    const h = harness(1000, 5000);
+    h.say("them", "你會 Rust 嗎？");
+    h.advance(1000);
+    h.say("me", "會。");
+    h.say("them", "你用了多久？");
+    h.advance(1000);
+    expect(h.triggered.at(-1)).toBe("你用了多久？");
+    expect(h.merged.at(-1)).toBe(false);
+  });
+
+  it("can be disabled", () => {
+    const h = harness();
     h.auto.enabled = false;
     h.say("them", "第四個問題是什麼？");
     h.advance(10_000);
-    expect(h.triggered).toHaveLength(2);
+    expect(h.triggered).toEqual([]);
+  });
+
+  it("skips a question to someone else and forgets it", () => {
+    const h = harness();
+    h.auto.setJudging({ names: ["小安"] });
+    h.say("them", "Kevin，你那邊進度怎麼樣？");
+    h.advance(1000);
+    expect(h.triggered).toEqual([]);
+    h.say("them", "小安，你覺得呢？");
+    h.advance(1000);
+    expect(h.triggered).toEqual(["小安，你覺得呢？"]);
   });
 
   it("gives a speaker who says more is coming three pauses", () => {

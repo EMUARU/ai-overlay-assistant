@@ -247,6 +247,10 @@
             <label>問題結束後等待多久才回答（毫秒，越短越快、越長越不會打斷對方）
               <input type="number" name="autoAnswerDelayMs" min="300" max="5000" step="100" />
             </label>
+            <label>你的名字或稱呼（用「、」分開；別人指名問其他人時就不回答）
+              <input name="userNames" maxlength="200" placeholder="例如：小安、Andy" />
+            </label>
+            <p class="muted">沒填時：一般會議與業務會議照樣略過指名問別人的問題，但別人叫你的名字問你也會被略過，建議填上；面試與技術面試會全部回答。</p>
           </details>
 
           <details open>

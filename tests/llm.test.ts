@@ -21,6 +21,7 @@ const settings: Settings = {
   answerLanguage: "繁體中文",
   autoAnswer: true,
   autoAnswerDelayMs: 1200,
+  userNames: "",
   opacity: 0.85,
   fontSize: 13,
   transcriptFontSize: 12,

@@ -16,7 +16,7 @@ Windows 10/11 桌面程式 · Tauri 2（Rust）+ TypeScript · Claude Opus 5.5 �
 | 分享螢幕 / 錄影時看不到視窗，也不進工作列 | `WDA_EXCLUDEFROMCAPTURE`，加上攔截 `WM_STYLECHANGING` 保住 tool window 樣式（Tauri 每次顯示都會重設） | CI 安裝程式後實際截圖，**含對照組**：受保護時和隱藏時相同，關閉保護時明顯不同 |
 | 錄下「電腦播放的聲音」 | WASAPI loopback，不需要虛擬音效卡；串流 windowed-sinc 重取樣（任意取樣率 / 聲道 → 16 kHz，降頻抗混疊） | DSP 測試：正弦波頻率不變、切塊處理和一次處理結果相同 |
 | 本機 Whisper 跟不上即時語音 | 找出預設參數為離線轉錄設計：`audio_ctx` 依語音長度設定、關閉溫度重試、flash attention、排隊合併；再加 Vulkan GPU（各家顯示卡），沒有 GPU 自動用 CPU | CI 速度比較測試：**快 5.1 倍**；無 GPU 的 CI 機器驗證 CPU 退回路徑 |
-| 什麼時候該自動回答 | 中英文問句規則、排除寒暄與「我補充一下」、停頓計時（對方再開口就重新計時、我開口就取消） | 55 句標註例句全部判斷正確；計時邏輯用假時鐘測試 |
+| 什麼時候該自動回答 | 中英文問句規則、排除寒暄與「我補充一下」、停頓計時（對方再開口就重新計時、我開口就取消） | 286 句標註例句分六類，CI 要求整體 ≥ 95%；計時邏輯用假時鐘測試 |
 | 兩種語音辨識、網路不穩 | Deepgram 與 Whisper 共用一個介面；指數退避重連、KeepAlive、401 停止重試、HTTP CONNECT Proxy | 本機假 WebSocket 伺服器與 Proxy 的整合測試 |
 | 金鑰與模型輸出的安全 | Windows 認證管理員、DOMPurify、CSP、到各服務一律 TLS、模型 SHA-256 驗證 | [威脅模型](docs/architecture/THREAT-MODEL.md)（STRIDE） |
 

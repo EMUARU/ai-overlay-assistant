@@ -110,7 +110,9 @@
 - **為什麼用規則而不是 LLM**：判斷每秒都在跑，呼叫 LLM 會增加延遲和費用。規則可以在本機零延遲執行，也能完全測試。PRD 留了「規則不夠準時才考慮小模型」的決策點。
 
 **怎麼證明**
-- 55 句中英文標註例句（`tests/autoAnswer.test.ts`），測試要求至少 40 句、**全部判斷正確**。
+- 分得出在問誰：用名字、稱呼和句型規則判斷「Alice，你那邊怎麼看？」不是在問使用者（`src/addressee.ts`），全部在本機判斷。
+- 286 句自己寫的標註例句分六類（`tests/data/autoAnswerCases.ts`），CI 摘要列出每一類的正確率，整體低於 95% 或「問別人」低於 90% 就失敗。
+- **怎麼看這個正確率**：規則看著例句調過，所以 CI 上的數字是防止退步用的，不是實戰正確率。規則寫好後另外寫了 56 句新的（`FRESH`），第一次判斷對 43 句（77%），錯最多的是寒暄（8 句對 2 句）；之後才修規則。真實會議的正確率要靠實際使用累積。
 - 計時邏輯用假時鐘測試。
 - 實戰誤觸發率要在實機驗收時量測（PRD 指標 M2）。
 
@@ -172,7 +174,8 @@
 |---|---|
 | Whisper 實際參數比預設快 5.1 倍 | [ADR 0009](adr/0009-whisper-gpu-vulkan.md) 背景段；測試 `live_params_are_faster_than_defaults`（`src-tauri/crates/overlay-core/tests/whisper_e2e.rs`），每次 CI 把倍數寫進 rust-test 工作的執行摘要（PR #5 合併時量到 5.1 倍） |
 | 防截圖判定門檻：受保護 vs 隱藏平均差 < 4，關閉保護 vs 隱藏差距再多 8 以上 | `src-tauri/src/smoke.rs` 的 `verify_capture_exclusion` |
-| 55 句標註例句、至少 40 句、全部判斷正確 | `tests/autoAnswer.test.ts` 的 `CASES` 與「classifies the labelled examples」測試 |
+| 286 句標註例句、門檻 95% / 90% | `tests/data/autoAnswerCases.ts`；`tests/autoAnswer.test.ts` 的「reaches the accuracy targets on the labelled set」，每次 CI 把各類正確率寫進 frontend 工作的執行摘要 |
+| 新例句第一次判斷 43 / 56 | 2026-12-22 開發 #66 時量測；規則之後依這些句子修過，所以現在重跑會比較高 |
 | 前端 137 個測試、Rust 94 個測試函式 | 2026-12-06 在 `main`（`7190226`）上：`npx vitest run` 回報 137 passed；`grep -rn "#\[test\]\|#\[tokio::test\]" src-tauri \| wc -l` 為 94（app crate 的測試只能在 Windows 執行，所以用屬性計數） |
 | 重連退避 1s→30s、停頓 1.2 秒、冷卻 5 秒 | `overlay-core/src/deepgram.rs` 的 `Backoff`；SPEC F4a.5、F8.2、F8.4 |
 | 截圖長邊 ≤ 2576 px、≤ 4784 視覺 token | SPEC F5.3；`overlay-core/src/vision.rs` |

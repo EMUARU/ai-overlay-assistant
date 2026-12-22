@@ -74,7 +74,7 @@
 
 | ID | 驗收標準 → 案例 | 層級 | 位置 | 資料 |
 |---|---|---|---|---|
-| TC-14-01 | 標註例句集 ≥ 40 句（中英各半），判斷正確率 ≥ 門檻（建議 90%），正確率印在測試輸出 | U | `tests/autoAnswer.test.ts` | `tests/fixtures/questions.json` |
+| TC-14-01 | 標註例句集 ≥ 200 句（六類），整體 ≥ 95%、問別人 ≥ 90%，各類正確率寫進 CI 摘要（#66） | U | `tests/autoAnswer.test.ts` | `tests/data/autoAnswerCases.ts` |
 | TC-14-02 | 寒暄 / 收音確認不觸發：「你好嗎」「聽得到嗎」「看得到我的畫面嗎」「我們開始吧」「Can you hear me?」 | U | 同上 | 同上 |
 | TC-14-03 | 多句情境題：先描述 2–3 句、最後才問，問完停頓後觸發，送出的「偵測到的問題」包含整段描述 | U | `tests/autoAnswer.test.ts`、`tests/prompt.test.ts` | 假逐字稿 |
 | TC-14-04 | 「我再補充一下」「還有一點」「and also…」出現時延後觸發，補充完才回答 | U | `tests/autoAnswer.test.ts`（假時鐘） | — |

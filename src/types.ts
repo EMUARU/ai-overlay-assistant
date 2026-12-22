@@ -57,6 +57,8 @@ export interface Settings {
   answerLanguage: string;
   autoAnswer: boolean;
   autoAnswerDelayMs: number;
+  /** What others call the user, separated by 、 or commas (#66). */
+  userNames: string;
   opacity: number;
   fontSize: number;
   transcriptFontSize: number;
