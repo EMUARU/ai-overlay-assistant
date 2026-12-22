@@ -222,7 +222,7 @@ graph LR
 | Issue | 新模組 / 修改 | 資料流變化 | 需要 ADR？ |
 |---|---|---|---|
 | #13 設定精靈 | `src/wizard.ts`（步驟狀態機，純 TS）；`settings.rs` 加 `setupCompleted`（自動開啟條件：旗標為 false 且沒有 Anthropic 金鑰，見 UX §3.3） | 無新的對外連線；試聽重用 `start_listening`，隱身測試重用 `capture_screen` | 否 |
-| #14 聰明自動回答 | 擴充 `autoAnswer.ts`：寒暄 / 收音確認排除、多句問題合併、「我再補充」延後；`tests/fixtures/questions.json` | 不變（仍是本機規則）。若要加 LLM 二次判斷 → 每次觸發多一次 Claude 呼叫 | 加 LLM 判斷才需要 |
+| #14 聰明自動回答 | 擴充 `autoAnswer.ts`：寒暄 / 收音確認排除、多句問題合併、「我再補充」延後；`tests/fixtures/questions.json` | 本機規則；規則「不確定」時可選擇多問一次 Haiku（#69，預設關閉） | ADR 0013 |
 | #15 對話記憶 | `src/memory.ts`：本場問答摘要（字數上限）；`prompt.ts` 帶入 | 每次請求多帶摘要文字；只在記憶體，「清除」重置 | 否 |
 | #16 匯入 PDF | `overlay-core` 新模組（PDF / TXT / MD 文字抽取）+ 一個命令 | 檔案只在本機讀取，抽出的文字存進背景資料設定 | 是：PDF 函式庫選擇（Rust 端 vs. 前端 pdf.js；授權、體積、安全性） |
 | #17 精簡模式 | `app.ts` / `styles.css` 加模式；`lib.rs` 調整視窗大小；新快捷鍵 | 無 | 否 |

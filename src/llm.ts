@@ -1,7 +1,12 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { buildSystemPrompt, buildUserContent, earlierTranscriptMessages, historyText, lengthRule, memoryDigest, type MemoryTurn, type TurnInput } from "./prompt";
+import { buildSecondOpinion, buildSystemPrompt, buildUserContent, earlierTranscriptMessages, historyText, lengthRule, memoryDigest, type MemoryTurn, type SecondOpinionInput, type TurnInput } from "./prompt";
 import type { Settings } from "./types";
 import { UsageMeter } from "./usage";
+
+/** Small, fast model for the yes/no check of an unsure question (#69, ADR 0013). */
+export const SECOND_OPINION_MODEL = "claude-haiku-5-5";
+/** Later than this, the rules decide: the other side is waiting. */
+export const SECOND_OPINION_TIMEOUT_MS = 1200;
 
 /** An idle connection is opened again after this long (#67). */
 export const WARM_INTERVAL_MS = 60_000;
@@ -156,6 +161,49 @@ export class Assistant {
       await client.models.retrieve(settings.llmModel, null, { ...workspaceOptions(settings), maxRetries: 0, timeout: 10_000 });
     } catch {
       // No key yet, or offline.
+    }
+  }
+
+  /**
+   * Should this speech be answered now? For questions the auto-answer rules
+   * are unsure about (#69). Sends only the lines in `input`, never a
+   * screenshot or the background text, and leaves a running answer alone.
+   * `null` when there is no clear reply in time.
+   */
+  async secondOpinion(input: SecondOpinionInput, settings: Settings, timeoutMs = SECOND_OPINION_TIMEOUT_MS): Promise<boolean | null> {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        resolve(null);
+      }, timeoutMs);
+    });
+    const { system, content } = buildSecondOpinion(input);
+    const ask = async (): Promise<boolean | null> => {
+      const client = await this.getClient();
+      const message = await client.messages.create(
+        {
+          model: SECOND_OPINION_MODEL,
+          max_tokens: 10,
+          thinking: { type: "disabled" },
+          output_config: { effort: "low" },
+          system,
+          messages: [{ role: "user", content }],
+        },
+        { signal: controller.signal, maxRetries: 0, ...workspaceOptions(settings) },
+      );
+      this.lastContact = this.now();
+      this.usage.add(SECOND_OPINION_MODEL, message.model, message.usage, true);
+      if (message.stop_reason === "refusal") return null;
+      const reply = message.content.map((b) => (b.type === "text" ? b.text : "")).join("");
+      const word = /^\W*(yes|no)\b/i.exec(reply)?.[1].toLowerCase();
+      return word ? word === "yes" : null;
+    };
+    try {
+      return await Promise.race([ask().catch(() => null), timeout]);
+    } finally {
+      clearTimeout(timer);
     }
   }
 

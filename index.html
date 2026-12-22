@@ -251,6 +251,8 @@
               <input name="userNames" maxlength="200" placeholder="例如：小安、Andy" />
             </label>
             <p class="muted">沒填時：一般會議與業務會議照樣略過指名問別人的問題，但別人叫你的名字問你也會被略過，建議填上；面試與技術面試會全部回答。</p>
+            <label class="check"><input type="checkbox" name="autoAnswerSecondOpinion" />不確定是不是在問你時，請小模型（Claude Haiku）再判斷一次</label>
+            <p class="muted">只有規則拿不準時才會問，會多送最後幾句逐字稿和你的稱呼給 Claude，不送畫面和背景資料。最多等 1.2 秒，逾時就照原本的規則。</p>
           </details>
 
           <details open>

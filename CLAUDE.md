@@ -12,7 +12,7 @@ index.html, src/              frontend (Vite + TS, no framework)
   app.ts                      UI controller (DOM wiring, settings form, answer rendering)
   autoAnswer.ts               when to answer automatically (question detection + pause timer)
   addressee.ts                who a question names (skip questions to someone else)
-  llm.ts                      Claude streaming via the official @anthropic-ai/sdk
+  llm.ts                      Claude streaming via the official @anthropic-ai/sdk; yes/no second opinion from Haiku
   prompt.ts                   system prompt and per-turn content
   transcript.ts               live transcript state (interim/final per speaker)
   status.ts                   one-line summary of engine / model / state

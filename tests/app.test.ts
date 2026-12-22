@@ -289,6 +289,33 @@ describe("App", () => {
     expect(requests).toHaveLength(2);
   });
 
+  it("asks the small model about unsure questions only when switched on in settings (#69)", async () => {
+    const { emit, requests, app, backend } = await setup();
+    const opinion = vi.spyOn(app.assistant, "secondOpinion").mockResolvedValue(false);
+    emit("listening", true);
+    const ask = async (text: string) => {
+      emit("transcript", { speaker: "them", text, isFinal: true, start: 0, duration: 1 });
+      await new Promise((r) => setTimeout(r, 30));
+    };
+    await ask("資料庫為什麼慢");
+    expect(opinion).not.toHaveBeenCalled(); // off by default
+    expect(requests).toHaveLength(1);
+    await app.openSettings();
+    const form = document.querySelector<HTMLFormElement>("#settings-form")!;
+    (form.elements.namedItem("autoAnswerSecondOpinion") as HTMLInputElement).checked = true;
+    form.requestSubmit();
+    await vi.waitFor(() => expect(backend.saveSettings).toHaveBeenCalled());
+    app.auto.setDelay(0); // saving applied the real pause
+    await ask("快取為什麼失效");
+    expect(opinion).toHaveBeenCalledOnce();
+    const input = opinion.mock.calls[0][0];
+    expect(input.question).toBe("快取為什麼失效");
+    expect(input.transcript).toContain("資料庫為什麼慢");
+    expect(input.transcript.length).toBeLessThanOrEqual(600);
+    expect(input.oneOnOne).toBe(true);
+    expect(requests).toHaveLength(1); // the model said no
+  });
+
   it("does not auto-answer statements, when not listening, or when turned off", async () => {
     const { emit, requests, app } = await setup();
     emit("transcript", { speaker: "them", text: "你好嗎？", isFinal: true, start: 0, duration: 1 }); // not listening

@@ -57,6 +57,8 @@ export interface Settings {
   answerLanguage: string;
   autoAnswer: boolean;
   autoAnswerDelayMs: number;
+  /** Ask a small model when the rules are unsure about a question (#69). */
+  autoAnswerSecondOpinion: boolean;
   /** What others call the user, separated by 、 or commas (#66). */
   userNames: string;
   opacity: number;
