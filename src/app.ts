@@ -1,4 +1,5 @@
 import type { Backend } from "./api";
+import { parseNames } from "./addressee";
 import { AutoAnswerer } from "./autoAnswer";
 import { IMPORT_LABEL, importExtension, type ImportKind, MAX_CONTEXT_CHARS, MAX_FILE_BYTES, mergeImported } from "./contextImport";
 import { CUSTOM_MODEL, DEEPGRAM_MODELS, compatibilityWarning, modelChoice } from "./deepgram";
@@ -93,7 +94,7 @@ export interface AppDeps {
   /** Defers a render to the next frame; tests run it synchronously. */
   schedule?: (fn: () => void) => void;
   /** Builds the auto-answer timer; tests inject fake timers. */
-  autoAnswerer?: (onTrigger: (q: string) => void) => AutoAnswerer;
+  autoAnswerer?: (onTrigger: (q: string, merged: boolean) => void) => AutoAnswerer;
   copyText?: (text: string) => Promise<void>;
   /** Monotonic clock for latency measurement (#36); tests inject a fake. */
   now?: () => number;
@@ -152,7 +153,7 @@ export class App {
     this.backend = deps.backend;
     this.assistant = deps.assistant ?? new Assistant({ getApiKey: () => this.backend.getAnthropicKey() });
     this.schedule = deps.schedule ?? ((fn) => requestAnimationFrame(fn));
-    const onTrigger = (q: string) => this.onAutoTrigger(q);
+    const onTrigger = (q: string, merged: boolean) => this.onAutoTrigger(q, merged);
     this.auto = deps.autoAnswerer?.(onTrigger) ?? new AutoAnswerer({ delayMs: 1200, onTrigger });
     this.copyText = deps.copyText ?? ((t) => navigator.clipboard.writeText(t));
     this.latency = new LatencyTracker(deps.now);
@@ -743,6 +744,10 @@ export class App {
   private applyAuto(s: Settings): void {
     this.auto.enabled = s.autoAnswer;
     this.auto.setDelay(s.autoAnswerDelayMs);
+    this.auto.setJudging({
+      names: parseNames(s.userNames),
+      oneOnOne: s.promptPreset === "interview" || s.promptPreset === "coding",
+    });
     if (!s.autoAnswer) this.auto.reset();
   }
 
@@ -1076,10 +1081,11 @@ export class App {
     this.el("#btn-shot").setAttribute("aria-expanded", String(!img.hidden));
   }
 
-  private onAutoTrigger(question: string): void {
+  private onAutoTrigger(question: string, merged: boolean): void {
     // Never replace an answer the user asked for themselves.
     if (this.running && !this.currentAuto) return;
-    void this.run("assist", `對方剛剛的問題：${question}`, true);
+    const ask = merged ? "對方剛剛連續問了幾個問題，請在同一個回答裡依序全部回答：" : "對方剛剛的問題：";
+    void this.run("assist", `${ask}${question}`, true);
   }
 
   private async copy(text: string, done: string): Promise<void> {
@@ -1425,7 +1431,7 @@ export class App {
     auto = false,
     reuse?: { screenshot: Screenshot | null; label: string; coding: boolean; rewrite?: RewriteTarget },
   ): Promise<void> {
-    if (!auto) this.auto.cancel(); // a manual request wins over a pending auto answer
+    if (!auto) this.auto.manual(); // a manual request wins over a pending auto answer
     const gen = ++this.runGen;
     const current = () => gen === this.runGen;
     this.currentAuto = auto;
@@ -1665,6 +1671,7 @@ export class App {
       "llmModel",
       "llmEffort",
       "answerLanguage",
+      "userNames",
       "userContext",
       "proxy",
       "anthropicWorkspaceId",
@@ -1801,6 +1808,7 @@ export class App {
       llmModel: this.field("llmModel").value,
       llmEffort: this.field("llmEffort").value as Settings["llmEffort"],
       answerLanguage: this.field("answerLanguage").value.trim(),
+      userNames: this.field("userNames").value.trim(),
       transcriptContextChars: Number(this.field("transcriptContextChars").value),
       userContext: this.field("userContext").value,
       opacity: Number(this.field("opacity").value),

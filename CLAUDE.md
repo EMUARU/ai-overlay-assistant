@@ -11,6 +11,7 @@ docs are Traditional Chinese, code and comments are English.
 index.html, src/              frontend (Vite + TS, no framework)
   app.ts                      UI controller (DOM wiring, settings form, answer rendering)
   autoAnswer.ts               when to answer automatically (question detection + pause timer)
+  addressee.ts                who a question names (skip questions to someone else)
   llm.ts                      Claude streaming via the official @anthropic-ai/sdk
   prompt.ts                   system prompt and per-turn content
   transcript.ts               live transcript state (interim/final per speaker)

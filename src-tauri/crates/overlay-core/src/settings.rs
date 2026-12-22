@@ -330,6 +330,9 @@ pub struct Settings {
     pub auto_answer: bool,
     /// Pause after the question before answering automatically.
     pub auto_answer_delay_ms: u32,
+    /// What others call the user (separated by `、` or commas): a question that
+    /// names someone else is not answered automatically (#66).
+    pub user_names: String,
     pub opacity: f32,
     pub font_size: u32,
     /// Font size of the transcript pane (px).
@@ -437,6 +440,7 @@ impl Default for Settings {
             answer_language: "繁體中文".into(),
             auto_answer: true,
             auto_answer_delay_ms: 1_200,
+            user_names: String::new(),
             opacity: 0.85,
             font_size: 13,
             transcript_font_size: 12,
@@ -519,6 +523,9 @@ impl Settings {
         }
         if !(300..=5_000).contains(&self.auto_answer_delay_ms) {
             errors.push("自動回答等待時間必須介於 300 與 5000 毫秒之間".into());
+        }
+        if self.user_names.chars().count() > 200 {
+            errors.push("你的名字最多 200 字".into());
         }
         if !(11..=22).contains(&self.font_size) {
             errors.push("字體大小必須介於 11 與 22 之間".into());
@@ -754,6 +761,7 @@ mod tests {
         assert_eq!(json["hotkeyScheme"], 3);
         assert_eq!(json["autoAnswer"], true);
         assert_eq!(json["autoAnswerDelayMs"], 1200);
+        assert_eq!(json["userNames"], "");
         assert_eq!(json["fontSize"], 13);
         assert_eq!(json["anthropicWorkspaceId"], "");
         assert_eq!(json["stealth"], true);
