@@ -166,7 +166,7 @@
 
 | ID | 案例 | 層級 | 位置 |
 |---|---|---|---|
-| TC-22-01 | 加入 / 移除多個 TXT、MD、PDF；檔案清單保存（內容在本機） | U | `tests/kb.test.ts`、`tests/app.test.ts` |
+| TC-22-01 | 加入 / 移除多個 TXT、MD、PDF；檔案清單保存（內容在本機） | U | `knowledge.rs`、`tests/knowledge.test.ts` |
 | TC-22-02 | 切段與關鍵字比對：對問題挑出最相關的前 k 段，排序穩定 | U | `tests/kb.test.ts` |
 | TC-22-03 | 放進提示詞的片段總長有上限 | U | `tests/prompt.test.ts` |
 | TC-22-04 | 回答中標示引用的檔名 | U | `tests/prompt.test.ts`、`tests/app.test.ts` |

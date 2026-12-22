@@ -230,7 +230,7 @@ graph LR
 | #19 模擬面試 | `src/mockInterview.ts`（出題 → 聽我回答 → 評分狀態機） | 模擬模式下自動回答關閉；只用麥克風逐字稿 | 否 |
 | #20 即時翻譯 | `src/translate.ts`（節流佇列，只送「對方」定稿句） | 每句定稿多一次 Claude 呼叫（節流、可關） | 是：用 Claude 或 STT 供應商的翻譯（PRD Q3） |
 | #21 術語解釋 | `src/glossary.ts`（快取） | 使用者點擊時送一個詞給 Claude；同一詞不重送 | 否 |
-| #22 知識庫 | `src/kb.ts` 或 `overlay-core`：本機切段 + 關鍵字比對 | 只把挑中的片段放進提示詞，整個資料庫不上傳 | 是：存放位置與格式（檔案大小、是否加密） |
+| #22 知識庫 | `overlay_core::knowledge`：本機切段、存放、關鍵字比對；`src/knowledge.ts`：設定頁清單 | 只把挑中的片段放進提示詞，整個資料庫不上傳 | ADR 0014 |
 | #23 待辦 | `prompt.ts` 新模式 | 同摘要 | 否 |
 | #24 多螢幕 | `screen.rs` 依設定選螢幕；`settings.rs` 新欄位 | 無 | 否 |
 | #25 主題 | CSS 變數 + `settings.rs` 新欄位 | 無 | 否 |

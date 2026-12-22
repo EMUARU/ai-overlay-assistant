@@ -7,6 +7,7 @@
 pub mod deepgram;
 pub mod document;
 pub mod dsp;
+pub mod knowledge;
 pub mod latency;
 pub mod mirror;
 pub mod models;

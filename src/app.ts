@@ -11,6 +11,7 @@ import { diagnosticsJson, LatencyTracker, SEGMENT_LABEL, SEGMENTS } from "./late
 import { Assistant } from "./llm";
 import { SetupWizard, shouldAutoOpen } from "./wizard";
 import { renderMarkdown } from "./markdown";
+import { KnowledgePanel } from "./knowledge";
 import { REPORT_TRANSCRIPT_CHARS, reportInput } from "./report";
 import { modeState, overridePatch, switchModePatch } from "./modes";
 import { MODE_LABEL, PRESETS, type RewriteTarget, rewriteRequest } from "./prompt";
@@ -154,6 +155,7 @@ export class App {
   /** The answer being shown may use the technical-interview layout. */
   private answerCoding = false;
   readonly wizard: SetupWizard;
+  readonly knowledge: KnowledgePanel;
   /** End-to-end latency of answers (#36, settings → 診斷). */
   readonly latency: LatencyTracker;
   /** The answer whose first on-screen text is still to be timed. */
@@ -172,6 +174,7 @@ export class App {
     this.auto = deps.autoAnswerer?.(onTrigger) ?? new AutoAnswerer({ delayMs: 1200, onTrigger });
     this.copyText = deps.copyText ?? ((t) => navigator.clipboard.writeText(t));
     this.latency = new LatencyTracker(deps.now);
+    this.knowledge = new KnowledgePanel(doc, this.backend);
     this.wizard = new SetupWizard(doc, {
       backend: this.backend,
       settings: () => this.settings,
@@ -411,6 +414,7 @@ export class App {
     this.el("#btn-refresh-devices").addEventListener("click", () => void this.loadDevices(true));
     this.el("#btn-test-key").addEventListener("click", () => void this.testKey());
     this.el("#btn-export-diag").addEventListener("click", () => void this.exportDiagnostics());
+    this.knowledge.bind();
     this.el("#import-resume").addEventListener("click", () => this.pickImport("resume"));
     this.el("#import-job").addEventListener("click", () => this.pickImport("job"));
     this.el("#import-file").addEventListener("change", () => void this.importPicked());
@@ -1642,6 +1646,7 @@ export class App {
     const [keys, models] = await Promise.all([this.backend.secretStatus(), this.backend.whisperModels()]);
     this.fillForm(this.settings, models);
     void this.loadDevices(false);
+    void this.knowledge.refresh();
     this.el("#anthropic-status").textContent = SOURCE_LABEL[keys.anthropic];
     this.el("#deepgram-status").textContent = SOURCE_LABEL[keys.deepgram];
     this.el("#proxy-status").textContent = SOURCE_LABEL[keys.proxy];

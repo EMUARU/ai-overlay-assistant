@@ -24,6 +24,7 @@ index.html, src/              frontend (Vite + TS, no framework)
   modes.ts                    per-mode switches (auto answer, screen, transcript) over mode defaults
   hotkeys.ts                  hotkey names, defaults, conflict / duplicate checks (mirror of settings.rs)
   codingLayout.ts             technical-interview answer sections (approach / code / complexity / tests)
+  knowledge.ts                knowledge base file list in Settings
   report.ts                   report after the meeting: one template per mode
   wizard.ts                   first-run setup wizard (5 steps, writes each step on 下一步)
   inPagePopups.ts             tooltips / selects inside the page: native ones leak into screen capture
@@ -47,6 +48,7 @@ src-tauri/
     settings.rs               Settings model, validation, atomic load/save
     vision.rs                 screenshot resize to Claude vision limits + JPEG
     document.rs               PDF / DOCX / TXT / MD text extraction for resume import (local only)
+    knowledge.rs              knowledge base: split documents into passages, store locally
     latency.rs                speech-end -> final-text latency on the monotonic clock
     mirror.rs                 hide the window while the display is duplicated to a projector
     window_state.rs           remember window position / size, re-place on a monitor that still exists
