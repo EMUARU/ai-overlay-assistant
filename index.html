@@ -25,6 +25,10 @@
       <div id="banner" class="banner" hidden></div>
 
       <!-- Compact mode (#17). No titles here: a tooltip would cover the only line. -->
+      <div id="term" class="popover term" role="dialog" aria-label="術語說明" hidden>
+        <div class="term-head"><span class="term-name popover-title"></span><button type="button" class="small" aria-label="關閉">✕</button></div>
+        <div class="term-text" aria-live="polite"></div>
+      </div>
       <div id="compact-view" class="compact-view" data-tauri-drag-region hidden>
         <span id="compact-light" class="light" role="img"></span>
         <span id="compact-state" class="compact-state" data-tauri-drag-region></span>

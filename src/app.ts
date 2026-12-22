@@ -11,6 +11,7 @@ import { diagnosticsJson, LatencyTracker, SEGMENT_LABEL, SEGMENTS } from "./late
 import { Assistant } from "./llm";
 import { SetupWizard, shouldAutoOpen } from "./wizard";
 import { renderMarkdown } from "./markdown";
+import { Glossary } from "./glossary";
 import { KnowledgePanel } from "./knowledge";
 import { MockInterview, type PracticeTurn } from "./mockInterview";
 import { REPORT_TRANSCRIPT_CHARS, reportInput } from "./report";
@@ -210,6 +211,7 @@ export class App {
         if (turns.length) void this.practiceReport(turns);
       },
     });
+    new Glossary(doc, (input) => this.assistant.explain(input, this.settings));
     this.translator = new Translator({
       line: (id) => this.store.get(id),
       before: (id) => this.store.finalBefore(id),
