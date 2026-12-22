@@ -568,9 +568,9 @@ impl Settings {
         }
         // Shorter words come up by chance in normal speech.
         let spoken = self.wake_word.chars().filter(|c| c.is_alphanumeric()).count();
-        let min = if self.wake_word.is_ascii() { 4 } else { 2 };
+        let min = if self.wake_word.is_ascii() { 4 } else { 3 };
         if !self.wake_word.trim().is_empty() && !(min..=20).contains(&spoken) {
-            errors.push("喚醒詞要 2–20 個字（英文至少 4 個字母）".into());
+            errors.push("喚醒詞要 3–20 個字（英文至少 4 個字母）".into());
         }
         if self.user_names.chars().count() > 200 {
             errors.push("你的名字最多 200 字".into());
@@ -847,7 +847,7 @@ mod tests {
             ("", true),
             ("小幫手", true),
             ("Hey Nova", true),
-            ("嗯", false),
+            ("助理", false),
             ("ok", false),
             ("，。！", false),
             (&"字".repeat(21), false),
