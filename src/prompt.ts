@@ -203,6 +203,7 @@ export function buildSystemPrompt(
     `- 一律用${s.answerLanguage}回答；程式碼、指令與專有名詞保留原文。`,
     "- 資訊密度要高、字數要少：不要客套、不要重述問題、不要開場白或結尾總結。",
     "- 逐字稿由語音辨識即時產生，可能有錯字、斷句錯誤或同音字，請依上下文推斷原意。",
+    "- 逐字稿很長時，較早的部分在 <transcript_earlier>，最新的在最後一則訊息的 <transcript>；兩段是連續的同一份逐字稿，對方最後的問題以 <transcript> 為準。",
     "- 逐字稿中「對方」是會議裡的其他人，「我」是使用者本人。",
     "- 如果附上螢幕截圖，那是使用者目前的畫面（例如題目、簡報、程式碼、文件）。截圖只是參考：以問題為主，畫面和問題無關時不要提到畫面；畫面上有題目時要仔細看完再回答。",
     "- 截圖裡標題為「AI Overlay」的視窗是你自己的介面（隱身關閉時才會被截到）：完全忽略它的內容，題目在畫面其他地方。",
@@ -238,7 +239,10 @@ export function buildSystemPrompt(
 export interface TurnInput {
   mode: Mode;
   question?: string;
+  /** The newest part of the transcript. */
   transcript: string;
+  /** Older transcript in blocks that no longer change, sent first and cached (#67). */
+  earlier?: readonly string[];
   screenshot?: Screenshot | null;
   /** What the other side said last, kept in memory when there is no typed question. */
   asked?: string;
@@ -307,6 +311,25 @@ export function memoryDigest(turns: readonly MemoryTurn[], maxChars = MEMORY_DIG
   const dropped = turns.length - rows.length;
   if (dropped) rows.push(`- （更早的 ${dropped} 題省略）`);
   return rows.reverse().join("\n");
+}
+
+/**
+ * Older transcript, as the first message of the request. It comes before the
+ * question/answer history because the history changes with every answer and a
+ * cached prefix must not. Blocks are only added at the end, so a later request
+ * finds the prefix this one wrote.
+ */
+export function earlierTranscriptMessages(earlier: readonly string[] = []): Anthropic.Beta.BetaMessageParam[] {
+  if (!earlier.length) return [];
+  const last = earlier.length - 1;
+  const blocks = earlier.map(
+    (text, i): Anthropic.Beta.BetaTextBlockParam => ({
+      type: "text",
+      text: `${i === 0 ? "<transcript_earlier>\n" : ""}${text}\n`,
+      ...(i === last ? { cache_control: { type: "ephemeral" as const } } : {}),
+    }),
+  );
+  return [{ role: "user", content: [...blocks, { type: "text", text: "</transcript_earlier>" }] }];
 }
 
 /** Content of the user turn sent now (with transcript and optional image). */

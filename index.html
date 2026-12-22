@@ -325,13 +325,18 @@
           </details>
 
           <details id="diagnostics">
-            <summary>診斷：延遲</summary>
+            <summary>診斷：延遲與用量</summary>
             <p class="muted">最近 50 次回答各段花的時間（p50 = 一半的回答比這快，p95 = 最慢的 5% 從這裡開始）。只記數字，不記逐字稿內容。</p>
             <table id="latency-table" class="latency-table">
               <thead><tr><th>階段</th><th>次數</th><th>p50</th><th>p95</th></tr></thead>
               <tbody></tbody>
             </table>
             <p id="latency-env" class="muted"></p>
+            <table id="usage-table" class="latency-table">
+              <thead><tr><th>Claude 用量</th><th>這場會議</th><th>開啟程式以來</th></tr></thead>
+              <tbody></tbody>
+            </table>
+            <p id="usage-note" class="muted"></p>
             <div class="row">
               <button type="button" id="btn-export-diag" class="small">複製診斷資料（JSON，含顯示卡型號，不含逐字稿）</button>
               <button type="button" id="btn-clear-diag" class="small">清除量測</button>

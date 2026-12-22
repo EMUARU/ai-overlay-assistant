@@ -68,7 +68,11 @@ export async function setup(overrides: Partial<Backend> = {}, chunks = ["**å»ºè­
   document.body.innerHTML = body;
   const { backend, emit } = fakeBackend(overrides);
   const f = fakeFetch(() => sseResponse(streamBody(chunks)));
-  const assistant = new Assistant({ getApiKey: () => backend.getAnthropicKey(), fetch: f.fetch });
+  /** Model lookups (key test, connection warm-up #67), kept apart from the answers. */
+  const lookups = fakeFetch(() => new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
+  const route: typeof fetch = (input, init) =>
+    (String(input).includes("/v1/models/") ? lookups : f).fetch(input, init);
+  const assistant = new Assistant({ getApiKey: () => backend.getAnthropicKey(), fetch: route });
   const copied: string[] = [];
   const app = new App(document, {
     backend,
@@ -82,6 +86,6 @@ export async function setup(overrides: Partial<Backend> = {}, chunks = ["**å»ºè­
   });
   await app.init();
   app.auto.setDelay(0);
-  return { app, backend, emit, requests: f.requests, copied };
+  return { app, backend, emit, requests: f.requests, lookups: lookups.requests, copied };
 }
 

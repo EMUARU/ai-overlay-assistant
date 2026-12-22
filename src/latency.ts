@@ -149,6 +149,7 @@ export class LatencyTracker {
 export function diagnosticsJson(
   tracker: LatencyTracker,
   env: Record<string, string | number | boolean | null>,
+  usage: object | null = null,
 ): string {
   const round = (v: number | undefined | null) => (v === undefined || v === null ? v : Math.round(v));
   const summary = Object.fromEntries(
@@ -160,5 +161,5 @@ export function diagnosticsJson(
   const samples = tracker.all().map((s) =>
     Object.fromEntries(Object.entries(s).map(([k, v]) => [k, typeof v === "number" ? Math.round(v) : v])),
   );
-  return JSON.stringify({ kind: "ai-overlay-diagnostics", version: 1, unit: "ms", env, summary, samples }, null, 2);
+  return JSON.stringify({ kind: "ai-overlay-diagnostics", version: 1, unit: "ms", env, summary, samples, usage }, null, 2);
 }

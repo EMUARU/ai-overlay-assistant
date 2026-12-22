@@ -4,6 +4,7 @@ import { IMPORT_LABEL, importExtension, type ImportKind, MAX_CONTEXT_CHARS, MAX_
 import { CUSTOM_MODEL, DEEPGRAM_MODELS, compatibilityWarning, modelChoice } from "./deepgram";
 import { addedLines, decideLayout, diffLineKind, type Layout, SECTION_LABEL, splitSections } from "./codingLayout";
 import { checkHotkeys, DEFAULT_HOTKEYS, displayHotkey, HOTKEY_LABELS, hotkeyKey, listeningOnly } from "./hotkeys";
+import { PRICE_DATE, type UsageTotals } from "./usage";
 import { diagnosticsJson, LatencyTracker, SEGMENT_LABEL, SEGMENTS } from "./latency";
 import { Assistant } from "./llm";
 import { SetupWizard, shouldAutoOpen } from "./wizard";
@@ -224,7 +225,10 @@ export class App {
         // Speech is coming through, so the model has finished loading.
         if (this.loadingBanner) this.hideBanner();
         // The wizard's trial only checks the transcript: no automatic answers.
-        if (this.listening && !this.wizard.isOpen) this.auto.onTranscript(p);
+        if (this.listening && !this.wizard.isOpen) {
+          if (p.speaker === "them") void this.assistant.warm(this.settings);
+          this.auto.onTranscript(p);
+        }
         this.wizard.onTranscript(p);
       }),
       b.on<SttStatusPayload>("stt-status", (p) => this.onSttStatus(p)),
@@ -232,6 +236,7 @@ export class App {
       b.on<null>("listening-starting", () => {
         this.starting = true;
         this.listenStartedAt = Date.now();
+        void this.assistant.warm(this.settings);
         this.sttState = {};
         if (this.settings.sttEngine === "whisper" && !this.loadingBanner) this.showLoadingBanner();
         this.renderStatus();
@@ -242,6 +247,7 @@ export class App {
         // The backend reports listening only after the model has loaded.
         if (on && this.loadingBanner) this.hideBanner();
         this.listening = on;
+        this.assistant.usage.onListening(on);
         this.resetHealth();
         if (!on) {
           this.liveThreshold = {};
@@ -378,6 +384,7 @@ export class App {
     this.el("#import-file").addEventListener("change", () => void this.importPicked());
     this.el("#btn-clear-diag").addEventListener("click", () => {
       this.latency.clear();
+      this.assistant.usage.clear();
       this.renderDiagnostics();
     });
     this.el("#btn-run-wizard").addEventListener("click", () => {
@@ -1442,11 +1449,11 @@ export class App {
       const screenshot = reuse ? reuse.screenshot : await this.screenshotFor(mode);
       if (!current()) return; // a newer run (or stop) arrived while capturing
       this.showShotButton(screenshot);
-      const transcript = this.store.recentText(this.settings.transcriptContextChars);
+      const { earlier, recent: transcript } = this.store.promptParts(this.settings.transcriptContextChars);
       // A rewrite is about the shown answer, not whatever was said since.
       const asked = reuse?.rewrite ? undefined : this.store.lastFinal("them");
       const rewrite = reuse?.rewrite;
-      const result = await this.assistant.ask({ mode, question, transcript, screenshot, asked, rewrite }, this.settings, {
+      const result = await this.assistant.ask({ mode, question, transcript, earlier, screenshot, asked, rewrite }, this.settings, {
         onText: (delta) => {
           if (!current()) return;
           this.latency.firstToken(lat);
@@ -1503,6 +1510,7 @@ export class App {
   // ---- diagnostics: latency (#36) ------------------------------------------
 
   private renderDiagnostics(): void {
+    this.renderUsage();
     const sum = this.latency.summary();
     const secs = (ms: number | null) => (ms === null ? "—" : `${(ms / 1000).toFixed(2)} 秒`);
     const rows = SEGMENTS.map((k) => {
@@ -1532,6 +1540,37 @@ export class App {
       ` · AI：${env.llmModel}（effort ${env.llmEffort}）`;
   }
 
+  /** Tokens and estimated cost (#67); only here, never on the meeting screen. */
+  private renderUsage(): void {
+    const { meeting, total } = this.assistant.usage;
+    const n = (v: number) => v.toLocaleString("en-US");
+    const usd = (v: number) => `US$${v.toFixed(v < 0.1 ? 4 : 2)}`;
+    const rows: Array<[string, (t: UsageTotals) => string]> = [
+      ["回答次數（命中快取）", (t) => `${n(t.requests)}（${n(t.cacheHits)}）`],
+      ["輸入 token（未快取）", (t) => n(t.input)],
+      ["寫入快取 token", (t) => n(t.cacheWrite)],
+      ["讀取快取 token", (t) => n(t.cacheRead)],
+      ["輸出 token", (t) => n(t.output)],
+      ["估計費用", (t) => usd(t.costUsd)],
+    ];
+    this.el("#usage-table tbody").replaceChildren(
+      ...rows.map(([label, value], i) => {
+        const tr = this.doc.createElement("tr");
+        if (i === rows.length - 1) tr.className = "total";
+        for (const text of [label, value(meeting), value(total)]) {
+          const td = this.doc.createElement("td");
+          td.textContent = text;
+          tr.append(td);
+        }
+        return tr;
+      }),
+    );
+    const notes = [`單價為 ${PRICE_DATE} 的 Anthropic 定價，實際金額以 Anthropic Console 為準。`];
+    if (total.incomplete) notes.push(`有 ${total.incomplete} 次回答中途停止，輸出沒有算完整，費用會偏低。`);
+    if (total.unpriced) notes.push(`有 ${total.unpriced} 次由沒有單價資料的模型回答，沒算進費用。`);
+    this.el("#usage-note").textContent = notes.join("");
+  }
+
   /** Settings that explain the numbers. Never keys, transcript or background text. */
   private diagnosticsEnv(): Record<string, string | number | boolean | null> {
     const s = this.settings;
@@ -1550,7 +1589,7 @@ export class App {
 
   private async exportDiagnostics(): Promise<void> {
     const version = await this.backend.appVersion().catch(() => "?");
-    await this.copy(diagnosticsJson(this.latency, { appVersion: version, ...this.diagnosticsEnv() }), "已複製診斷資料");
+    await this.copy(diagnosticsJson(this.latency, { appVersion: version, ...this.diagnosticsEnv() }, this.assistant.usage.export()), "已複製診斷資料");
   }
 
   closeSettings(): void {
