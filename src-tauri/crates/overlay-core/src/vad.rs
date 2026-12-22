@@ -44,6 +44,17 @@ impl Default for VadConfig {
     }
 }
 
+/// A finished segment with where it sits in the stream (#36).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Segment {
+    pub samples: Vec<f32>,
+    /// Stream position (samples since the first one pushed) of `samples[0]`.
+    pub start: u64,
+    /// Stream position right after the last frame that counted as speech:
+    /// excludes the trailing silence the segmenter waited for.
+    pub speech_end: u64,
+}
+
 #[derive(Debug, Clone)]
 pub struct Segmenter {
     cfg: VadConfig,
@@ -56,6 +67,10 @@ pub struct Segmenter {
     in_speech: bool,
     speech_frames: u32,
     silence_frames: u32,
+    /// Samples run through `frame` so far.
+    pos: u64,
+    seg_start: u64,
+    speech_end: u64,
 }
 
 impl Segmenter {
@@ -71,6 +86,9 @@ impl Segmenter {
             in_speech: false,
             speech_frames: 0,
             silence_frames: 0,
+            pos: 0,
+            seg_start: 0,
+            speech_end: 0,
             cfg,
         }
     }
@@ -93,6 +111,16 @@ impl Segmenter {
 
     /// Feed samples; returns every segment completed by them.
     pub fn push(&mut self, samples: &[f32]) -> Vec<Vec<f32>> {
+        self.push_timed(samples).into_iter().map(|s| s.samples).collect()
+    }
+
+    /// End of stream: return the segment in progress, if it has enough speech.
+    pub fn flush(&mut self) -> Option<Vec<f32>> {
+        self.flush_timed().map(|s| s.samples)
+    }
+
+    /// Like `push`, with each segment's position in the stream.
+    pub fn push_timed(&mut self, samples: &[f32]) -> Vec<Segment> {
         self.pending.extend_from_slice(samples);
         let mut done = Vec::new();
         let mut offset = 0;
@@ -107,9 +135,10 @@ impl Segmenter {
         done
     }
 
-    /// End of stream: return the segment in progress, if it has enough speech.
-    pub fn flush(&mut self) -> Option<Vec<f32>> {
+    /// Like `flush`, with the segment's position in the stream.
+    pub fn flush_timed(&mut self) -> Option<Segment> {
         let rest = std::mem::take(&mut self.pending);
+        self.pos += rest.len() as u64;
         if self.in_speech {
             self.segment.extend_from_slice(&rest);
             return self.finish();
@@ -137,11 +166,16 @@ impl Segmenter {
         speech
     }
 
-    fn frame(&mut self, frame: &[f32]) -> Option<Vec<f32>> {
+    fn frame(&mut self, frame: &[f32]) -> Option<Segment> {
         let speech = self.is_speech(frame);
+        self.pos += frame.len() as u64;
+        if speech {
+            self.speech_end = self.pos;
+        }
         if !self.in_speech {
             if speech {
                 self.in_speech = true;
+                self.seg_start = self.pos - (frame.len() + self.pre_roll.len()) as u64;
                 self.segment.clear();
                 self.segment.extend(self.pre_roll.drain(..));
                 self.segment.extend_from_slice(frame);
@@ -172,6 +206,7 @@ impl Segmenter {
             // Cut here and keep listening: the speaker has not paused.
             let seg = self.finish();
             self.in_speech = true;
+            self.seg_start = self.pos;
             self.speech_frames = 0;
             self.silence_frames = 0;
             return seg;
@@ -179,9 +214,14 @@ impl Segmenter {
         None
     }
 
-    fn finish(&mut self) -> Option<Vec<f32>> {
+    fn finish(&mut self) -> Option<Segment> {
         self.in_speech = false;
-        let seg = std::mem::take(&mut self.segment);
+        let samples = std::mem::take(&mut self.segment);
+        let seg = Segment {
+            start: self.seg_start,
+            speech_end: self.speech_end.max(self.seg_start),
+            samples,
+        };
         let enough = self.speech_frames >= self.ms_to_frames(self.cfg.min_speech_ms);
         self.speech_frames = 0;
         self.silence_frames = 0;
@@ -361,5 +401,43 @@ mod tests {
             pieces.extend(b.push(chunk));
         }
         assert_eq!(whole, pieces);
+    }
+
+    #[test]
+    fn segment_reports_where_speech_ended_not_the_silence_after_it() {
+        let mut s = Segmenter::new(VadConfig::default());
+        let mut segs = s.push_timed(&silence(1_000));
+        segs.extend(s.push_timed(&speech(1_200)));
+        segs.extend(s.push_timed(&silence(1_000)));
+        assert_eq!(segs.len(), 1);
+        let seg = &segs[0];
+        let frame = 16_000 * VadConfig::default().frame_ms as u64 / 1000;
+        // Speech ran from 1.0 s to 2.2 s; the segment closed ~0.7 s later.
+        assert!(seg.speech_end.abs_diff(35_200) <= frame, "{}", seg.speech_end);
+        // The segment itself still holds the ~0.7 s of silence (Whisper needs no less).
+        let tail = seg.start + seg.samples.len() as u64 - seg.speech_end;
+        assert!((700 * 16..=700 * 16 + 2 * frame).contains(&tail), "{tail}");
+        assert!(
+            seg.start <= 16_000 && seg.start + 16 * VadConfig::default().pre_roll_ms as u64 >= 16_000 - frame
+        );
+    }
+
+    #[test]
+    fn positions_continue_across_segments_and_cuts() {
+        let mut s = Segmenter::new(VadConfig::default());
+        let mut segs = s.push_timed(&speech(600));
+        segs.extend(s.push_timed(&silence(1_000)));
+        segs.extend(s.push_timed(&speech(16_000)));
+        segs.extend(s.flush_timed());
+        assert!(segs.len() >= 3, "{}", segs.len());
+        for w in segs.windows(2) {
+            assert!(w[1].start >= w[0].start + w[0].samples.len() as u64 - 16 * 300);
+        }
+        let cut = &segs[1];
+        assert_eq!(
+            cut.speech_end,
+            cut.start + cut.samples.len() as u64,
+            "a length cut has no silence tail"
+        );
     }
 }

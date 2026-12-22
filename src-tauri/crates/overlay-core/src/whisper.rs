@@ -293,22 +293,25 @@ pub fn run_blocking(
     std::thread::scope(|scope| {
         scope.spawn(move || {
             let mut segmenter = Segmenter::new(VadConfig::default());
-            let mut consumed = 0usize;
             while let Some(chunk) = audio.blocking_recv() {
                 // Sensitivity can change while listening.
                 segmenter.set_min_rms(tuning.min_rms.get());
-                consumed += chunk.len();
-                let segments = segmenter.push(&chunk);
+                let segments = segmenter.push_timed(&chunk);
                 // Show the real threshold on the meter (it rises with noise).
                 tuning.threshold.set(segmenter.threshold());
+                // Positions count the samples received, which is what the
+                // capture clock records: the latency is measured from the end
+                // of the speech, not from when the VAD's pause wait ran out.
                 for seg in segments {
-                    if !stt_queue::enqueue(&seg_tx, gate, high_priority, (seg, consumed)) {
+                    let end = seg.speech_end as usize;
+                    if !stt_queue::enqueue(&seg_tx, gate, high_priority, (seg.samples, end)) {
                         return;
                     }
                 }
             }
-            if let Some(seg) = segmenter.flush() {
-                stt_queue::enqueue(&seg_tx, gate, high_priority, (seg, consumed));
+            if let Some(seg) = segmenter.flush_timed() {
+                let end = seg.speech_end as usize;
+                stt_queue::enqueue(&seg_tx, gate, high_priority, (seg.samples, end));
             }
         });
         let mut slow_segments = 0u32;
@@ -320,8 +323,10 @@ pub fn run_blocking(
             high_priority,
             || std::thread::sleep(Duration::from_millis(30)),
             |seg, end| {
+                // `duration` is all the audio decoded (for the real-time factor);
+                // `start + duration` is where the speech ended (for latency).
                 let duration = seg.len() as f64 / 16_000.0;
-                let start = end.saturating_sub(seg.len()) as f64 / 16_000.0;
+                let start = end as f64 / 16_000.0 - duration;
                 // Visible feedback: speech was heard and is being transcribed.
                 on_event(SttEvent::Transcript(Transcript {
                     text: TRANSCRIBING.into(),
