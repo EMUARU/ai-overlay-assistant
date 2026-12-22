@@ -261,6 +261,8 @@ export interface MemoryTurn {
   /** Compact question, from `historyText`. */
   user: string;
   answer: string;
+  /** The report after a meeting: long, so it is dropped when the next one starts (#18). */
+  report?: true;
 }
 
 /** Characters of earlier question/answer digest sent with each turn (#15). */

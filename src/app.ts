@@ -264,6 +264,7 @@ export class App {
         if (on && this.loadingBanner) this.hideBanner();
         this.listening = on;
         this.assistant.usage.onListening(on);
+        if (on) this.assistant.dropReports();
         this.resetHealth();
         if (!on) {
           this.liveThreshold = {};
