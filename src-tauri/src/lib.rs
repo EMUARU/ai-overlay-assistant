@@ -4,6 +4,7 @@ mod listening;
 mod screen;
 mod secrets;
 mod smoke;
+mod smoke_popups;
 
 use overlay_core::models;
 use overlay_core::settings::{self, HotkeyAction, Settings, WhisperModel};
@@ -898,7 +899,9 @@ pub fn run() {
                 .find(|w| w.label == WINDOW)
                 .cloned()
                 .ok_or_else(|| std::io::Error::other("overlay window config missing"))?;
-            let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?;
+            // Autofill suggestions open in a window that screen capture can see (#68).
+            let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?
+                .general_autofill_enabled(false);
             if let Some(p) = &proxy {
                 if let Ok(url) = tauri::Url::parse(&format!("http://{}:{}", p.host, p.port)) {
                     builder = builder.proxy_url(url);

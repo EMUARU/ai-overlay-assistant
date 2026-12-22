@@ -25,6 +25,7 @@ index.html, src/              frontend (Vite + TS, no framework)
   hotkeys.ts                  hotkey names, defaults, conflict / duplicate checks (mirror of settings.rs)
   codingLayout.ts             technical-interview answer sections (approach / code / complexity / tests)
   wizard.ts                   first-run setup wizard (5 steps, writes each step on 下一步)
+  inPagePopups.ts             tooltips / selects inside the page: native ones leak into screen capture
   markdown.ts                 marked + DOMPurify (model output is untrusted)
   api.ts                      Backend interface over Tauri invoke/listen (faked in tests)
 tests/                        vitest (jsdom for DOM tests)
@@ -52,6 +53,7 @@ src-tauri/
     screen.rs                 xcap monitor capture
     secrets.rs                API keys in Windows Credential Manager (env var fallback)
     smoke.rs                  launch self-test used by CI (OVERLAY_SMOKE_TEST)
+    smoke_popups.rs           part 2: tooltips and select lists stay out of screen capture
 ```
 
 ## Conventions
@@ -66,6 +68,8 @@ src-tauri/
   `click-through`, `open-settings`, `app-error`, `model-download`, `settings-changed`, `audio-level`.
 - Settings are serde camelCase; mirror any field change in `src/types.ts`, the
   settings form in `index.html`/`app.ts`, and the tests.
+- Tooltips come from `title` and must be drawn in the page (inPagePopups.ts): no
+  shadow DOM in the UI, its `title`s would open the browser's own tooltip.
 
 ## Checks (CI runs all of these on windows-latest)
 
