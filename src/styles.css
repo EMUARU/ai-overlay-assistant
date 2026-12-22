@@ -410,3 +410,9 @@ body.compact #panel { height: auto; padding: 5px 8px; background: rgba(20, 20, 2
 .kb-name { overflow-wrap: anywhere; min-width: 0; }
 .kb-list li .muted { flex: none; }
 .kb-list li button { margin-left: auto; flex: none; }
+/* Passages an answer used (#53) */
+.sources { flex: none; display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 3px 8px; border-top: 1px solid rgba(255, 255, 255, 0.1); font-size: 11px; }
+.sources[hidden] { display: none; }
+.sources .source { padding: 0; border: 0; background: none; color: var(--muted, #a0a0a8); text-align: left; text-decoration: underline; overflow-wrap: anywhere; font-size: 11px; }
+.sources .source[aria-expanded="true"] { color: inherit; }
+.source-text { flex-basis: 100%; max-height: 120px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }

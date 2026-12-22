@@ -342,6 +342,9 @@ pub struct Settings {
     /// Ask a small model when the rules are unsure about a question (#69).
     /// Off by default: it sends the last few transcript lines once more.
     pub auto_answer_second_opinion: bool,
+    /// List the knowledge base passages an answer used below it (#53). Off by
+    /// default: in a meeting it is noise.
+    pub show_sources: bool,
     /// What others call the user (separated by `、` or commas): a question that
     /// names someone else is not answered automatically (#66).
     pub user_names: String,
@@ -459,6 +462,7 @@ impl Default for Settings {
             auto_answer: true,
             auto_answer_delay_ms: 1_200,
             auto_answer_second_opinion: false,
+            show_sources: false,
             user_names: String::new(),
             opacity: 0.85,
             font_size: 13,
@@ -822,6 +826,7 @@ mod tests {
         assert_eq!(json["autoAnswer"], true);
         assert_eq!(json["autoAnswerDelayMs"], 1200);
         assert_eq!(json["autoAnswerSecondOpinion"], false);
+        assert_eq!(json["showSources"], false);
         assert_eq!(json["userNames"], "");
         assert_eq!(json["fontSize"], 13);
         assert_eq!(json["anthropicWorkspaceId"], "");

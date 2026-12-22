@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { buildSecondOpinion, buildSystemPrompt, buildUserContent, earlierTranscriptMessages, historyText, lengthRule, memoryDigest, type MemoryTurn, type SecondOpinionInput, type TurnInput } from "./prompt";
+import { splitSources } from "./sources";
 import type { Mode, Settings } from "./types";
 import { UsageMeter } from "./usage";
 
@@ -28,6 +29,8 @@ export interface AnswerResult {
   text: string;
   /** Present when the answer is incomplete or replaced. */
   notice?: string;
+  /** Numbers of the knowledge base passages used, when asked for (#53). */
+  sources?: number[];
 }
 
 export class AssistantError extends Error {}
@@ -279,6 +282,8 @@ export class Assistant {
       complete = true;
       if (this.controller !== controller) return null;
 
+      let sources: number[] | undefined;
+      if (turn.citeSources) ({ text, ids: sources } = splitSources(text)); // not part of the answer, nor of the memory
       let notice: string | undefined;
       if (message.stop_reason === "refusal") {
         notice = "Claude 拒絕回答這個請求。";
@@ -299,7 +304,7 @@ export class Assistant {
         this.history.push({ user: historyText(turn), answer: text, ...(turn.mode === "report" && { report: true as const }) });
         if (this.history.length > MAX_MEMORY_TURNS) this.history = this.history.slice(-MAX_MEMORY_TURNS);
       }
-      return { text, notice };
+      return { text, notice, sources };
     } catch (err) {
       if (controller.signal.aborted || err instanceof Anthropic.APIUserAbortError) return null;
       throw new AssistantError(describeError(err));

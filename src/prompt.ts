@@ -1,5 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { reportTask, type ReportInput } from "./report";
+import { SOURCES_RULE } from "./sources";
 import { modeState } from "./modes";
 import type { AnswerLength, Mode, PromptPreset, Screenshot, Settings, Snippet } from "./types";
 
@@ -253,6 +254,8 @@ export interface TurnInput {
   lengthRule?: string;
   /** Passages of the user's knowledge base that fit the question (#52). */
   knowledge?: readonly Snippet[];
+  /** Ask which of them were used (`splitSources`, #53). */
+  citeSources?: boolean;
   /** Rewrite a shown answer instead of answering (#65). */
   rewrite?: RewriteTarget;
   /** What the report after the meeting needs to know (mode "report", #18). */
@@ -373,7 +376,7 @@ export function buildUserContent(t: TurnInput, digest = ""): Anthropic.Beta.Beta
       : t.mode === "report"
         ? reportTask(t.report)
         : MODE_TASK[t.mode] + (question ? `\n\n補充：${question}` : "");
-  const task = t.lengthRule && !t.rewrite ? `${base}\n\n${t.lengthRule}` : base;
+  const task = [base, !t.rewrite && t.lengthRule, t.citeSources && t.knowledge?.length && SOURCES_RULE].filter(Boolean).join("\n\n");
   const earlier = digest ? `<earlier_answers>\n本場更早的問答（只有要點）：\n${digest}\n</earlier_answers>\n\n` : "";
   blocks.push({
     type: "text",
