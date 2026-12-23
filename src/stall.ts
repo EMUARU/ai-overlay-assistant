@@ -11,8 +11,10 @@ export const STALL_SOUND_MS = 20_000;
  * takes a slow computer longer than that: slow is not stuck (F4b.6).
  */
 export const STALL_SOUND_LOCAL_MS = 60_000;
-/** After this much silence the count starts again: clicks and typing over minutes are not speech. */
+/** After this much silence the count starts again. */
 export const QUIET_MS = 10_000;
+/** Loud levels in a row that count as speech: a key press or a click is one or two. */
+export const SPEECH_RUN = 3;
 /** Levels come every 100 ms; a longer gap (window asleep) is not sound. */
 const MAX_STEP_MS = 500;
 
@@ -20,6 +22,7 @@ const MAX_STEP_MS = 500;
 export class StallWatch {
   private sound: Record<Speaker, number> = { them: 0, me: 0 };
   private loudAt: Record<Speaker, number> = { them: 0, me: 0 };
+  private run: Record<Speaker, number> = { them: 0, me: 0 };
   private levelAt: Record<Speaker, number> = { them: 0, me: 0 };
   /** Restarted because of this speaker, who has not been transcribed since. */
   private restartedFor: Speaker | null = null;
@@ -42,8 +45,9 @@ export class StallWatch {
   onLevel(speaker: Speaker, loud: boolean, now: number, engine: SttEngine): Speaker | null {
     const step = this.levelAt[speaker] ? now - this.levelAt[speaker] : 0;
     this.levelAt[speaker] = now;
-    if (loud) {
-      if (now - this.loudAt[speaker] > QUIET_MS) this.sound[speaker] = 0;
+    this.run[speaker] = loud ? this.run[speaker] + 1 : 0;
+    if (now - this.loudAt[speaker] > QUIET_MS) this.sound[speaker] = 0;
+    if (this.run[speaker] >= SPEECH_RUN) {
       this.loudAt[speaker] = now;
       this.sound[speaker] += Math.min(step, MAX_STEP_MS);
     }

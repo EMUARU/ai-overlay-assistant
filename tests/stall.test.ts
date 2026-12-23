@@ -19,7 +19,7 @@ describe("StallWatch", () => {
     const { w, hear } = watch();
     expect(hear("them", STALL_SOUND_MS / 2)).toBeNull();
     expect(hear("them", QUIET_MS - 1000, 100, false)).toBeNull();
-    expect(hear("them", STALL_SOUND_MS / 2 + 200)).toBe("them");
+    expect(hear("them", STALL_SOUND_MS / 2 + 500)).toBe("them");
     w.onTranscript("them", false);
     expect(hear("them", 1000)).toBeNull();
   });
@@ -29,6 +29,15 @@ describe("StallWatch", () => {
     for (let i = 0; i < 100; i++) {
       expect(hear("me", 1000)).toBeNull();
       hear("me", QUIET_MS + 1000, 100, false);
+    }
+  });
+
+  it("typing is not speech: single loud levels never add up", () => {
+    const { hear } = watch();
+    // 3 minutes, a third of the levels loud, at most two in a row.
+    for (let i = 0; i < 300; i++) {
+      expect(hear("me", 200)).toBeNull();
+      expect(hear("me", 400, 100, false)).toBeNull();
     }
   });
 
