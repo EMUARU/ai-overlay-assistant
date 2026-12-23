@@ -133,6 +133,6 @@ npx tauri build --features vulkan --config src-tauri/tauri.vulkan.conf.json
 - 💼 **想商用**：請到 GitHub 開 Issue 聯絡作者洽談商用授權。
 
 > 注意：這是 **source-available（原始碼公開）**，**不是** OSI 認可的開源授權。原始碼可以看、可以學，但使用條件以 [LICENSE](LICENSE) 為準。
-> 第三方元件（例如 Vulkan loader、whisper.cpp、npm / Cargo 套件）各自依其原本的授權條款。
+> 第三方元件（例如 Vulkan loader、whisper.cpp、npm / Cargo 套件）各自依其原本的授權條款，全文在安裝資料夾的 `licenses\THIRD-PARTY-NOTICES.txt`。
 
 參與貢獻見 [CONTRIBUTING.md](CONTRIBUTING.md)、安全性問題見 [SECURITY.md](SECURITY.md)、行為準則見 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。

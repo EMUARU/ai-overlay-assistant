@@ -244,7 +244,7 @@
 - N2 隱私：音訊只送往使用者選擇的 STT 服務；截圖只在使用者觸發時擷取並送往 Claude；日誌只記事件、長度與時間，不記內容（F10.5）；進行中的會議加密暫存在本機，正常結束就刪除（F9.26）。
 - N3 品質關卡：每個 PR 在 `windows-latest` 上通過 `cargo fmt --check`、`cargo clippy -D warnings`、`cargo test`、`tsc`、`vitest`、Tauri 打包與啟動冒煙測試才合併。
 - N3a 長時間穩定（#75）：連續聆聽 2 小時，記憶體不持續上升、辨識不停擺；每週由排程 CI 對安裝好的程式量一次，標準在[測試策略 §5.3](qa/TEST-STRATEGY.md)。**[自動：`soak.yml`]**
-- N4 發佈：CI 產出 NSIS 安裝檔（artifact），使用者不需要安裝 Rust 也能試用。
+- N4 發佈：CI 產出 NSIS 安裝檔（artifact），使用者不需要安裝 Rust 也能試用。 安裝檔附上第三方授權聲明（`licenses\THIRD-PARTY-NOTICES.txt`，#57）：從 Cargo 與 npm 的鎖定檔產生，出現 `src-tauri/about.toml` 沒列出的授權（例如 GPL）就建置失敗。
 
 ## 5. 不做的事（目前範圍外）
 

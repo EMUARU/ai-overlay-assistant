@@ -3,7 +3,8 @@
   "bundle": {
     "resources": {
       "vulkan/vulkan-1.dll": "vulkan-1.dll",
-      "licenses/vulkan-loader-LICENSE.txt": "licenses/vulkan-loader-LICENSE.txt"
+      "licenses/vulkan-loader-LICENSE.txt": "licenses/vulkan-loader-LICENSE.txt",
+      "licenses/THIRD-PARTY-NOTICES.txt": "licenses/THIRD-PARTY-NOTICES.txt"
     }
   }
 }

@@ -254,6 +254,14 @@ jobs:
       - name: Install frontend
         run: npm ci
 
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+
+      # Fails on a license that src-tauri/about.toml does not accept (GPL...).
+      - name: Third-party notices
+        run: npm run notices
+
       - name: Bundle the Vulkan loader
         shell: pwsh
         run: |
@@ -278,6 +286,11 @@ jobs:
           if ($i.ExitCode -ne 0) { throw "installer failed (exit $($i.ExitCode))" }
           if (-not (Test-Path "$dir\vulkan-1.dll")) { Get-ChildItem -Recurse $dir; throw "vulkan-1.dll missing from the installed app" }
           if (-not (Test-Path "$dir\licenses\vulkan-loader-LICENSE.txt")) { Get-ChildItem -Recurse $dir; throw "Vulkan loader license missing from the installed app" }
+          $notices = "$dir\licenses\THIRD-PARTY-NOTICES.txt"
+          if (-not (Test-Path $notices)) { Get-ChildItem -Recurse $dir; throw "third-party notices missing from the installed app" }
+          foreach ($part in "tauri ", "whisper.cpp", "WebView2 Loader", "OpenCC", "@anthropic-ai/sdk") {
+            if (-not (Select-String -Path $notices -SimpleMatch $part -Quiet)) { throw "third-party notices do not name $part" }
+          }
           $exe = Get-ChildItem "$dir\*.exe" | Where-Object { $_.Name -notmatch 'uninstall' } | Select-Object -First 1
           Write-Host "Installed: $($exe.FullName)"
           $report = "$env:RUNNER_TEMP\smoke.json"

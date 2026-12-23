@@ -9,3 +9,4 @@ coverage/
 # failing inputs become normal tests instead (docs/qa/TEST-STRATEGY.md)
 proptest-regressions/
 *.proptest-regressions
+src-tauri/licenses/THIRD-PARTY-NOTICES.txt

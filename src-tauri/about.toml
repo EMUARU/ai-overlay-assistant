@@ -1,0 +1,21 @@
+# Licenses that may ship in the installer. scripts/notices.ts applies the same
+# list to the npm packages. Anything else (GPL, AGPL, LGPL...) fails the build:
+# read its terms before adding it here.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unlicense",
+    # File-level copyleft, crates used unmodified: the notices link their source.
+    "MPL-2.0",
+    # The app's own crates.
+    "PolyForm-Noncommercial-1.0.0",
+]
+targets = ["x86_64-pc-windows-msvc"]
+# Not part of the installed program.
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
