@@ -377,15 +377,15 @@ pub fn run_blocking(
 }
 
 /// Shown once when transcription cannot keep up. Starts with SLOW_PREFIX so
-/// the UI can offer one-click fixes.
+/// the UI can offer one-click fixes. It names none itself: only the UI knows
+/// which ones are left (base is no advice to someone who already uses it).
 pub fn slow_warning(on_gpu: bool) -> String {
-    if on_gpu {
-        format!("{SLOW_PREFIX}即使用 GPU，目前的 Whisper 模型還是跟不上。建議改用較小的模型或 Deepgram。")
+    let why = if on_gpu {
+        "即使用 GPU，目前的模型還是跟不上"
     } else {
-        format!(
-            "{SLOW_PREFIX}這台電腦只能用 CPU 跑 Whisper，目前的模型跟不上。建議改用 base 模型或 Deepgram。"
-        )
-    }
+        "這台電腦只能用 CPU 跑 Whisper，目前的模型跟不上"
+    };
+    format!("{SLOW_PREFIX}{why}。建議換成較快的辨識方式：")
 }
 
 /// Every slow-transcription warning starts with this.
@@ -394,6 +394,15 @@ pub const SLOW_PREFIX: &str = "語音辨識太慢：";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slow_warning_leaves_the_advice_to_the_buttons() {
+        for on_gpu in [true, false] {
+            let text = slow_warning(on_gpu);
+            assert!(text.starts_with(SLOW_PREFIX));
+            assert!(!text.contains("base") && !text.contains("Deepgram"));
+        }
+    }
 
     #[test]
     fn known_hallucinations_are_dropped() {
