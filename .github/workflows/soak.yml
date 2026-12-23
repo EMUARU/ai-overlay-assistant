@@ -92,11 +92,17 @@ jobs:
           exe=$(ls "$RUNNER_TEMP"/installed/*.exe | grep -vi uninstall | head -1)
           node scripts/soak.ts "$exe" soak-audio "$MINUTES" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload the measurements and the log
+      # One folder: upload-artifact refuses files from different drives.
+      - name: Collect the measurements and the log
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force soak-result | Out-Null
+          Copy-Item soak.csv, "$env:LOCALAPPDATA\dev.personal.ai-overlay-assistant\logs\*" soak-result -ErrorAction Continue
+
+      - name: Upload them
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: soak
-          path: |
-            soak.csv
-            C:\Users\runneradmin\AppData\Local\dev.personal.ai-overlay-assistant\logs
+          path: soak-result
