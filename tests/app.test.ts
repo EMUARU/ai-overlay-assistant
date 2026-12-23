@@ -980,6 +980,10 @@ describe("meeting screen (UX §9.2)", () => {
     field("attachScreen").checked = false;
     field("attachScreen").dispatchEvent(new Event("change"));
     await vi.waitFor(() => expect(app.settings.modeOverrides.interview?.attachScreen).toBe(false));
+    expect(field("bilingual").checked).toBe(true); // on in 面試 (#77)
+    field("bilingual").checked = false;
+    field("bilingual").dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(app.settings.modeOverrides.interview?.bilingual).toBe(false));
     const preset = $("#settings-preset") as HTMLSelectElement;
     preset.value = "sales";
     preset.dispatchEvent(new Event("change"));

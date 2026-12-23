@@ -6,15 +6,18 @@ import type { AnswerLength, ModeOverride, PromptPreset, Settings } from "./types
 
 export interface ModeState {
   answerLength: AnswerLength;
+  /** English talk: an English line to say, its meaning in Chinese below (#77). */
+  bilingual: boolean;
   autoAnswer: boolean;
   attachScreen: boolean;
   transcriptExpanded: boolean;
 }
 
 export function modeDefaults(preset: PromptPreset): ModeState {
+  const bilingual = preset === "interview";
   return preset === "meeting"
-    ? { answerLength: "standard", autoAnswer: false, attachScreen: true, transcriptExpanded: true }
-    : { answerLength: "standard", autoAnswer: true, attachScreen: true, transcriptExpanded: false };
+    ? { answerLength: "standard", bilingual, autoAnswer: false, attachScreen: true, transcriptExpanded: true }
+    : { answerLength: "standard", bilingual, autoAnswer: true, attachScreen: true, transcriptExpanded: false };
 }
 
 /** The current mode's switches: the user's overrides over the mode's defaults. */
@@ -23,6 +26,7 @@ export function modeState(s: Pick<Settings, "promptPreset" | "modeOverrides">, p
   const o: ModeOverride = s.modeOverrides?.[preset] ?? {};
   return {
     answerLength: o.answerLength ?? d.answerLength,
+    bilingual: o.bilingual ?? d.bilingual,
     autoAnswer: o.autoAnswer ?? d.autoAnswer,
     attachScreen: o.attachScreen ?? d.attachScreen,
     transcriptExpanded: o.transcriptExpanded ?? d.transcriptExpanded,

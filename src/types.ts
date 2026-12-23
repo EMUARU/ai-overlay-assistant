@@ -102,6 +102,7 @@ export type AnswerLength = "short" | "standard" | "long";
 
 export interface ModeOverride {
   answerLength?: AnswerLength;
+  bilingual?: boolean;
   autoAnswer?: boolean;
   attachScreen?: boolean;
   transcriptExpanded?: boolean;
