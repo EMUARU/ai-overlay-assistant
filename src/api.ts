@@ -30,7 +30,8 @@ export interface Backend {
   monitors(): Promise<MonitorOption[]>;
   audioDevices(): Promise<DeviceList>;
   /** `micOnly`: only the microphone, also when the settings leave it off (mock interview, #19). */
-  startListening(micOnly?: boolean): Promise<void>;
+  /** `fresh`: recognition got stuck, so load a new engine instead of the cached one. */
+  startListening(micOnly?: boolean, fresh?: boolean): Promise<void>;
   stopListening(): Promise<void>;
   /** Setup wizard: level meters for these devices without speech recognition (null input = no mic). */
   startLevelTest(outputDevice: string, inputDevice: string | null): Promise<void>;
@@ -86,7 +87,7 @@ export const tauriBackend: Backend = {
   captureScreen: () => invoke("capture_screen"),
   monitors: () => invoke("monitors"),
   audioDevices: () => invoke("audio_devices"),
-  startListening: (micOnly = false) => invoke("start_listening", { micOnly }),
+  startListening: (micOnly = false, fresh = false) => invoke("start_listening", { micOnly, fresh }),
   stopListening: () => invoke("stop_listening"),
   startLevelTest: (outputDevice, inputDevice) => invoke("start_level_test", { outputDevice, inputDevice }),
   stopLevelTest: () => invoke("stop_level_test"),

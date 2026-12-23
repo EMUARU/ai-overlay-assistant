@@ -401,7 +401,9 @@ fn apply_click_through(app: &AppHandle, enabled: bool) -> Result<(), String> {
 // ---- listening -----------------------------------------------------------------
 
 /// `mic_only`: hear the user and nobody else, whatever the settings say (#19).
-fn start_listening_inner(app: &AppHandle, mic_only: bool) -> Result<(), String> {
+/// `fresh`: recognition got stuck (#75). The stuck worker may hold the cached
+/// Whisper engine for good, so a new one is loaded.
+fn start_listening_inner(app: &AppHandle, mic_only: bool, fresh: bool) -> Result<(), String> {
     let state = app.state::<AppState>();
     let mut session = state.session.lock().map_err(|_| "狀態鎖定失敗")?;
     if session.is_some() {
@@ -413,6 +415,12 @@ fn start_listening_inner(app: &AppHandle, mic_only: bool) -> Result<(), String> 
     // Loading a Whisper model can take seconds: tell the UI now, so the
     // status line counts the wait (also for hotkey starts, #42).
     let _ = app.emit("listening-starting", ());
+    if fresh {
+        warn!("sound but no transcript: starting with a new engine");
+        if let Ok(mut cache) = state.whisper_cache.lock() {
+            *cache = None;
+        }
+    }
     match listening::start(
         app,
         &settings,
@@ -624,7 +632,7 @@ fn toggle_listening(app: &AppHandle) {
         let app = app.clone();
         std::thread::spawn(move || {
             let mic_only = app.state::<AppState>().mic_only.load(Ordering::SeqCst);
-            if let Err(e) = start_listening_inner(&app, mic_only) {
+            if let Err(e) = start_listening_inner(&app, mic_only, false) {
                 show_overlay(&app, false);
                 let _ = app.emit("app-error", e);
             }
@@ -819,13 +827,15 @@ async fn audio_devices() -> audio::DeviceList {
 }
 
 #[tauri::command]
-async fn start_listening(app: AppHandle, mic_only: Option<bool>) -> Result<(), String> {
+async fn start_listening(app: AppHandle, mic_only: Option<bool>, fresh: Option<bool>) -> Result<(), String> {
     let mic_only = mic_only.unwrap_or(false);
     app.state::<AppState>().mic_only.store(mic_only, Ordering::SeqCst);
     // Loading a Whisper model can take seconds; do not block the UI thread.
-    tauri::async_runtime::spawn_blocking(move || start_listening_inner(&app, mic_only))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        start_listening_inner(&app, mic_only, fresh.unwrap_or(false))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Off the main thread: during a start this waits until the model has loaded (#83).
