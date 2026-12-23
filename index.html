@@ -23,6 +23,12 @@
       </header>
       <button type="button" id="notice" class="notice" role="status" hidden></button>
       <div id="banner" class="banner" hidden></div>
+      <!-- After a crash only (#75); outside the main view so that compact mode shows it too. -->
+      <div id="resume" class="resume" role="status" hidden>
+        <span id="resume-text"></span>
+        <button type="button" id="btn-resume">接續上一場</button>
+        <button type="button" id="btn-resume-drop">刪除</button>
+      </div>
 
       <!-- Compact mode (#17). No titles here: a tooltip would cover the only line. -->
       <button type="button" id="term-ask" class="small term-ask" hidden>解釋</button>

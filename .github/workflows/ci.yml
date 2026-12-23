@@ -282,10 +282,19 @@ jobs:
           Write-Host "Installed: $($exe.FullName)"
           $report = "$env:RUNNER_TEMP\smoke.json"
           $env:OVERLAY_SMOKE_TEST = $report
+          # A real crash first (#75): the next start must offer the meeting.
+          $env:OVERLAY_SMOKE_RECOVERY = "crash"
+          $p = Start-Process -FilePath $exe.FullName -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "app did not finish the crash step in 120 s" }
+          if ($p.ExitCode -eq 0) { throw "the meeting was not saved before the crash" }
+          $env:OVERLAY_SMOKE_RECOVERY = "resume"
           $p = Start-Process -FilePath $exe.FullName -PassThru
           if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "app did not finish the smoke test in 120 s" }
           if (Test-Path $report) { Get-Content $report } else { throw "no smoke report written" }
           if ($p.ExitCode -ne 0) { throw "smoke test failed (exit $($p.ExitCode))" }
+          # That was a normal exit, so nothing of the meeting may stay on the disk.
+          $left = Get-ChildItem "$env:LOCALAPPDATA\dev.personal.ai-overlay-assistant\recovery" -File
+          if ($left.Name -contains "meeting.bin" -or $left.Name -notcontains "meeting.lock") { $left; throw "the saved meeting was not deleted" }
 
       - name: Upload installer
         uses: actions/upload-artifact@v4

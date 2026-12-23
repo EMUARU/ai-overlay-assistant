@@ -64,6 +64,11 @@ export interface Backend {
   /** Default size, top-left of the primary monitor. */
   resetWindow(): Promise<void>;
   appVersion(): Promise<string>;
+  /** Crash recovery (#75): what the last run left; see recovery.ts. */
+  recoveryLoad(): Promise<{ meeting: string | null; damaged: boolean }>;
+  /** Replace the saved meeting; empty deletes it. */
+  recoverySave(content: string): Promise<void>;
+  recoveryDecided(): Promise<void>;
   /** One line for the local log (#39); see errorLog.ts for what may be in it. */
   logError(message: string): Promise<void>;
   /** Zip of log, settings and devices in the Downloads folder; resolves with its path. */
@@ -106,6 +111,9 @@ export const tauriBackend: Backend = {
   startResize: () => getCurrentWindow().startResizeDragging("SouthEast"),
   resetWindow: () => invoke("reset_window"),
   appVersion: () => getVersion(),
+  recoveryLoad: () => invoke("recovery_load"),
+  recoverySave: (content) => invoke("recovery_save", { content }),
+  recoveryDecided: () => invoke("recovery_decided"),
   logError: (message) => invoke("log_frontend_error", { message }),
   exportDiagnostics: (stamp, latency) => invoke("export_diagnostics", { stamp, latency }),
   frontendReady: () => invoke("frontend_ready"),

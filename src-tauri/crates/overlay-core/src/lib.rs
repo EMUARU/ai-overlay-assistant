@@ -17,6 +17,7 @@ pub mod models;
 pub mod monitors;
 pub mod net;
 pub mod pending_secret;
+pub mod recovery;
 pub mod settings;
 pub mod stt;
 pub mod stt_queue;

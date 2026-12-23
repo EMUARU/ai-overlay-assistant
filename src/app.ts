@@ -19,6 +19,7 @@ import { modeState, overridePatch, switchModePatch } from "./modes";
 import { MODE_LABEL, PRESETS, type RewriteTarget, rewriteRequest } from "./prompt";
 import { cited, reportSources, sourceLabel, splitSources } from "./sources";
 import { summarize } from "./status";
+import { Recovery, type SavedMeeting } from "./recovery";
 import { SPEAKER_LABEL, TranscriptStore } from "./transcript";
 import { Translator } from "./translate";
 import { WakeWord } from "./wakeWord";
@@ -179,6 +180,7 @@ export class App {
   private readonly wake = new WakeWord();
   readonly knowledge: KnowledgePanel;
   readonly mock: MockInterview;
+  private readonly recovery: Recovery;
   /** End-to-end latency of answers (#36, settings → 診斷). */
   readonly latency: LatencyTracker;
   /** The answer whose first on-screen text is still to be timed. */
@@ -218,6 +220,20 @@ export class App {
       translate: (input, signal) => this.assistant.translate(input, this.settings, signal),
       changed: () => this.renderTranscript(),
       failed: (msg) => this.showBanner(`翻譯失敗，原文照常顯示：${msg}`, "error"),
+    });
+    this.recovery = new Recovery({
+      backend: this.backend,
+      current: () => ({
+        lines: this.store.snapshot().map(({ speaker, text, translation }) => ({ speaker, text, translation })),
+        answers: this.log.map(({ screenshot: _, time, knowledge, sources, ...e }) => ({
+          ...e,
+          time: time.toISOString(),
+          knowledge: [...knowledge],
+          sources: [...sources],
+        })),
+        memory: this.assistant.snapshot(),
+      }),
+      failed: (msg) => this.showBanner(`這場會議沒辦法暫存，萬一當機就不能接續：${msg}`, "error"),
     });
     this.wizard = new SetupWizard(doc, {
       backend: this.backend,
@@ -381,6 +397,9 @@ export class App {
       error = true;
     }
     if (ui.hotkeysMigrated) notices.push("部分快捷鍵的預設換了（都是 Ctrl+Shift+Alt + 一個鍵），設定頁可以看新的鍵或改回來。");
+    const left = await this.recovery.load();
+    if (left === "damaged") notices.push("上次沒有正常結束，但留下的會議內容讀不出來，沒辦法接續。");
+    else if (left) this.offerResume(left.meeting, left.savedAt);
     const keys = await b.secretStatus();
     const autoOpen = shouldAutoOpen(this.settings, keys.anthropic);
     if (keys.anthropic === "missing" && !autoOpen) notices.push("尚未設定 Anthropic 金鑰：按右上角 ⚙ 設定。");
@@ -398,6 +417,8 @@ export class App {
       btn.addEventListener("click", () => void this.run(btn.dataset.mode as Mode));
     }
     this.el("#btn-clear").addEventListener("click", () => this.clearSession());
+    this.el("#btn-resume").addEventListener("click", () => this.resume(true));
+    this.el("#btn-resume-drop").addEventListener("click", () => this.resume(false));
     this.el("#btn-copy").addEventListener("click", () => void this.copy(this.answerText, "已複製回答"));
     this.el("#btn-report").addEventListener("click", () => void this.createReport());
     this.el("#btn-export").addEventListener("click", () => void this.copy(this.exportMarkdown(), "已複製逐字稿與回答"));
@@ -1354,6 +1375,7 @@ export class App {
   // ---- transcript ---------------------------------------------------------
 
   renderTranscript(): void {
+    this.recovery.touch();
     const box = this.el("#transcript");
     const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
     box.replaceChildren();
@@ -1425,6 +1447,7 @@ export class App {
     this.setBusy(false);
     this.renderTranscript();
     this.renderAnswerPlaceholder();
+    void this.recovery.flush();
     if (hadContent) {
       this.showBanner("已清除對話", "info", false, [
         {
@@ -1441,6 +1464,44 @@ export class App {
         },
       ]);
     }
+  }
+
+  // ---- after a crash (#75) --------------------------------------------------
+
+  private offerResume(m: SavedMeeting, savedAt: Date): void {
+    const has = [
+      ...(m.lines.length ? [`${m.lines.length} 段逐字稿`] : []),
+      ...(m.answers.length ? [`${m.answers.length} 則回答`] : []),
+    ].join("、");
+    const when = savedAt.toLocaleString("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+    this.el("#resume-text").textContent = `上次沒有正常結束，留有 ${has}（${when}）。`;
+    this.el("#resume").hidden = false;
+    this.renderCompact();
+  }
+
+  private resume(keep: boolean): void {
+    const earlier = this.recovery.decide();
+    this.el("#resume").hidden = true;
+    this.renderCompact();
+    if (!earlier) return;
+    if (keep) {
+      this.putBack(earlier);
+      return;
+    }
+    void this.recovery.flush();
+    this.showBanner("已刪除上一場的內容", "info", false, [{ label: "復原", run: () => this.putBack(earlier) }]);
+  }
+
+  private putBack(m: SavedMeeting): void {
+    this.store.restoreSaved(m.lines);
+    this.assistant.restore(m.memory);
+    if (this.listening) this.assistant.dropReports();
+    // Screenshots are not saved.
+    this.log.unshift(...m.answers.map((a) => ({ ...a, time: new Date(a.time), screenshot: null })));
+    if (this.viewIndex !== null) this.viewIndex += m.answers.length;
+    this.renderTranscript();
+    if (this.log.length && !this.running) this.showHistory(0);
+    else this.renderHistoryNav();
   }
 
   /** One-click fixes offered when Whisper cannot keep up. */
@@ -1816,6 +1877,7 @@ export class App {
       if (result.notice) this.answerText += `\n\n> ⚠ ${result.notice}`;
       if (!this.answerText.trim()) this.answerText = "（沒有回答內容）";
       else this.log.push({ time: new Date(), label: question && !reuse ? `${label}｜${question}` : label, answer: this.answerText, screenshot, coding: this.answerCoding, knowledge, sources });
+      this.recovery.touch();
       this.showSources(sources);
       this.renderHistoryNav();
       this.renderAnswer();

@@ -3,10 +3,12 @@ mod hotkeys;
 mod listening;
 mod logging;
 mod mirror;
+mod recovery;
 mod screen;
 mod secrets;
 mod smoke;
 mod smoke_popups;
+mod smoke_recovery;
 
 use overlay_core::models;
 use overlay_core::settings::{self, HotkeyAction, Settings, WhisperModel};
@@ -29,6 +31,7 @@ const MOVE_STEP: i32 = 60;
 
 pub struct AppState {
     log: logging::Log,
+    recovery: recovery::Shared,
     settings: Mutex<Settings>,
     settings_path: PathBuf,
     /// Last window position and size (window_state, UX §8.8).
@@ -1074,6 +1077,11 @@ pub fn run() {
             tunings.apply(&loaded.settings);
             app.manage(AppState {
                 log,
+                // Not the roaming folder: that can be copied to a server.
+                recovery: Arc::new(Mutex::new(overlay_core::recovery::Recovery::new(
+                    &app.path().app_local_data_dir()?.join("recovery"),
+                    recovery::DPAPI,
+                ))),
                 settings: Mutex::new(loaded.settings),
                 settings_path,
                 window_path: config_dir.join("window.json"),
@@ -1157,7 +1165,10 @@ pub fn run() {
             mirror::watch(handle.clone());
 
             if let Ok(report_path) = std::env::var("OVERLAY_SMOKE_TEST") {
-                smoke::spawn(handle, PathBuf::from(report_path));
+                match smoke_recovery::step().as_str() {
+                    "crash" => smoke_recovery::crash(handle),
+                    _ => smoke::spawn(handle, PathBuf::from(report_path)),
+                }
             }
             Ok(())
         })
@@ -1192,6 +1203,9 @@ pub fn run() {
             reset_window,
             quit_app,
             frontend_ready,
+            recovery::recovery_load,
+            recovery::recovery_save,
+            recovery::recovery_decided,
             logging::log_frontend_error,
             logging::export_diagnostics
         ])
@@ -1199,8 +1213,10 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|app, event| {
             // Every way out (✕, tray "結束", Alt+F4) saves where the window was.
-            if let tauri::RunEvent::ExitRequested { .. } = event {
-                save_window_placement(app);
+            match event {
+                tauri::RunEvent::ExitRequested { .. } => save_window_placement(app),
+                tauri::RunEvent::Exit => recovery::finish(&app.state::<AppState>().recovery),
+                _ => {}
             }
         });
 }

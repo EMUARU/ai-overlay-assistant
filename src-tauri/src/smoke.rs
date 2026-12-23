@@ -245,6 +245,7 @@ pub fn spawn(app: AppHandle, report: PathBuf) {
 
         let exclusion = verify_capture_exclusion(&app);
         let (popups_ok, popups) = crate::smoke_popups::verify(&app);
+        let (recovery_ok, recovery) = crate::smoke_recovery::verify_resume(&app);
         // Compact mode and back: same size as before, checked for protection below.
         let height = |app: &AppHandle| {
             on_main(app, |a| {
@@ -318,6 +319,7 @@ pub fn spawn(app: AppHandle, report: PathBuf) {
             && registered == expected
             && exclusion_ok
             && popups_ok
+            && recovery_ok
             && compact_ok
             && keys_ok;
         let body = json!({
@@ -336,6 +338,7 @@ pub fn spawn(app: AppHandle, report: PathBuf) {
                 Err(err) => json!({ "verified": false, "error": err }),
             },
             "popups": popups,
+            "crashRecovery": recovery,
             "compactMode": { "ok": compact_ok, "heights": [full_height, low.1, back.1] },
             "hotkeysRegistered": registered,
             "meetingHotkeys": {
