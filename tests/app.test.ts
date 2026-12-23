@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { STALL_SOUND_MS } from "../src/stall";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -1188,34 +1189,85 @@ describe("notice line (UX §9.2 item 2, §9.5)", () => {
     }
   });
 
-  it("no transcript while there is sound: offers to listen again, keeping the transcript", async () => {
+  /** `ms` of loud audio levels, as the backend sends them. */
+  const hear = async (emit: (event: string, p: unknown) => void, ms: number, speaker = "them", level = 0.2) => {
+    for (let t = 0; t <= ms; t += 100) {
+      emit("audio-level", { speaker, level, threshold: 0 });
+      await vi.advanceTimersByTimeAsync(100);
+    }
+  };
+  const line = (text: string, speaker = "them") => ({ speaker, text, isFinal: true, start: 0, duration: 1 });
+
+  it("a stuck engine is restarted once by itself; if that does not help, the user is asked", async () => {
     const { emit, backend } = await setup();
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers();
     try {
+      vi.mocked(backend.stopListening).mockImplementation(async () => emit("listening", false));
+      vi.mocked(backend.startListening).mockImplementation(async () => emit("listening", true));
       emit("listening", true);
-      emit("transcript", { speaker: "them", text: "第一句", isFinal: true, start: 0, duration: 1 });
-      vi.advanceTimersByTime(App.STALL_MS + 1000);
-      emit("audio-level", { speaker: "them", level: 0.2, threshold: 0 });
+      emit("transcript", line("第一句"));
+      await hear(emit, STALL_SOUND_MS - 500);
+      expect(backend.startListening).not.toHaveBeenCalled();
+      await hear(emit, 1000);
+      expect(backend.stopListening).toHaveBeenCalledTimes(1);
+      expect(backend.startListening).toHaveBeenCalledTimes(1);
+      expect(backend.startListening).toHaveBeenCalledWith(false, true); // a new engine
+      expect($("#notice").textContent).toBe("辨識停住了，已自動重新啟動（逐字稿保留）");
+      expect($("#transcript").textContent).toContain("第一句");
+      await vi.advanceTimersByTimeAsync(App.RESTART_NOTE_MS);
+      expect($("#notice").hidden).toBe(true);
+
+      await hear(emit, STALL_SOUND_MS * 3);
+      expect(backend.startListening).toHaveBeenCalledTimes(1);
       expect($("#notice").textContent).toBe("辨識好像停住了，點這裡重新聽（逐字稿會保留）");
+      $("#notice").click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(backend.startListening).toHaveBeenCalledTimes(2);
+      emit("transcript", line("第二句"));
+      expect($("#notice").hidden).toBe(true);
+
+      await hear(emit, STALL_SOUND_MS + 1000); // stuck again later: again by itself
+      expect(backend.startListening).toHaveBeenCalledTimes(3);
     } finally {
       vi.useRealTimers();
     }
-    $("#notice").click();
-    await vi.waitFor(() => expect(backend.startListening).toHaveBeenCalled());
-    expect(backend.stopListening).toHaveBeenCalled();
-    expect($("#transcript").textContent).toContain("第一句");
-    emit("transcript", { speaker: "them", text: "第二句", isFinal: true, start: 1, duration: 1 });
-    expect($("#notice").hidden).toBe(true);
   });
 
-  it("silence is not a stall", async () => {
-    const { emit } = await setup();
-    vi.useFakeTimers({ toFake: ["Date"] });
+  it("silence, then the first words, is not a stall", async () => {
+    const { emit, backend } = await setup();
+    vi.useFakeTimers();
     try {
       emit("listening", true);
-      vi.advanceTimersByTime(App.STALL_MS * 3);
-      emit("audio-level", { speaker: "them", level: 0.0001, threshold: 0 });
+      await hear(emit, STALL_SOUND_MS * 3, "them", 0.0001);
+      await hear(emit, 2000);
       expect($("#notice").hidden).toBe(true);
+      expect(backend.startListening).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reconnecting is not a stall", async () => {
+    const { emit, backend } = await setup();
+    vi.useFakeTimers();
+    try {
+      emit("listening", true);
+      emit("stt-status", { speaker: "them", state: "reconnecting", message: "斷線" });
+      await hear(emit, STALL_SOUND_MS * 2);
+      expect(backend.startListening).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a restart that fails says why", async () => {
+    const { emit, backend } = await setup();
+    vi.useFakeTimers();
+    try {
+      emit("listening", true);
+      vi.mocked(backend.startListening).mockRejectedValue("找不到裝置");
+      await hear(emit, STALL_SOUND_MS + 500);
+      expect($("#banner").textContent).toContain("找不到裝置");
     } finally {
       vi.useRealTimers();
     }

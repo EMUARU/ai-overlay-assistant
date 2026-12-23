@@ -20,6 +20,7 @@ import { MODE_LABEL, PRESETS, type RewriteTarget, rewriteRequest } from "./promp
 import { cited, reportSources, sourceLabel, splitSources } from "./sources";
 import { summarize } from "./status";
 import { Recovery, type SavedMeeting } from "./recovery";
+import { StallWatch } from "./stall";
 import { SPEAKER_LABEL, TranscriptStore } from "./transcript";
 import { Translator } from "./translate";
 import { WakeWord } from "./wakeWord";
@@ -297,7 +298,7 @@ export class App {
         // A practice is not a meeting: its words stay out of the transcript,
         // also the last ones, which arrive after it has ended (#19).
         if (heard.practice) {
-          this.lastTranscriptAt = Date.now();
+          this.heardTranscript(heard);
           if (this.loadingBanner) this.hideBanner();
           this.mock.onTranscript(heard);
           return;
@@ -308,11 +309,7 @@ export class App {
           this.translator.add(this.store.lastFinalLine("them")!.id);
         }
         if (p.isFinal) this.latency.onFinal(p);
-        this.lastTranscriptAt = Date.now();
-        if (this.stalled) {
-          this.stalled = false;
-          this.renderStatus();
-        }
+        this.heardTranscript(p);
         this.renderTranscript();
         // Speech is coming through, so the model has finished loading.
         if (this.loadingBanner) this.hideBanner();
@@ -641,11 +638,12 @@ export class App {
     let text = "";
     let kind = "warn";
     let action: (() => Promise<void> | void) | null = null;
-    if (this.restarting) text = "重新啟動中…";
+    if (this.autoRestartNote) text = "辨識停住了，已自動重新啟動（逐字稿保留）";
+    else if (this.restarting) text = "重新啟動中…";
     else if (reconnecting) text = "重新連線中…";
     else if (this.stalled) {
       text = "辨識好像停住了，點這裡重新聽（逐字稿會保留）";
-      action = () => this.restartListening();
+      action = () => this.restartListening({ fresh: true });
     } else if (this.lowMic) {
       text = "麥克風收音很小，點這裡調整";
       action = () => this.openTuningInSettings("me");
@@ -820,8 +818,6 @@ export class App {
 
   // ---- health: stalled recognition, quiet microphone (UX §9.5) --------------
 
-  /** No transcript for this long while there is sound = recognition looks stuck. */
-  static readonly STALL_MS = 20_000;
   /**
    * The microphone never went above LOW_MIC_LEVEL in this much listening
    * time: muted, the wrong device or far too little gain. "Never" rather than
@@ -831,8 +827,10 @@ export class App {
   static readonly LOW_MIC_MS = 60_000;
   /** RMS (about -56 dBFS, the bottom of the meter). */
   static readonly LOW_MIC_LEVEL = 0.0015;
-  private lastTranscriptAt = 0;
-  private lastSoundAt = 0;
+  /** How long the line about an automatic restart stays, at least. */
+  static readonly RESTART_NOTE_MS = 6000;
+  private readonly stall = new StallWatch();
+  private autoRestartNote = false;
   private micEverLoud = false;
   private healthSince = 0;
   private stalled = false;
@@ -840,21 +838,43 @@ export class App {
 
   private resetHealth(): void {
     const now = Date.now();
-    this.lastTranscriptAt = now;
-    this.lastSoundAt = 0;
+    this.stall.reset();
     this.micEverLoud = false;
     this.healthSince = now;
     this.stalled = false;
     this.lowMic = false;
   }
 
+  private heardTranscript(p: TranscriptPayload): void {
+    this.stall.onTranscript(p.speaker, p.isFinal);
+    if (!this.stalled) return;
+    this.stalled = false;
+    this.renderStatus();
+  }
+
+  /** Recognition got stuck: restart it once and say so once (#75). */
+  private async autoRestart(): Promise<void> {
+    this.autoRestartNote = true;
+    setTimeout(() => {
+      this.autoRestartNote = false;
+      this.renderStatus();
+    }, App.RESTART_NOTE_MS);
+    await this.restartListening({ fresh: true });
+  }
+
   /** Called with every audio level while listening. */
   private checkHealth(p: AudioLevelPayload): void {
     const now = Date.now();
     const threshold = this.thresholdOf(p.speaker);
-    if (p.level > threshold) this.lastSoundAt = now;
+    // Offline is not stuck: the engine is already reconnecting by itself.
+    if (this.sttState[p.speaker]?.state === "reconnecting") this.stall.reset();
+    const stuck = this.restarting ? null : this.stall.onLevel(p.speaker, p.level > threshold, now, this.settings.sttEngine);
+    if (stuck && !this.stalled && this.stall.takeRestart(stuck)) {
+      void this.autoRestart();
+      return;
+    }
     if (p.speaker === "me" && p.level > App.LOW_MIC_LEVEL) this.micEverLoud = true;
-    const stalled = this.lastSoundAt > 0 && now - this.lastSoundAt < 3000 && now - this.lastTranscriptAt > App.STALL_MS;
+    const stalled = stuck !== null;
     const lowMic = !!this.settings.captureMic && !this.micEverLoud && now - this.healthSince > App.LOW_MIC_MS;
     if (stalled !== this.stalled || lowMic !== this.lowMic) {
       this.stalled = stalled;
@@ -1542,15 +1562,15 @@ export class App {
   }
 
   /** ↻: stop and start capture + speech recognition, keeping the transcript. Not listening: start. */
-  private async restartListening(showLoading = true): Promise<void> {
+  private async restartListening({ fresh = false } = {}): Promise<void> {
     if (this.restarting) return;
     if (!this.listening) return this.toggleListening();
     this.restarting = true;
     this.renderStatus();
     try {
       await this.backend.stopListening();
-      if (showLoading && this.settings.sttEngine === "whisper") this.showLoadingBanner();
-      await this.backend.startListening(this.mock.isOpen);
+      if (this.settings.sttEngine === "whisper") this.showLoadingBanner();
+      await this.backend.startListening(this.mock.isOpen, fresh);
     } catch (e) {
       this.showBanner(String(e), "error");
     } finally {
