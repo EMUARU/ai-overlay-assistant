@@ -250,7 +250,9 @@ describe("bilingual answers (#77)", () => {
     expect(lines[0]).toContain("用英文問");
     expect(lines[1]).toMatch(/第一行.*直接照著唸的英文/);
     expect(lines[2]).toMatch(/第二行.*只有一行.*中文意思/);
-    expect(lines[3]).toMatch(/中文問時.*不要用這個格式/);
+    // They replace the format's own first line, or it would be said three times.
+    expect(lines[3]).toMatch(/取代原本格式的第一行.*不要再用中文把同一句寫一次/);
+    expect(lines[4]).toMatch(/中文問時.*不要用這個格式/);
   });
 
   it("is on in 面試, off elsewhere, and each mode remembers its own choice", () => {
