@@ -9,7 +9,7 @@
  * job and exits 1 when memory keeps rising or recognition stops.
  */
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -84,7 +84,7 @@ export function summary(samples: Sample[], p: Progress, found: string[]): string
     `| 記憶體最高 | ${Math.max(...samples.map((s) => s.mb)).toFixed(0)} MB |`,
     `| 逐字稿 | ${p.lines} 句 |`,
     `| 最久沒有新逐字稿 | ${p.longestGap.toFixed(0)} 秒 |`,
-    `| 引擎的錯誤與警告 | ${p.errors.length} 次 |`,
+    `| 引擎的錯誤與警告 | ${p.errors.length} 次（最多記 50 次） |`,
     "",
     "```mermaid",
     "xychart-beta",
@@ -114,11 +114,19 @@ function measure(pid: number): number {
   return treeMb(JSON.parse(out), pid);
 }
 
-async function main(exe: string, audio: string, minutes: number): Promise<void> {
-  const report = join(tmpdir(), "soak-progress.json");
+export interface Run {
+  samples: Sample[];
+  progress: Progress;
+  /** The app ended by itself before the time was up. */
+  crashed: boolean;
+}
+
+/** Starts the app, measures it until the time is up, then ends it. */
+export async function listen(command: string[], audio: string, minutes: number, memory = measure): Promise<Run> {
+  const report = join(mkdtempSync(join(tmpdir(), "soak-")), "progress.json");
   let progress: Progress = { lines: 0, secondsSinceLine: 0, longestGap: 0, secondsSincePageSaved: null, starts: 0, errors: [] };
   const samples: Sample[] = [];
-  const app = spawn(exe, [], { env: { ...process.env, OVERLAY_SOAK_AUDIO: audio, OVERLAY_SOAK_REPORT: report }, stdio: "ignore" });
+  const app = spawn(command[0], command.slice(1), { env: { ...process.env, OVERLAY_SOAK_AUDIO: audio, OVERLAY_SOAK_REPORT: report }, stdio: "ignore" });
   let ended = false;
   app.on("exit", () => (ended = true));
   app.on("error", () => (ended = true));
@@ -128,11 +136,17 @@ async function main(exe: string, audio: string, minutes: number): Promise<void> 
     await new Promise((r) => setTimeout(r, every));
     if (existsSync(report)) progress = JSON.parse(readFileSync(report, "utf8"));
     if (ended) break;
-    samples.push({ minute: (Date.now() - start) / 60_000, mb: measure(app.pid!), lines: progress.lines });
+    samples.push({ minute: (Date.now() - start) / 60_000, mb: memory(app.pid!), lines: progress.lines });
     console.error(JSON.stringify(samples.at(-1)));
   }
-  const found = problems(samples, progress, ended);
-  if (!ended) app.kill();
+  const crashed = ended;
+  if (!crashed) app.kill();
+  return { samples, progress, crashed };
+}
+
+async function main(exe: string, audio: string, minutes: number): Promise<void> {
+  const { samples, progress, crashed } = await listen([exe], audio, minutes);
+  const found = problems(samples, progress, crashed);
   writeFileSync("soak.csv", ["minute,mb,lines", ...samples.map((s) => `${s.minute.toFixed(2)},${s.mb.toFixed(1)},${s.lines}`)].join("\n") + "\n");
   console.log(summary(samples, progress, found));
   process.exitCode = found.length ? 1 : 0;

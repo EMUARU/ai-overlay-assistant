@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { growth, problems, summary, treeMb, type Progress, type Sample } from "../scripts/soak";
+import { describe, expect, it, vi } from "vitest";
+import { growth, listen, problems, summary, treeMb, type Progress, type Sample } from "../scripts/soak";
 
 const run = (mb: (i: number) => number, n = 120): Sample[] => Array.from({ length: n }, (_, i) => ({ minute: i + 1, mb: mb(i), lines: i * 8 }));
 const good: Progress = { lines: 900, secondsSinceLine: 4, longestGap: 20, secondsSincePageSaved: 3, starts: 1, errors: [] };
@@ -32,6 +32,29 @@ describe("long-run test", () => {
     const line = /line \[(.*)\]/.exec(summary(run((i) => i), good, []))![1].split(", ");
     expect(line.length).toBeLessThanOrEqual(25);
     expect(line.at(-1)).toBe("119");
+  });
+
+  // A stand-in for the app: writes one report, then does `rest`.
+  const app = (rest: string) => [
+    process.execPath,
+    "-e",
+    `require("fs").writeFileSync(process.env.OVERLAY_SOAK_REPORT, JSON.stringify({ lines: 7, audio: process.env.OVERLAY_SOAK_AUDIO })); ${rest}`,
+  ];
+
+  it("measures the app until the time is up, then ends it", async () => {
+    const pids: number[] = [];
+    const memory = (pid: number) => pids.push(pid);
+    const run = await listen(app("setInterval(() => {}, 1000)"), "clips", 2 / 60, memory);
+    expect(run.crashed).toBe(false);
+    expect(run.samples.length).toBeGreaterThan(8);
+    expect(run.samples.at(-1)!.lines).toBe(7);
+    expect(run.progress).toMatchObject({ audio: "clips" });
+    await vi.waitFor(() => expect(() => process.kill(pids[0], 0)).toThrow()); // gone
+  });
+
+  it("notices when the app ends early or does not start", async () => {
+    expect((await listen(app("process.exit(0)"), "clips", 1, () => 1)).crashed).toBe(true);
+    expect((await listen(["/no/such/app"], "clips", 1, () => 1)).crashed).toBe(true);
   });
 
   it("adds up the app and what it started, not other programs", () => {

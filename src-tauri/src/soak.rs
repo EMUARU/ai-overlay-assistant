@@ -26,6 +26,8 @@ const RATE: usize = 16_000;
 const CHUNK: usize = RATE / 100;
 /// Between two clips; longer than the pause that ends a sentence.
 const PAUSE: usize = RATE * 3 / 2;
+/// Kept for the report.
+const MAX_ERRORS: usize = 50;
 
 pub fn audio_dir() -> Option<PathBuf> {
     std::env::var_os("OVERLAY_SOAK_AUDIO").map(PathBuf::from)
@@ -133,7 +135,11 @@ pub fn spawn(app: AppHandle, report: PathBuf) {
     app.listen("stt-status", move |e| {
         let v: Value = serde_json::from_str(e.payload()).unwrap_or_default();
         if !matches!(v["state"].as_str(), Some("connected" | "stopped")) {
-            on.lock().expect("heard").errors.push(v.to_string());
+            let mut h = on.lock().expect("heard");
+            // Not without a limit: this must not be what makes the memory grow.
+            if h.errors.len() < MAX_ERRORS {
+                h.errors.push(v.to_string());
+            }
         }
     });
     std::thread::spawn(move || {
