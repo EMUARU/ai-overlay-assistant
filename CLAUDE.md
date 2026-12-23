@@ -112,7 +112,8 @@ cargo clippy --workspace --all-targets --features vulkan -- -D warnings
 cargo test --workspace --features vulkan
 cargo test -p overlay-core --test model_download -- --ignored   # network: pinned model hashes
 npx tauri build --features vulkan --config src-tauri/tauri.vulkan.conf.json
-  (CI copies vulkan-1.dll into src-tauri/vulkan/ and runs `npm run notices`, which needs cargo-about, first), install it silently and
+  (CI copies vulkan-1.dll into src-tauri/vulkan/ and runs `npm run notices`, which needs cargo-about, first:
+  the default config bundles neither), install it silently and
   run the installed exe with OVERLAY_SMOKE_TEST=report.json
 ```
 

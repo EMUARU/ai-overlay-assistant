@@ -98,18 +98,34 @@ export function summary(samples: Sample[], p: Progress, found: string[]): string
   ].join("\n");
 }
 
-/** Private bytes of a process and everything it started, from a list of all processes. */
-export function treeMb(all: { ProcessId: number; ParentProcessId: number; PrivatePageCount: number }[], root: number): number {
-  const ids = new Set([root]);
-  for (let before = 0; before !== ids.size; ) {
-    before = ids.size;
-    for (const p of all) if (ids.has(p.ParentProcessId)) ids.add(p.ProcessId);
+export interface Process {
+  ProcessId: number;
+  ParentProcessId: number;
+  PrivatePageCount: number;
+  /** Windows file time; null when Windows does not say. */
+  Started: number | null;
+}
+
+/**
+ * Private bytes of a process and everything it started, from a list of all
+ * processes. Windows gives the number of an ended parent to new processes, so
+ * one that is older than its "parent" is not a child (as in smoke_popups.rs).
+ */
+export function treeMb(all: Process[], root: number): number {
+  const tree = new Set(all.filter((p) => p.ProcessId === root));
+  // A Set also visits what is added on the way.
+  for (const parent of tree) {
+    for (const p of all) {
+      const older = p.Started !== null && parent.Started !== null && p.Started < parent.Started;
+      if (p.ParentProcessId === parent.ProcessId && !older) tree.add(p);
+    }
   }
-  return all.filter((p) => ids.has(p.ProcessId)).reduce((sum, p) => sum + p.PrivatePageCount, 0) / 1024 / 1024;
+  return [...tree].reduce((sum, p) => sum + p.PrivatePageCount, 0) / 1024 / 1024;
 }
 
 function measure(pid: number): number {
-  const command = "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,PrivatePageCount | ConvertTo-Json -Compress";
+  const started = "@{n='Started';e={if ($_.CreationDate) {$_.CreationDate.ToFileTimeUtc()}}}";
+  const command = `Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,PrivatePageCount,${started} | ConvertTo-Json -Compress`;
   const out = execFileSync("powershell", ["-NoProfile", "-Command", command], { encoding: "utf8", maxBuffer: 1 << 24 });
   return treeMb(JSON.parse(out), pid);
 }
