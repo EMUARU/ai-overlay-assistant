@@ -95,6 +95,11 @@ export class TranscriptStore {
     this.lines = [...lines.map((l) => ({ ...l })), ...this.lines];
   }
 
+  /** Put lines saved by an earlier run back, before anything said since (#75). */
+  restoreSaved(lines: readonly Omit<Line, "id" | "isFinal">[]): void {
+    this.restore(lines.map((l) => ({ ...l, id: this.nextId++, isFinal: true })));
+  }
+
   /** The newest final line of one speaker (empty if none). */
   lastFinal(speaker: Speaker): string {
     return this.lastFinalLine(speaker)?.text ?? "";

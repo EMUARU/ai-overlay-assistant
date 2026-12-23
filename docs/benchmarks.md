@@ -28,7 +28,7 @@
 
 ### CI（沒有顯示卡）
 
-2026-12-22，GitHub 的 Windows 機器（AMD 伺服器 CPU，4 執行緒），[這次執行](https://github.com/EMUARU/ai-overlay-assistant/actions/runs/51179130854)的 `package` 工作：
+2026-12-22，GitHub 的 Windows 機器（AMD CPU（雲端虛擬機），4 執行緒），[這次執行](https://github.com/EMUARU/ai-overlay-assistant/actions/runs/51179130854)的 `package` 工作：
 
 | 模型 | 在哪裡跑 | 即時倍率 | 等待 p50 | 等待最久 | 載入 | 記憶體 | 中文 CER | 英文 WER |
 |---|---|---|---|---|---|---|---|---|

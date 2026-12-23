@@ -34,6 +34,7 @@ index.html, src/              frontend (Vite + TS, no framework)
   report.ts                   report after the meeting: one template per mode
   wizard.ts                   first-run setup wizard (5 steps, writes each step on 下一步)
   inPagePopups.ts             tooltips / selects inside the page: native ones leak into screen capture
+  recovery.ts                 save the running meeting, offer it again after a crash
   compact.ts                  compact mode: first line of the answer + status light
   markdown.ts                 marked + DOMPurify (model output is untrusted)
   api.ts                      Backend interface over Tauri invoke/listen (faked in tests)
@@ -53,6 +54,7 @@ src-tauri/
     pending_secret.rs         secret leaving the settings file, kept while the credential store refuses it
     models.rs                 Whisper model catalog + SHA-256 verified downloader
     settings.rs               Settings model, validation, atomic load/save
+    recovery.rs               the running meeting in one encrypted file; left over = the last run crashed
     vision.rs                 screenshot resize to Claude vision limits + JPEG
     document.rs               PDF / DOCX / TXT / MD text extraction for resume import (local only)
     knowledge.rs              knowledge base: split documents into passages, store locally
@@ -73,8 +75,10 @@ src-tauri/
     logging.rs                start the log, errors from the page, export
     mirror.rs                 display query + 1 s watcher for overlay_core::mirror
     secrets.rs                API keys in Windows Credential Manager (env var fallback)
+    recovery.rs               commands for overlay_core::recovery, DPAPI encryption
     smoke.rs                  launch self-test used by CI (OVERLAY_SMOKE_TEST)
     smoke_popups.rs           part 2: tooltips and select lists stay out of screen capture
+    smoke_recovery.rs         part 3: a real crash, then the meeting is offered again
 ```
 
 ## Conventions

@@ -379,6 +379,9 @@ button.resize-grip {
 }
 button.resize-grip:hover { opacity: 1; }
 .banner-text { white-space: pre-line; }
+.resume { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 4px 8px; font-size: 12px; border: 1px solid rgb(var(--ink) / 0.2); border-radius: 6px; }
+.resume span { flex: 1 1 200px; }
+.resume button { font-size: 12px; padding: 2px 8px; }
 .shot-preview { max-width: 100%; max-height: 45%; object-fit: contain; align-self: flex-start; border: 1px solid rgb(var(--ink) / 0.25); border-radius: 4px; margin: 4px 8px; cursor: zoom-out; }
 
 /* Header icons (0.2.0 look, UX §9.2). */
