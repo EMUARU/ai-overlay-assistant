@@ -41,6 +41,7 @@ index.html, src/              frontend (Vite + TS, no framework)
   api.ts                      Backend interface over Tauri invoke/listen (faked in tests)
 tests/                        vitest (jsdom for DOM tests); properties.test.ts = random input (fast-check)
 scripts/release.ts            version check + changelog notes (CI and release.yml)
+scripts/soak.ts               2-hour run of the installed app: memory curve, recognition alive (soak.yml, weekly)
 scripts/coverage.ts           coverage minimum (coverage-minimum.json), CI summary, README badge
 docs/                         SPEC.md, DEVELOPMENT.md (process), adr/ (design decisions)
 src-tauri/
@@ -79,6 +80,7 @@ src-tauri/
     recovery.rs               commands for overlay_core::recovery, DPAPI encryption
     smoke.rs                  launch self-test used by CI (OVERLAY_SMOKE_TEST)
     smoke_popups.rs           part 2: tooltips and select lists stay out of screen capture
+    soak.rs                   recorded speech instead of a device, for scripts/soak.ts
     smoke_recovery.rs         part 3: a real crash, then the meeting is offered again
 ```
 

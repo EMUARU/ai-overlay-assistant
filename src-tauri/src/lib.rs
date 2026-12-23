@@ -9,6 +9,7 @@ mod secrets;
 mod smoke;
 mod smoke_popups;
 mod smoke_recovery;
+mod soak;
 
 use overlay_core::models;
 use overlay_core::settings::{self, HotkeyAction, Settings, WhisperModel};
@@ -1174,6 +1175,9 @@ pub fn run() {
             refresh_tray(&handle);
             mirror::watch(handle.clone());
 
+            if let Some(report) = std::env::var_os("OVERLAY_SOAK_REPORT") {
+                soak::spawn(handle.clone(), report.into());
+            }
             if let Ok(report_path) = std::env::var("OVERLAY_SMOKE_TEST") {
                 match smoke_recovery::step().as_str() {
                     "crash" => smoke_recovery::crash(handle),
