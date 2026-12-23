@@ -8,7 +8,8 @@
  * are held to the same list. Without an argument it runs cargo-about itself.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -183,15 +184,14 @@ export function renderNotices(components: Component[]): string {
 
 export function main(args: string[], root = join(import.meta.dirname, "..")): number {
   const tauri = join(root, "src-tauri");
-  const json = args[0]
-    ? readFileSync(args[0], "utf8")
-    : execFileSync("cargo", ["about", "generate", "--features", "vulkan", "--format", "json"], {
-        cwd: tauri,
-        encoding: "utf8",
-        maxBuffer: 1 << 28,
-        stdio: ["ignore", "pipe", "inherit"],
-      });
-  const about = JSON.parse(json) as CargoAbout;
+  let json = args[0];
+  if (!json) {
+    // To a file: cargo-about refuses to write to a pipe under PowerShell.
+    json = join(mkdtempSync(join(tmpdir(), "notices-")), "about.json");
+    const about = ["about", "generate", "--features", "vulkan", "--format", "json", "-o", json];
+    execFileSync("cargo", about, { cwd: tauri, stdio: "inherit" });
+  }
+  const about = JSON.parse(readFileSync(json, "utf8")) as CargoAbout;
   const mit = "MIT License\n\nCopyright (c) <year> <copyright holders>\n\n" + MIT_TERMS;
   const components = [
     ...bundledComponents(root, about),
