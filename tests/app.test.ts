@@ -667,6 +667,15 @@ describe("App", () => {
     expect(backend.stopListening).toHaveBeenCalled();
   });
 
+  it("does not offer the base model to someone who already uses it", async () => {
+    const { emit } = await setup();
+    emit("settings-changed", { ...defaults, sttEngine: "whisper", whisperModel: "base" });
+    emit("listening", true);
+    emit("stt-status", { speaker: "them", state: "error", message: `${SLOW_PREFIX}這台電腦只能用 CPU 跑 Whisper` });
+    await vi.waitFor(() => expect($("#banner").hidden).toBe(false));
+    expect([...document.querySelectorAll("#banner button")].map((b) => b.textContent)).toEqual(["改用 Deepgram（雲端、即時）"]);
+  });
+
   it("Deepgram model is a dropdown with a custom option and a language check", async () => {
     const { backend } = await setup({
       getSettings: vi.fn(async () => ({ ...defaults, sttEngine: "deepgram" as const, deepgramModel: "nova-3-general" })),
