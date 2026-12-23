@@ -22,6 +22,17 @@ pub struct CaptureHandle {
     pub warning: Option<String>,
 }
 
+impl CaptureHandle {
+    /// `thread` ends when `stop` is dropped.
+    pub fn new(stop: std_mpsc::Sender<()>, thread: std::thread::JoinHandle<()>) -> Self {
+        Self {
+            stop: Some(stop),
+            thread: Some(thread),
+            warning: None,
+        }
+    }
+}
+
 impl Drop for CaptureHandle {
     fn drop(&mut self) {
         drop(self.stop.take());
@@ -69,7 +80,8 @@ pub fn list_devices() -> DeviceList {
 }
 
 /// Accumulates 16 kHz samples and reports their RMS level every 100 ms.
-struct LevelMeter {
+#[derive(Default)]
+pub struct LevelMeter {
     sum_sq: f64,
     count: usize,
 }
@@ -77,7 +89,7 @@ struct LevelMeter {
 impl LevelMeter {
     const WINDOW: usize = 1_600;
 
-    fn push(&mut self, samples: &[f32], report: &mut impl FnMut(f32)) {
+    pub fn push(&mut self, samples: &[f32], report: &mut impl FnMut(f32)) {
         for &x in samples {
             self.sum_sq += f64::from(x) * f64::from(x);
             self.count += 1;
@@ -108,6 +120,9 @@ pub fn start(
     use cpal::{ErrorKind, SampleFormat};
     use overlay_core::dsp::MonoResampler;
 
+    if let Some(dir) = crate::soak::audio_dir() {
+        return crate::soak::play(&dir, speaker, tx, clock, tuning, on_level);
+    }
     let (ready_tx, ready_rx) = std_mpsc::channel::<Result<Option<String>, String>>();
     let (stop_tx, stop_rx) = std_mpsc::channel::<()>();
     let wanted = device_name_wanted.trim().to_string();
@@ -157,10 +172,7 @@ pub fn start(
                 let format = supported.sample_format();
                 let config: cpal::StreamConfig = supported.into();
                 let mut resampler = MonoResampler::new(config.sample_rate, config.channels);
-                let mut meter = LevelMeter {
-                    sum_sq: 0.0,
-                    count: 0,
-                };
+                let mut meter = LevelMeter::default();
                 let err_cb = move |e: cpal::Error| match e.kind() {
                     // A glitch (WASAPI reports a data discontinuity, common when
                     // playback starts after silence) or an automatic re-route:
@@ -274,10 +286,7 @@ mod tests {
     #[test]
     fn level_meter_reports_rms_every_100ms() {
         let got = RefCell::new(Vec::new());
-        let mut m = LevelMeter {
-            sum_sq: 0.0,
-            count: 0,
-        };
+        let mut m = LevelMeter::default();
         let mut report = |v: f32| got.borrow_mut().push(v);
         m.push(&vec![0.5; 1_000], &mut report);
         assert!(got.borrow().is_empty());

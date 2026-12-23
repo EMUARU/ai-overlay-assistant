@@ -242,6 +242,7 @@
 - N1 延遲：Deepgram 暫定文字在說話後約 1 秒內出現；按下「回答」後，第一個字在 Opus + effort low 下通常數秒內出現。目標（F9.18 量測，Deepgram nova-3 + Opus effort low、自動回答停頓 1.2 秒）：對方說完 → 回答第一個字出現在畫面 p50 < 2.5 秒、p95 < 4 秒；本機 Whisper small + GPU 另加約 0.5 秒。實測數字待實機匯出後寫進 README 與 TECHNICAL-HIGHLIGHTS。**[人工：F9.18 匯出]**
 - N2 隱私：音訊只送往使用者選擇的 STT 服務；截圖只在使用者觸發時擷取並送往 Claude；日誌只記事件、長度與時間，不記內容（F10.5）；進行中的會議加密暫存在本機，正常結束就刪除（F9.26）。
 - N3 品質關卡：每個 PR 在 `windows-latest` 上通過 `cargo fmt --check`、`cargo clippy -D warnings`、`cargo test`、`tsc`、`vitest`、Tauri 打包與啟動冒煙測試才合併。
+- N3a 長時間穩定（#75）：連續聆聽 2 小時，記憶體不持續上升、辨識不停擺；每週由排程 CI 對安裝好的程式量一次，標準在[測試策略 §5.3](qa/TEST-STRATEGY.md)。**[自動：`soak.yml`]**
 - N4 發佈：CI 產出 NSIS 安裝檔（artifact），使用者不需要安裝 Rust 也能試用。
 
 ## 5. 不做的事（目前範圍外）

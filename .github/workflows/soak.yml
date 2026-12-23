@@ -1,0 +1,108 @@
+name: Long run
+
+# Two hours of listening with the installed app (#75): memory must not keep
+# rising and recognition must not stop. Weekly, and not a check of every pull
+# request; one that changes the test itself runs it for 20 minutes.
+on:
+  schedule:
+    - cron: "0 18 * * 6" # Sunday 02:00 in Taiwan
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: How long to listen
+        default: "120"
+  pull_request:
+    paths:
+      - .github/workflows/soak.yml
+      - scripts/soak.ts
+      - src-tauri/src/soak.rs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: soak-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  soak:
+    runs-on: windows-latest
+    timeout-minutes: 240
+    env:
+      CARGO_TERM_COLOR: always
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+      MINUTES: ${{ inputs.minutes || (github.event_name == 'pull_request' && '20') || '120' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      # No build cache: it runs once a week, by when the cache would be gone.
+      - name: Vulkan build setup (short path, SDK, loader)
+        uses: ./.github/actions/vulkan-build
+
+      - name: Install frontend
+        run: npm ci
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force src-tauri/vulkan | Out-Null
+          Copy-Item $env:VULKAN_LOADER src-tauri/vulkan/vulkan-1.dll
+          npx tauri build --features vulkan --config src-tauri/tauri.vulkan.conf.json
+          if ($LASTEXITCODE -ne 0) { throw "build failed" }
+
+      - name: Cache the model
+        uses: actions/cache@v4
+        with:
+          path: bench-models
+          key: whisper-bench-models-v1
+
+      - name: Install the app, its settings and the model
+        shell: pwsh
+        run: |
+          $model = "bench-models/ggml-base.bin"
+          if (-not (Test-Path $model)) {
+            New-Item -ItemType Directory -Force bench-models | Out-Null
+            Invoke-WebRequest https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin -OutFile $model
+          }
+          $hash = (Get-FileHash $model -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe") { throw "base hash mismatch: $hash" }
+          $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe | Select-Object -First 1
+          $i = Start-Process -FilePath $setup.FullName -ArgumentList "/S", "/D=$env:RUNNER_TEMP\installed" -PassThru -Wait
+          if ($i.ExitCode -ne 0) { throw "installer failed (exit $($i.ExitCode))" }
+          $data = "$env:APPDATA\dev.personal.ai-overlay-assistant"
+          New-Item -ItemType Directory -Force "$data\models" | Out-Null
+          Copy-Item $model "$data\models"
+          # No key here, so no answers: they would only fail.
+          @{ setupCompleted = $true; sttEngine = "whisper"; whisperModel = "base"; whisperGpu = $false; captureMic = $true
+             sttLanguage = "zh-TW"; modeOverrides = @{ interview = @{ autoAnswer = $false } } } |
+            ConvertTo-Json -Depth 4 | Out-File -Encoding utf8NoBOM "$data\settings.json"
+          New-Item -ItemType Directory -Force soak-audio | Out-Null
+          Copy-Item src-tauri/crates/overlay-core/tests/fixtures/speech/zh-*.wav soak-audio
+
+      - name: Listen
+        shell: bash
+        run: |
+          exe=$(ls "$RUNNER_TEMP"/installed/*.exe | grep -vi uninstall | head -1)
+          node scripts/soak.ts "$exe" soak-audio "$MINUTES" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # One folder: upload-artifact refuses files from different drives.
+      - name: Collect the measurements and the log
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force soak-result | Out-Null
+          Copy-Item soak.csv, "$env:LOCALAPPDATA\dev.personal.ai-overlay-assistant\logs\*" soak-result -ErrorAction Continue
+
+      - name: Upload them
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: soak
+          path: soak-result
