@@ -42,8 +42,10 @@ fn read_wav(path: &Path) -> Result<Vec<f32>, String> {
         .ok_or("not a WAV file")?;
     let data = bytes.get(at + 8..).ok_or("not a WAV file")?;
     Ok(data
-        .chunks_exact(2)
-        .map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0)
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| f32::from(i16::from_le_bytes(*b)) / 32768.0)
         .collect())
 }
 
