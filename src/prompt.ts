@@ -131,6 +131,29 @@ export const LENGTH_RULE: Record<AnswerLength, string> = {
   long: "回答長度：長。在原本的格式之後展開：步驟、具體例子、取捨或替代做法，總長 400 字內；第一行仍然是可以直接說出口的答案。",
 };
 
+/**
+ * Bilingual answers (#77): the model decides per question, because one
+ * interview can switch languages. The rest stays in the answer language.
+ */
+export const BILINGUAL_RULE = [
+  "雙語回答：對方這一題用英文問（或整場以英文進行）時，開頭改成固定兩行（這兩行優先於「一律用某種語言回答」），其他照原本的格式與回答語言：",
+  "- 第一行：可以直接照著唸的英文（粗體），用簡單的字和短句，專有名詞照原文。回答長度是「短」時，改成 3–6 個英文關鍵詞或一句英文短句。",
+  "- 第二行：只有一行，這句英文的繁體中文意思（不要粗體，前面不加標籤）。",
+  "對方用中文問時（夾雜英文術語也算中文），不要用這個格式。",
+].join("\n");
+
+/**
+ * Like `lengthRule`: only for answers, and sent with the turn. Not in the
+ * technical-interview mode, whose layout is decided by its first line.
+ */
+export function bilingualRule(
+  s: Pick<Settings, "promptPreset"> & Partial<Pick<Settings, "modeOverrides">>,
+  mode: Mode,
+): string {
+  if ((mode !== "assist" && mode !== "ask") || s.promptPreset === "coding") return "";
+  return modeState({ promptPreset: s.promptPreset, modeOverrides: s.modeOverrides ?? {} }).bilingual ? BILINGUAL_RULE : "";
+}
+
 /** Typed in the question box: rewrite the last answer instead of asking (#65). */
 const SHORTER_TYPED = /^(說|講)?(再)?(短|簡短|精簡|簡單)一?點(好嗎|好不好)?[。！!？?]?$|^shorter$/i;
 const LONGER_TYPED = /^(說|講)?(再)?(詳細|長|展開|多說)一?點(好嗎|好不好)?[。！!？?]?$|^(展開|more detail|longer)$/i;
@@ -170,6 +193,7 @@ function rewriteTask(r: RewriteTarget): string {
   return [
     how,
     "只根據 <answer> 和原本的題目重寫，不要改答逐字稿裡更新的問題；不要說「好的」或解釋你改了什麼。",
+    "如果 <answer> 開頭是一行英文、下一行是它的中文意思，兩行都保留這個格式。",
     `原本的題目：${r.label}`,
     "<answer>",
     r.answer.trim(),
@@ -252,6 +276,8 @@ export interface TurnInput {
   asked?: string;
   /** Answer-length rule for this turn (`lengthRule`). */
   lengthRule?: string;
+  /** Bilingual rule for this turn (`bilingualRule`). */
+  bilingualRule?: string;
   /** Passages of the user's knowledge base that fit the question (#52). */
   knowledge?: readonly Snippet[];
   /** Ask which of them were used (`splitSources`, #53). */
@@ -378,7 +404,7 @@ export function buildUserContent(t: TurnInput, digest = ""): Anthropic.Beta.Beta
       : t.mode === "report"
         ? reportTask(t.report)
         : MODE_TASK[t.mode] + (question ? `\n\n補充：${question}` : "");
-  const task = [base, !t.rewrite && t.lengthRule, t.citeSources && t.knowledge?.length && SOURCES_RULE].filter(Boolean).join("\n\n");
+  const task = [base, !t.rewrite && t.lengthRule, !t.rewrite && t.bilingualRule, t.citeSources && t.knowledge?.length && SOURCES_RULE].filter(Boolean).join("\n\n");
   const earlier = digest ? `<earlier_answers>\n本場更早的問答（只有要點）：\n${digest}\n</earlier_answers>\n\n` : "";
   blocks.push({
     type: "text",

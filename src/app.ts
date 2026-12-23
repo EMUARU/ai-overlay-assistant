@@ -541,7 +541,7 @@ export class App {
     length.addEventListener("change", () =>
       void this.changeSetting((s) => overridePatch(s, { answerLength: length.value as AnswerLength })),
     );
-    for (const name of ["autoAnswer", "attachScreen"] as const) {
+    for (const name of ["autoAnswer", "attachScreen", "bilingual"] as const) {
       const box = this.field(name);
       box.addEventListener("change", () => void this.changeSetting((s) => overridePatch(s, { [name]: box.checked })));
     }
@@ -1018,6 +1018,7 @@ export class App {
     this.field("theme").value = s.theme;
     this.field("autoAnswer").checked = s.autoAnswer;
     this.field("attachScreen").checked = modeState(s).attachScreen;
+    this.field("bilingual").checked = modeState(s).bilingual;
     this.field("answerLength").value = modeState(s).answerLength;
     this.field("promptPreset").value = s.promptPreset;
     this.field("fontSize").value = String(s.fontSize);
@@ -2163,6 +2164,7 @@ export class App {
     this.applyOpacity(s.opacity);
 
     this.field("attachScreen").checked = modeState(s).attachScreen;
+    this.field("bilingual").checked = modeState(s).bilingual;
     this.field("answerLength").value = modeState(s).answerLength;
     this.fillHotkeys(s);
     (this.el<HTMLInputElement>("#key-anthropic")).value = "";

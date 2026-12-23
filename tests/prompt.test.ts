@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LENGTH_RULE, lengthRule, REWRITE_TASK, REWRITE_TASK_CODING, rewriteRequest, answerGist, ASKED_CHARS, buildSystemPrompt, buildUserContent, historyText, MEMORY_DIGEST_CHARS, memoryDigest, PRESETS } from "../src/prompt";
+import { BILINGUAL_RULE, bilingualRule, LENGTH_RULE, lengthRule, REWRITE_TASK, REWRITE_TASK_CODING, rewriteRequest, answerGist, ASKED_CHARS, buildSystemPrompt, buildUserContent, historyText, MEMORY_DIGEST_CHARS, memoryDigest, PRESETS } from "../src/prompt";
 
 const base = { answerLanguage: "繁體中文", userContext: "", promptPreset: "interview" as const, customPrompt: "" };
 
@@ -237,3 +237,48 @@ it("a table-only answer is remembered as （表格）, a code-only one as （程
   expect(answerGist("```ts\nconst a = 1;\n```")).toBe("（程式碼）");
 });
 
+
+describe("bilingual answers (#77)", () => {
+  const s = (promptPreset: "interview" | "coding" | "sales", bilingual?: boolean, answerLength?: "short") => ({
+    promptPreset,
+    modeOverrides: { [promptPreset]: { bilingual, answerLength } },
+  });
+  const text = (t: Parameters<typeof buildUserContent>[0]) => (buildUserContent(t).at(-1) as { text: string }).text;
+
+  it("asks for an English line, then one line of Chinese, only when the question is in English", () => {
+    const lines = BILINGUAL_RULE.split("\n");
+    expect(lines[0]).toContain("用英文問");
+    expect(lines[1]).toMatch(/第一行.*直接照著唸的英文/);
+    expect(lines[2]).toMatch(/第二行.*只有一行.*中文意思/);
+    expect(lines[3]).toMatch(/中文問時.*不要用這個格式/);
+  });
+
+  it("is on in 面試, off elsewhere, and each mode remembers its own choice", () => {
+    expect(bilingualRule({ promptPreset: "interview" }, "assist")).toBe(BILINGUAL_RULE);
+    expect(bilingualRule(s("interview", false), "assist")).toBe("");
+    expect(bilingualRule({ promptPreset: "sales" }, "assist")).toBe("");
+    expect(bilingualRule(s("sales", true), "ask")).toBe(BILINGUAL_RULE);
+  });
+
+  it("leaves 摘要, 反問 and the technical-interview sections alone", () => {
+    expect(bilingualRule(s("interview", true), "summary")).toBe("");
+    expect(bilingualRule(s("interview", true), "followup")).toBe("");
+    expect(bilingualRule(s("coding", true), "assist")).toBe("");
+  });
+
+  it("goes together with the cue card, and is not in the system prompt", () => {
+    const both = s("interview", true, "short");
+    const t = text({ mode: "assist", transcript: "x", lengthRule: lengthRule(both, "assist"), bilingualRule: bilingualRule(both, "assist") });
+    expect(t.indexOf("提詞卡")).toBeGreaterThan(0);
+    expect(t.indexOf("英文關鍵詞")).toBeGreaterThan(t.indexOf("提詞卡"));
+    const base = { answerLanguage: "繁體中文", userContext: "", customPrompt: "" };
+    expect(buildSystemPrompt({ ...base, ...both })).toBe(buildSystemPrompt({ ...base, ...s("interview", false) }));
+  });
+
+  it("a rewrite keeps the two lines instead of getting the rule again", () => {
+    const rewrite = { direction: "shorter" as const, answer: "**I led it.**\n我帶過", label: "回答", coding: false };
+    const t = text({ mode: "ask", transcript: "", bilingualRule: BILINGUAL_RULE, rewrite });
+    expect(t).not.toContain("雙語回答：");
+    expect(t).toContain("兩行都保留");
+  });
+});

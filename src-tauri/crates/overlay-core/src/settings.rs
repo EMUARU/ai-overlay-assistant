@@ -413,6 +413,9 @@ pub enum AnswerLength {
 pub struct ModeOverride {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub answer_length: Option<AnswerLength>,
+    /// English talk: an English line to say, its meaning in Chinese below (#77).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bilingual: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_answer: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1200,14 +1203,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
         write_old(&path, |v| {
-            v["modeOverrides"] = serde_json::json!({ "coding": { "answerLength": "short" } });
+            v["modeOverrides"] =
+                serde_json::json!({ "coding": { "answerLength": "short", "bilingual": true } });
         });
         let s = load(&path).settings;
         assert_eq!(
             s.mode_overrides["coding"].answer_length,
             Some(AnswerLength::Short)
         );
+        assert_eq!(s.mode_overrides["coding"].bilingual, Some(true));
         save(&path, &s).unwrap();
+        assert_eq!(load(&path).settings, s);
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains(r#""answerLength": "short""#) || text.contains(r#""answerLength":"short""#));
     }

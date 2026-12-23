@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { buildSecondOpinion, buildSystemPrompt, buildUserContent, earlierTranscriptMessages, historyText, lengthRule, memoryDigest, type MemoryTurn, type SecondOpinionInput, type TurnInput } from "./prompt";
+import { bilingualRule, buildSecondOpinion, buildSystemPrompt, buildUserContent, earlierTranscriptMessages, historyText, lengthRule, memoryDigest, type MemoryTurn, type SecondOpinionInput, type TurnInput } from "./prompt";
 import { buildExplanation, type TermInput } from "./glossary";
 import { splitSources } from "./sources";
 import { buildTranslation, readTranslation, TRANSLATE_TIMEOUT_MS, type TranslateInput } from "./translate";
@@ -289,7 +289,8 @@ export class Assistant {
    * cancelled (by `abort()` or by a newer `ask()`).
    */
   async ask(turn: TurnInput, settings: Settings, sink: AnswerSink): Promise<AnswerResult | null> {
-    const messages = () => this.conversation({ ...turn, lengthRule: lengthRule(settings, turn.mode) });
+    const rules = { lengthRule: lengthRule(settings, turn.mode), bilingualRule: bilingualRule(settings, turn.mode) };
+    const messages = () => this.conversation({ ...turn, ...rules });
     const sent = await this.send(buildSystemPrompt(settings), messages, settings, effortFor(settings, turn.mode), sink);
     if (!sent) return null;
     // The sources line is not part of the answer, nor of the memory.
