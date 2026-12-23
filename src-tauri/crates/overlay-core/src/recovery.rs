@@ -8,7 +8,7 @@
 use std::fs::{self, File, TryLockError};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 const FILE: &str = "meeting.bin";
 const LOCK: &str = "meeting.lock";
@@ -16,6 +16,9 @@ const LOCK: &str = "meeting.lock";
 const MAGIC: &[u8] = b"AOAM1\n";
 /// Nobody continues a meeting this old; it is deleted unread.
 pub const MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+/// Windows frees the lock of a crashed process a little later, so a quick
+/// restart has to wait before it takes the lock for another running copy.
+const LOCK_WAIT: Duration = Duration::from_secs(2);
 /// Far more than hours of speech; more means something is wrong.
 pub const MAX_BYTES: usize = 32 * 1024 * 1024;
 
@@ -72,8 +75,13 @@ impl Recovery {
         self.lock.is_some() && !self.finished
     }
 
-    /// What the last run left behind.
+    /// What the last run left behind. Blocks up to [`LOCK_WAIT`].
     pub fn load(&mut self, now: SystemTime) -> io::Result<Left> {
+        let began = Instant::now();
+        while self.lock.is_none() && !self.finished && began.elapsed() < LOCK_WAIT {
+            std::thread::sleep(Duration::from_millis(50));
+            self.lock = lock(&self.dir);
+        }
         if !self.active() {
             return Ok(Left::Nothing);
         }
@@ -301,6 +309,20 @@ mod tests {
             Recovery::new(dir.path(), FLIP).load(now).unwrap(),
             meeting("first")
         );
+    }
+
+    #[test]
+    fn a_lock_that_is_freed_a_moment_late_is_waited_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = Recovery::new(dir.path(), FLIP);
+        first.save("a").unwrap();
+        let mut second = Recovery::new(dir.path(), FLIP);
+        let late = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            crash(first);
+        });
+        assert_eq!(second.load(SystemTime::now()).unwrap(), meeting("a"));
+        late.join().unwrap();
     }
 
     #[test]
