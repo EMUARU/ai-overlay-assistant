@@ -42,6 +42,7 @@ index.html, src/              frontend (Vite + TS, no framework)
 tests/                        vitest (jsdom for DOM tests); properties.test.ts = random input (fast-check)
 scripts/release.ts            version check + changelog notes (CI and release.yml)
 scripts/soak.ts               2-hour run of the installed app: memory curve, recognition alive (soak.yml, weekly)
+scripts/notices.ts            THIRD-PARTY-NOTICES for the installer; fails on a license not in src-tauri/about.toml
 scripts/coverage.ts           coverage minimum (coverage-minimum.json), CI summary, README badge
 docs/                         SPEC.md, DEVELOPMENT.md (process), adr/ (design decisions)
 src-tauri/
@@ -111,7 +112,8 @@ cargo clippy --workspace --all-targets --features vulkan -- -D warnings
 cargo test --workspace --features vulkan
 cargo test -p overlay-core --test model_download -- --ignored   # network: pinned model hashes
 npx tauri build --features vulkan --config src-tauri/tauri.vulkan.conf.json
-  (CI copies vulkan-1.dll into src-tauri/vulkan/ first), install it silently and
+  (CI copies vulkan-1.dll into src-tauri/vulkan/ and runs `npm run notices`, which needs cargo-about, first:
+  the default config bundles neither), install it silently and
   run the installed exe with OVERLAY_SMOKE_TEST=report.json
 ```
 

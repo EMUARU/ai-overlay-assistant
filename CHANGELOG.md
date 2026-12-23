@@ -50,6 +50,7 @@
 - Whisper 基準測試（#37）：量各模型的速度、記憶體和中英文錯誤率，CI 每次跑 base 模型；有顯示卡的電腦下載 `whisper-benchmark` 就能自己跑（[docs/benchmarks.md](docs/benchmarks.md)）。
 - 測試覆蓋率有最低門檻（#40）：低於門檻 CI 失敗，README 徽章顯示門檻；Whisper 引擎也算進來了。
 - 隨機輸入測試（#38）：音訊、逐字稿清理、自動回答時機用亂數輸入驗證不變的規則；CI 每次另外對 Deepgram 訊息和設定檔的解析做各 60 秒的模糊測試。
+- 第三方授權聲明（#57）：安裝資料夾的 `licenses\THIRD-PARTY-NOTICES.txt` 列出程式用到的所有套件和各自的授權全文。
 
 ### 修正
 - 清理 Whisper 跳針時，刪掉一段重複後旁邊又湊成新的重複，也會一起清掉（#38，隨機測試找到的）。

@@ -115,9 +115,12 @@ fn remove_probe(app: &AppHandle) {
 #[cfg(windows)]
 mod os {
     use std::collections::HashSet;
-    use windows_sys::Win32::Foundation::{CloseHandle, HWND, INVALID_HANDLE_VALUE, LPARAM, RECT};
+    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HWND, INVALID_HANDLE_VALUE, LPARAM, RECT};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+    };
+    use windows_sys::Win32::System::Threading::{
+        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE,
@@ -163,16 +166,52 @@ mod os {
         mouse(MOUSEEVENTF_LEFTUP, 0);
     }
 
+    /// When a process started, in 100 ns units; `None` if it may not be asked.
+    fn started(pid: u32) -> Option<u64> {
+        // SAFETY: the handle is checked, used only here and closed; the
+        // outputs are valid for the call.
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if process.is_null() {
+                return None;
+            }
+            let mut times: [FILETIME; 4] = std::mem::zeroed();
+            let [created, exited, kernel, user] = &mut times;
+            let ok = GetProcessTimes(process, created, exited, kernel, user) != 0;
+            CloseHandle(process);
+            ok.then(|| u64::from(times[0].dwHighDateTime) << 32 | u64::from(times[0].dwLowDateTime))
+        }
+    }
+
+    /// `root` and everything it started, from (process, parent) pairs. Windows
+    /// keeps the parent's number after the parent ended and gives that number
+    /// to new processes, so an older process is not a child: on CI a terminal
+    /// window once counted as the app's own.
+    fn descendants(root: u32, all: &[(u32, u32)], started: impl Fn(u32) -> Option<u64>) -> HashSet<u32> {
+        let mut tree = HashSet::from([root]);
+        let mut next = vec![root];
+        while let Some(parent) = next.pop() {
+            let since = started(parent);
+            for &(pid, _) in all.iter().filter(|(_, p)| *p == parent) {
+                let older = matches!((started(pid), since), (Some(child), Some(since)) if child < since);
+                if !older && tree.insert(pid) {
+                    next.push(pid);
+                }
+            }
+        }
+        tree
+    }
+
     /// This process and everything it started (the WebView2 processes).
     fn process_tree() -> HashSet<u32> {
-        let mut tree = HashSet::from([std::process::id()]);
+        let root = std::process::id();
         let mut all: Vec<(u32, u32)> = Vec::new();
         // SAFETY: the snapshot handle is checked, used only here and closed;
         // `entry` has its size set as the API requires.
         unsafe {
             let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
             if snapshot == INVALID_HANDLE_VALUE {
-                return tree;
+                return HashSet::from([root]);
             }
             let mut entry: PROCESSENTRY32W = std::mem::zeroed();
             entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
@@ -183,17 +222,7 @@ mod os {
             }
             CloseHandle(snapshot);
         }
-        loop {
-            let before = tree.len();
-            for (pid, parent) in &all {
-                if tree.contains(parent) {
-                    tree.insert(*pid);
-                }
-            }
-            if tree.len() == before {
-                return tree;
-            }
-        }
+        descendants(root, &all, started)
     }
 
     pub struct TopWindow {
@@ -272,6 +301,31 @@ mod os {
                 }
             })
             .collect()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_reused_process_number_is_not_a_parent() {
+            // 10 is the app, 11 WebView2, 12 its renderer. 20 is a terminal
+            // whose parent ended long ago and also had the number 11.
+            let all = [(10, 1), (11, 10), (12, 11), (20, 11), (21, 20), (30, 12)];
+            let started = |pid| match pid {
+                10 => Some(100),
+                11 => Some(101),
+                12 => Some(102),
+                20 => Some(50),
+                _ => None, // may not be asked: counted, to be strict
+            };
+            assert_eq!(descendants(10, &all, started), HashSet::from([10, 11, 12, 30]));
+        }
+
+        #[test]
+        fn this_process_has_a_start_time() {
+            assert!(started(std::process::id()).is_some());
+        }
     }
 }
 

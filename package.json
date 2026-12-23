@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "coverage": "vitest run --coverage",
+    "notices": "node scripts/notices.ts",
     "tauri": "tauri"
   },
   "dependencies": {

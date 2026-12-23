@@ -49,6 +49,14 @@ jobs:
       - name: Install frontend
         run: npm ci
 
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+
+      # Fails on a license that src-tauri/about.toml does not accept (GPL...).
+      - name: Third-party notices
+        run: npm run notices
+
       - name: Build installer
         shell: pwsh
         run: |

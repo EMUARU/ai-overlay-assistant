@@ -59,7 +59,9 @@ describe("long-run test", () => {
 
   it("adds up the app and what it started, not other programs", () => {
     const mb = 1024 * 1024;
-    const p = (ProcessId: number, ParentProcessId: number, n: number) => ({ ProcessId, ParentProcessId, PrivatePageCount: n * mb });
+    const p = (ProcessId: number, ParentProcessId: number, n: number, Started: number | null = 100) => ({ ProcessId, ParentProcessId, PrivatePageCount: n * mb, Started });
     expect(treeMb([p(12, 11, 4), p(11, 10, 2), p(10, 1, 1), p(1, 0, 100), p(99, 1, 100)], 10)).toBe(7);
+    // 20 is older than 11: its parent ended and had the same number.
+    expect(treeMb([p(10, 1, 1), p(11, 10, 2, 101), p(20, 11, 100, 50), p(21, 20, 100, 51), p(12, 11, 4, null)], 10)).toBe(7);
   });
 });
