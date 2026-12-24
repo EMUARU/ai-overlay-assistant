@@ -5,6 +5,7 @@
 import { SAVE_LABEL, type SaveAnswer } from "./answerBank";
 import { renderMarkdown } from "./markdown";
 import type { AnswerResult, AnswerSink } from "./llm";
+import type { WeakQuestion } from "./practiceList";
 import { joinText } from "./transcript";
 import type { PromptPreset, Settings, TranscriptPayload } from "./types";
 
@@ -61,9 +62,18 @@ export function questionTask(turns: readonly PracticeTurn[]): string {
   return `${askedSoFar(turns)}請問第 ${turns.length + 1} 題（共 ${QUESTIONS} 題）。只寫題目本身。`;
 }
 
+/** From this score on, a question no longer has to be practised (#79). */
+export const WELL_ANSWERED = 7;
+
+/** N of the leading "N / 10"; null = the reply has none. */
+export function scoreOf(feedback: string): number | null {
+  const m = /^\s*\**\s*(\d+(?:\.\d+)?)\s*\/\s*10/.exec(feedback);
+  return m ? Number(m[1]) : null;
+}
+
 /** Grade an answer and, unless it was the last, ask the next question in the same reply: no wait in between. */
-export function gradeTask(before: readonly PracticeTurn[], turn: PracticeTurn): string {
-  const last = before.length + 1 >= QUESTIONS;
+export function gradeTask(before: readonly PracticeTurn[], turn: PracticeTurn, nextIsKnown = false): string {
+  const last = nextIsKnown || before.length + 1 >= QUESTIONS;
   return [
     `${askedSoFar(before)}這一題：${turn.question}`,
     "<answer>",
@@ -100,6 +110,10 @@ export interface MockHost {
   isListening(): boolean;
   /** Keep an answer in the answer bank (#114). */
   saveAnswer: SaveAnswer;
+  /** Questions that went badly before, to ask first (#79). */
+  weakQuestions(): Promise<WeakQuestion[]>;
+  /** One of them was answered well now. */
+  mastered(question: string): void;
   /** The practice closed; with answers, a report can be made. */
   closed(turns: PracticeTurn[]): void;
 }
@@ -114,6 +128,8 @@ export class MockInterview {
   /** Answered, but not graded yet: still counts when the practice ends now. */
   private ungraded: PracticeTurn | null = null;
   private next = "";
+  /** Asked before anything new. */
+  private weak: WeakQuestion[] = [];
   /** Words still being recognised; "" = none. */
   private interim = "";
   private onFinal: (() => void) | null = null;
@@ -168,6 +184,9 @@ export class MockInterview {
     if (this.host.isListening()) await this.host.stopListening();
     if (session !== this.session) return;
     this.started = this.host.startListening();
+    const weak = await this.host.weakQuestions();
+    if (session !== this.session) return;
+    this.weak = weak.slice(0, QUESTIONS);
     await this.askQuestion();
   }
 
@@ -243,6 +262,12 @@ export class MockInterview {
   }
 
   private async askQuestion(): Promise<void> {
+    const again = this.weak.shift();
+    if (again) {
+      this.show(again.question);
+      this.say(`上次沒答好：${again.reason}`);
+      return;
+    }
     const session = this.session;
     this.setPhase("asking");
     this.el("#mock-question").textContent = "";
@@ -286,7 +311,7 @@ export class MockInterview {
     box.textContent = "";
     box.scrollTop = 0;
     let raw = "";
-    const task = gradeTask(this.turns, turn);
+    const task = gradeTask(this.turns, turn, this.weak.length > 0);
     const reply = await this.request(
       task,
       (delta) => {
@@ -301,6 +326,7 @@ export class MockInterview {
     this.turns.push(turn);
     this.ungraded = null;
     this.next = next;
+    if ((scoreOf(feedback) ?? 0) >= WELL_ANSWERED) this.host.mastered(turn.question);
     this.setPhase("graded");
   }
 

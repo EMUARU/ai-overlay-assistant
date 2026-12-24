@@ -2,9 +2,10 @@
 // Mock interview (#19).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnswerResult, AnswerSink } from "../src/llm";
-import { gradeTask, GRACE_MS, type MockHost, MockInterview, practiceSystem, QUESTIONS, questionTask, SETTLE_MS, splitNext, type PracticeTurn } from "../src/mockInterview";
+import { gradeTask, GRACE_MS, type MockHost, MockInterview, practiceSystem, QUESTIONS, questionTask, SETTLE_MS, splitNext, type PracticeTurn, scoreOf } from "../src/mockInterview";
 import { reportInput, reportTask } from "../src/report";
 import { setup } from "./appHarness";
+import type { WeakQuestion } from "../src/practiceList";
 import { TEST_SETTINGS } from "./settings";
 
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel)!;
@@ -56,6 +57,8 @@ describe("practice", () => {
   let mock: MockInterview;
   let saved: [string, string][];
   let saveFails: boolean;
+  let weak: WeakQuestion[];
+  let mastered: string[];
 
   beforeEach(async () => {
     vi.useFakeTimers();
@@ -66,6 +69,8 @@ describe("practice", () => {
     ended = null;
     saved = [];
     saveFails = false;
+    weak = [];
+    mastered = [];
     mock = new MockInterview(document, {
       settings: () => TEST_SETTINGS,
       ask: async (_system: string, content: string, sink: AnswerSink) => {
@@ -83,6 +88,8 @@ describe("practice", () => {
         listening = false;
       },
       isListening: () => listening,
+      weakQuestions: async () => weak,
+      mastered: (question) => void mastered.push(question),
       saveAnswer: async (question, answer) => {
         if (saveFails) return { ok: false, text: "沒有存入" };
         saved.push([question, answer]);
@@ -130,6 +137,38 @@ describe("practice", () => {
     expect(listening).toBe(false);
     expect($("#mock-view").hidden).toBe(true);
     expect($("#main-view").hidden).toBe(false);
+  });
+
+  it("asks what went badly before first, and lets go of what goes well now (#79)", async () => {
+    const q = (question: string): WeakQuestion => ({ question, reason: "沒有數字", preset: "interview" });
+    weak = [q("為什麼離職？"), q("最大的挑戰？")];
+    // The first is graded without a next question, the second asks for a new one.
+    replies = ["**8 / 10** 好", "**6.5 / 10** 普通\n<next>新題目"];
+    await mock.open();
+    expect($("#mock-question").textContent).toBe("為什麼離職？");
+    expect($("#mock-status").textContent).toBe("上次沒答好：沒有數字");
+    expect(asked).toHaveLength(0); // no request, no wait
+    const answerIt = async () => {
+      answer().value = "回答";
+      const done = mock.main();
+      await vi.advanceTimersByTimeAsync(GRACE_MS.deepgram);
+      await done;
+    };
+    await answerIt();
+    expect(asked[0]).not.toContain("<next>");
+    expect(mastered).toEqual(["為什麼離職？"]);
+    await mock.main();
+    expect($("#mock-question").textContent).toBe("最大的挑戰？");
+    await answerIt();
+    expect(asked[1]).toContain("<next>");
+    expect(mastered).toHaveLength(1);
+    await mock.main();
+    expect($("#mock-question").textContent).toBe("新題目");
+    await mock.close();
+  });
+
+  it("reads the score", () => {
+    expect(["**7 / 10** 好", "8.5/10", "** 10 / 10 **", "不錯，7 / 10", ""].map(scoreOf)).toEqual([7, 8.5, 10, null, null]);
   });
 
   it("keeps a graded answer, corrected first or not (#114)", async () => {

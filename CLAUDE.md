@@ -28,6 +28,7 @@ index.html, src/              frontend (Vite + TS, no framework)
   knowledge.ts                knowledge base file list in Settings
   answerBank.ts               the user's own answers: list in Settings, 存入答案庫 in a report
   sources.ts                  which knowledge base passages an answer used (last line, taken out)
+  practiceList.ts             questions that went badly, asked first in the next mock interview
   mockInterview.ts            mock interview: ask, hear the microphone, grade, report
   translate.ts                live translation of the other side's lines (small model, queue)
   wakeWord.ts                 word said into the microphone that asks for an answer
@@ -59,6 +60,7 @@ src-tauri/
     pending_secret.rs         secret leaving the settings file, kept while the credential store refuses it
     models.rs                 Whisper model catalog + SHA-256 verified downloader
     settings.rs               Settings model, validation, atomic load/save
+    sealed_file.rs            one encrypted text file (recovery.rs, practice list)
     recovery.rs               the running meeting in one encrypted file; left over = the last run crashed
     vision.rs                 screenshot resize to Claude vision limits + JPEG
     document.rs               PDF / DOCX / TXT / MD text extraction for resume import (local only)

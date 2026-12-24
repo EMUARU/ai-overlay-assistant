@@ -108,7 +108,8 @@ export interface ModeOverride {
   transcriptExpanded?: boolean;
 }
 
-export type PromptPreset = "interview" | "coding" | "sales" | "meeting" | "custom";
+export const PROMPT_PRESETS = ["interview", "coding", "sales", "meeting", "custom"] as const;
+export type PromptPreset = (typeof PROMPT_PRESETS)[number];
 
 export interface AudioLevelPayload {
   speaker: Speaker;
