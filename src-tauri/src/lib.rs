@@ -41,6 +41,7 @@ pub struct AppState {
     window_moves: Arc<std::sync::atomic::AtomicU64>,
     models_dir: PathBuf,
     knowledge: Arc<overlay_core::knowledge_search::KnowledgeBase>,
+    answers: overlay_core::answer_bank::AnswerBank,
     /// Shortcut id -> action, for the global shortcut handler.
     shortcuts: Mutex<HashMap<u32, HotkeyAction>>,
     session: Mutex<Option<listening::Session>>,
@@ -620,6 +621,40 @@ fn knowledge_remove(id: String, state: State<'_, AppState>) -> Result<(), String
     state.knowledge.remove(&id).map_err(|e| e.to_string())
 }
 
+/// The user's own answers (#114), newest first.
+#[tauri::command]
+fn answers_list(state: State<'_, AppState>) -> Result<Vec<overlay_core::answer_bank::OwnAnswer>, String> {
+    state.answers.list().map_err(|e| e.to_string())
+}
+
+/// Adds an answer, or changes the one with the id `edited`.
+#[tauri::command]
+fn answers_save(
+    edited: Option<String>,
+    question: String,
+    answer: String,
+    state: State<'_, AppState>,
+) -> Result<overlay_core::answer_bank::Saved, String> {
+    state
+        .answers
+        .save(edited.as_deref(), &question, &answer)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn answers_remove(id: String, state: State<'_, AppState>) -> Result<(), String> {
+    state.answers.remove(&id).map_err(|e| e.to_string())
+}
+
+/// Own answers to questions of the same kind, picked on this computer.
+#[tauri::command]
+fn answers_search(
+    question: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<overlay_core::answer_bank::OwnAnswer>, String> {
+    state.answers.search(&question).map_err(|e| e.to_string())
+}
+
 /// Runs on the main thread, so it must not wait for the `session` lock while
 /// a model loads (#83).
 fn toggle_listening(app: &AppHandle) {
@@ -1101,6 +1136,9 @@ pub fn run() {
                 knowledge: Arc::new(overlay_core::knowledge_search::KnowledgeBase::new(
                     overlay_core::knowledge::Library::new(overlay_core::knowledge::library_dir(&data_dir)),
                 )),
+                answers: overlay_core::answer_bank::AnswerBank::new(overlay_core::answer_bank::bank_path(
+                    &data_dir,
+                )),
                 shortcuts: Mutex::new(HashMap::new()),
                 session: Mutex::new(None),
                 listening: AtomicBool::new(false),
@@ -1206,6 +1244,10 @@ pub fn run() {
             knowledge_add,
             knowledge_remove,
             knowledge_search,
+            answers_list,
+            answers_save,
+            answers_remove,
+            answers_search,
             ui_state,
             set_click_through,
             set_compact,

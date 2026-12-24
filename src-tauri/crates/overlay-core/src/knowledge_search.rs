@@ -58,34 +58,41 @@ pub struct Index {
 
 impl Index {
     pub fn new<'a>(docs: impl IntoIterator<Item = &'a Doc>) -> Self {
-        let mut index = Self::default();
-        for doc in docs {
+        Self::of(docs.into_iter().flat_map(|doc| {
             let stem = doc.name.rsplit_once('.').map_or(&*doc.name, |(s, _)| s);
-            for (i, p) in doc.passages.iter().enumerate() {
-                let mut counts: HashMap<String, f32> = HashMap::new();
-                let mut length = 0.0;
-                for t in terms(&p.text) {
-                    *counts.entry(t).or_default() += 1.0;
-                    length += 1.0;
-                }
-                let title: HashSet<String> = terms(&p.heading).into_iter().chain(terms(stem)).collect();
-                for t in title {
-                    *counts.entry(t).or_default() += TITLE_WEIGHT;
-                }
-                for t in counts.keys() {
-                    *index.found_in.entry(t.clone()).or_default() += 1;
-                }
-                index.entries.push(Entry {
-                    snippet: Snippet {
-                        name: doc.name.clone(),
-                        heading: p.heading.clone(),
-                        passage: i + 1,
-                        text: p.text.clone(),
-                    },
-                    terms: counts,
-                    length,
-                });
+            doc.passages.iter().enumerate().map(move |(i, p)| {
+                let snippet = Snippet {
+                    name: doc.name.clone(),
+                    heading: p.heading.clone(),
+                    passage: i + 1,
+                    text: p.text.clone(),
+                };
+                (format!("{} {stem}", p.heading), snippet)
+            })
+        }))
+    }
+
+    /// From (title, passage): terms of the title count [`TITLE_WEIGHT`] times.
+    pub fn of(passages: impl IntoIterator<Item = (String, Snippet)>) -> Self {
+        let mut index = Self::default();
+        for (title, snippet) in passages {
+            let mut counts: HashMap<String, f32> = HashMap::new();
+            let mut length = 0.0;
+            for t in terms(&snippet.text) {
+                *counts.entry(t).or_default() += 1.0;
+                length += 1.0;
             }
+            for t in terms(&title).into_iter().collect::<HashSet<_>>() {
+                *counts.entry(t).or_default() += TITLE_WEIGHT;
+            }
+            for t in counts.keys() {
+                *index.found_in.entry(t.clone()).or_default() += 1;
+            }
+            index.entries.push(Entry {
+                snippet,
+                terms: counts,
+                length,
+            });
         }
         let total: f32 = index.entries.iter().map(|e| e.length).sum();
         index.average_length = (total / index.entries.len().max(1) as f32).max(1.0);

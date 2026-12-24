@@ -12,6 +12,7 @@ import { Assistant } from "./llm";
 import { SetupWizard, shouldAutoOpen } from "./wizard";
 import { renderMarkdown } from "./markdown";
 import { Glossary } from "./glossary";
+import { AnswerBankPanel, ReportButtons, type SaveAnswer } from "./answerBank";
 import { KnowledgePanel } from "./knowledge";
 import { MockInterview, type PracticeTurn } from "./mockInterview";
 import { REPORT_TRANSCRIPT_CHARS, reportInput } from "./report";
@@ -42,6 +43,7 @@ import type {
   Mode,
   ModelStatus,
   MonitorOption,
+  OwnAnswer,
   Snippet,
   PromptPreset,
   Screenshot,
@@ -180,6 +182,8 @@ export class App {
   private readonly translator: Translator;
   private readonly wake = new WakeWord();
   readonly knowledge: KnowledgePanel;
+  private readonly bank: AnswerBankPanel;
+  private readonly reportButtons: ReportButtons;
   readonly mock: MockInterview;
   private readonly recovery: Recovery;
   /** End-to-end latency of answers (#36, settings → 診斷). */
@@ -201,6 +205,20 @@ export class App {
     this.copyText = deps.copyText ?? ((t) => navigator.clipboard.writeText(t));
     this.latency = new LatencyTracker(deps.now);
     this.knowledge = new KnowledgePanel(doc, this.backend);
+    this.bank = new AnswerBankPanel(doc, this.backend);
+    const saveAnswer: SaveAnswer = async (question, answer) => {
+      try {
+        const { replaced } = await this.backend.answersSave(null, question, answer);
+        return { ok: true, text: replaced ? "已存入，取代原本的答案" : "已存入答案庫" };
+      } catch (e) {
+        return { ok: false, text: `沒有存入答案庫：${e instanceof Error ? e.message : String(e)}` };
+      }
+    };
+    this.reportButtons = new ReportButtons(async (question, answer) => {
+      const result = await saveAnswer(question, answer);
+      if (!result.ok) this.showBanner(result.text, "error");
+      return result;
+    });
     this.mock = new MockInterview(doc, {
       settings: () => this.settings,
       ask: (system, content, sink) => this.assistant.askOnce(system, content, this.settings, sink),
@@ -208,6 +226,7 @@ export class App {
       startListening: () => this.startMicOnly(),
       stopListening: () => this.backend.stopListening().catch((e) => this.showBanner(String(e), "error")),
       isListening: () => this.listening,
+      saveAnswer,
       closed: (turns) => {
         this.applyAppearance(this.settings);
         this.renderStatus();
@@ -496,6 +515,7 @@ export class App {
     this.el("#btn-export-log").addEventListener("click", () => void this.exportLog());
     this.el("#btn-export-diag").addEventListener("click", () => void this.exportDiagnostics());
     this.knowledge.bind();
+    this.bank.bind();
     this.el("#import-resume").addEventListener("click", () => this.pickImport("resume"));
     this.el("#import-job").addEventListener("click", () => this.pickImport("job"));
     this.el("#import-file").addEventListener("change", () => void this.importPicked());
@@ -1698,6 +1718,8 @@ export class App {
       if (this.answerLayout === "sections") this.renderSections(box, this.answerText);
       else box.innerHTML = renderMarkdown(this.answerText);
       this.decorateCode(box);
+      // After the meeting only: nothing to press while it is on (UX §9).
+      if (this.answerComplete && !this.listening) this.reportButtons.attach(box, this.answerText);
       this.renderCompact();
       // The first text of a new answer is now in the page: time it (#36).
       if (this.latencyRun !== null && this.answerText) {
@@ -1750,15 +1772,16 @@ export class App {
     }
   }
 
-  /** Passages from the user's files for answers to a question (#52); picked on this computer. */
-  private async knowledgeFor(mode: Mode, topic?: string): Promise<Snippet[]> {
+  /** Passages from the user's files (#52) and own answers (#114) that fit a question; picked on this computer. */
+  private async knowledgeFor(mode: Mode, topic?: string): Promise<{ knowledge: Snippet[]; ownAnswers: OwnAnswer[] }> {
     const question = topic?.trim() || (mode === "assist" ? this.store.lastFinal("them") : "");
-    if ((mode !== "assist" && mode !== "ask") || !question) return [];
-    try {
-      return await this.backend.knowledgeSearch(question);
-    } catch {
-      return []; // the answer still works without them
-    }
+    if ((mode !== "assist" && mode !== "ask") || !question) return { knowledge: [], ownAnswers: [] };
+    // The answer still works without them.
+    const [knowledge, ownAnswers] = await Promise.all([
+      this.backend.knowledgeSearch(question).catch(() => []),
+      this.backend.answersSearch(question).catch(() => []),
+    ]);
+    return { knowledge, ownAnswers };
   }
 
   /**
@@ -1863,9 +1886,9 @@ export class App {
     const lat = mode === "report" ? null : this.latency.start(auto ? "auto" : "manual");
     this.latencyRun = lat;
     try {
-      const [screenshot, knowledge] = await Promise.all([
+      const [screenshot, { knowledge, ownAnswers }] = await Promise.all([
         reuse ? reuse.screenshot : this.screenshotFor(mode),
-        reuse ? (reuse.knowledge ?? []) : this.knowledgeFor(mode, topic ?? question),
+        reuse ? { knowledge: reuse.knowledge ?? [], ownAnswers: [] } : this.knowledgeFor(mode, topic ?? question),
       ]);
       if (!current()) return; // a newer run (or stop) arrived while capturing
       this.showShotButton(screenshot);
@@ -1880,7 +1903,7 @@ export class App {
       const asked = reuse?.rewrite ? undefined : this.store.lastFinal("them");
       const rewrite = reuse?.rewrite;
       let raw = "";
-      const result = await this.assistant.ask({ mode, question, transcript, earlier, screenshot, asked, knowledge, citeSources, rewrite, report, standalone: practice }, this.settings, {
+      const result = await this.assistant.ask({ mode, question, transcript, earlier, screenshot, asked, knowledge, ownAnswers, citeSources, rewrite, report, standalone: practice }, this.settings, {
         onText: (delta) => {
           if (!current()) return;
           if (lat !== null) this.latency.firstToken(lat);
@@ -1933,6 +1956,7 @@ export class App {
     this.fillForm(this.settings, models);
     void this.loadDevices(false);
     void this.knowledge.refresh();
+    void this.bank.refresh();
     this.el("#anthropic-status").textContent = SOURCE_LABEL[keys.anthropic];
     this.el("#deepgram-status").textContent = SOURCE_LABEL[keys.deepgram];
     this.el("#proxy-status").textContent = SOURCE_LABEL[keys.proxy];

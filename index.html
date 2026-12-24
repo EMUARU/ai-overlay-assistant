@@ -93,6 +93,7 @@
         <span id="mock-mic" class="muted mock-mic"></span>
         <div class="row">
           <button type="button" id="mock-main" class="primary"></button>
+          <button type="button" id="mock-save" hidden title="把上面的回答存起來，之後遇到同類問題優先用；可以先修改再存"></button>
           <span id="mock-status" class="muted" role="status"></span>
         </div>
         <div id="mock-feedback" class="pane-body markdown mock-feedback"></div>
@@ -274,6 +275,22 @@
               <ul id="kb-list" class="kb-list"></ul>
               <span id="kb-status" class="muted" role="status"></span>
               <label class="check"><input type="checkbox" name="showSources" />回答下方列出用到的資料，點一下看原文</label>
+            </div>
+            <div class="kb">
+              <div class="row import-row">
+                <span>答案庫（自己的答案，遇到同類問題優先用）</span>
+                <button type="button" id="bank-add">新增一題…</button>
+              </div>
+              <div id="bank-editor" class="bank-editor" hidden>
+                <input id="bank-question" maxlength="300" aria-label="題目" placeholder="題目，例如：你最大的缺點是什麼？" />
+                <textarea id="bank-answer" rows="4" maxlength="1000" aria-label="我的答案" placeholder="我的答案：照平常說話的方式寫"></textarea>
+                <div class="row">
+                  <button type="button" id="bank-save" class="small">存入</button>
+                  <button type="button" id="bank-cancel" class="small">取消</button>
+                </div>
+              </div>
+              <ul id="bank-list" class="kb-list"></ul>
+              <span id="bank-status" class="muted" role="status"></span>
             </div>
             <div class="row">
               <button type="button" id="btn-mock">模擬面試…</button>
