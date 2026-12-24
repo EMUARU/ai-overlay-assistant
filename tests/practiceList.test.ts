@@ -54,12 +54,27 @@ describe("practice list", () => {
   it("a disk that fails is told, and does not stop anything", async () => {
     const failed = vi.fn();
     const list = new PracticeList(
-      { practiceLoad: () => Promise.reject("x"), practiceSave: () => Promise.reject("沒有空間") },
+      { practiceLoad: async () => null, practiceSave: () => Promise.reject("沒有空間") },
       failed,
     );
     await list.add([q("a")]);
     expect(failed).toHaveBeenCalledWith("沒有空間");
     expect(await list.all()).toHaveLength(1);
+  });
+});
+
+describe("a file that cannot be read right now", () => {
+  it("is not overwritten, and is read the next time", async () => {
+    const { file, backend } = disk(JSON.stringify([q("old")]));
+    backend.practiceLoad.mockRejectedValueOnce("busy").mockRejectedValueOnce("busy");
+    const failed = vi.fn();
+    const list = new PracticeList(backend, failed);
+    expect(await list.all()).toEqual([]);
+    await list.add([q("lost")]);
+    expect(failed).toHaveBeenCalledWith("busy");
+    expect(backend.practiceSave).not.toHaveBeenCalled();
+    await list.add([q("new")]);
+    expect(JSON.parse(file.text!)).toEqual([q("new"), q("old")]);
   });
 });
 

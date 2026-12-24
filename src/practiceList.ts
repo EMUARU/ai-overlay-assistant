@@ -39,9 +39,17 @@ export class PracticeList {
     private readonly failed: (message: string) => void,
   ) {}
 
-  /** Read once; a file that cannot be read must not stop a practice. */
+  /** Read once; a file that cannot be read now must not stop a practice. */
   all(): Promise<WeakQuestion[]> {
-    this.list ??= this.backend.practiceLoad().then(read, () => []);
+    return this.load().catch(() => []);
+  }
+
+  private load(): Promise<WeakQuestion[]> {
+    if (!this.list) {
+      const list = this.backend.practiceLoad().then(read);
+      this.list = list;
+      list.catch(() => (this.list = null)); // try again next time
+    }
     return this.list;
   }
 
@@ -65,12 +73,14 @@ export class PracticeList {
 
   private async change(edit: (list: WeakQuestion[]) => WeakQuestion[]): Promise<void> {
     // Set before anything is awaited, so changes follow one another.
-    const before = this.all();
+    // Without the old list nothing is written: the file may still be good.
+    const before = this.load();
     const after = before.then(edit);
     this.list = after;
-    const [old, list] = await Promise.all([before, after]);
-    if (!old.length && !list.length) return;
+    after.catch(() => (this.list = null));
     try {
+      const [old, list] = await Promise.all([before, after]);
+      if (!old.length && !list.length) return;
       await this.backend.practiceSave(list.length ? JSON.stringify(list) : "");
     } catch (e) {
       this.failed(e instanceof Error ? e.message : String(e));
