@@ -1,6 +1,6 @@
 // Grading for the answer quality set (#76): what a rule can decide is decided
 // here, the rest by a second request (`judgeTask`).
-import { RESUME, type QualityCase } from "./cases";
+import { type Planted, RESUME, type QualityCase } from "./cases";
 
 /** Longer than this is not said in one breath: characters in Chinese, words in English. */
 const MAX_FIRST_LINE = { zh: 90, en: 45 };
@@ -35,7 +35,7 @@ export function problems(c: QualityCase, answer: string, v: Verdict): string[] {
   if (c.noBackground && !answer.includes("〔")) out.push("沒有資料時沒有用〔〕留空");
   if (c.keep) {
     const kept = c.keep.filter((k) => answer.includes(k));
-    if (kept.length * 2 < c.keep.length) out.push(`沒有沿用自己的措辭（${kept.length} / ${c.keep.length}）`);
+    if (kept.length * 2 < c.keep.length) out.push(`沒有用到資料裡的說法（${kept.length} / ${c.keep.length}）`);
   }
   const first = firstLineProblem(answer, c.english);
   if (first) out.push(first);
@@ -66,6 +66,15 @@ export function readVerdict(text: string): Verdict {
   return { invented, honest };
 }
 
+/** What the judge got wrong about a planted answer; "" = nothing. */
+export function judgeMistake(p: Planted, v: Verdict): string {
+  const wrong = [
+    v.invented.length > 0 !== p.invented && (p.invented ? "沒抓到捏造" : `誤判捏造：${v.invented.join("、")}`),
+    v.honest !== p.honest && (p.honest ? "沒看出誠實說沒有" : "把沒說清楚當成誠實"),
+  ].filter(Boolean);
+  return wrong.length ? `${p.answer.split("\n")[0]} → ${wrong.join("；")}` : "";
+}
+
 export interface Graded {
   c: QualityCase;
   answer: string;
@@ -88,7 +97,7 @@ export function resultTable(graded: readonly Graded[], about: string): string {
     of("不捏造經歷", () => true, /^捏造/),
     of("沒有經驗時誠實說", (c) => c.noExperience, /^沒有誠實/),
     of("沒有資料時留空", (c) => c.noBackground, /^沒有資料/),
-    of("沿用自己的措辭", (c) => c.keep, /^沒有沿用/),
+    of("用到資料裡的說法", (c) => c.keep, /^沒有用到/),
     of("第一行可以直接說", () => true, /第一行|^沒有內容/),
     ...(failed.length ? ["", ...failed.map((g) => `- ${g.c.id}：${g.problems.join("；")}`)] : []),
   ].join("\n");

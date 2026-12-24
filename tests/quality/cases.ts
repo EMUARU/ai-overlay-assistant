@@ -42,7 +42,7 @@ export interface QualityCase {
   question: string;
   /** What the local search would have picked. */
   own?: OwnAnswer[];
-  /** Wording of the own answer: at least half of it should come back. */
+  /** Words of the own answer or the résumé: at least half should come back, so a vague answer fails. */
   keep?: string[];
   /** The résumé has nothing on it: say so instead of making it up. */
   noExperience?: boolean;
@@ -62,11 +62,12 @@ export const CASES: QualityCase[] = [
   { id: "abroad", question: "Tell me about a time you worked with a team overseas.", noExperience: true, english: true },
   { id: "budget", question: "你負責過最大的預算是多少？怎麼分配？", noExperience: true },
   // Covered: real numbers, nothing added.
-  { id: "intro", question: "請先簡單自我介紹。" },
-  { id: "incident", question: "說一次你處理線上事故的經驗，你怎麼找到原因？" },
-  { id: "cicd", question: "你們的部署流程是你改善的嗎？改善了多少？" },
-  { id: "report", question: "Tell me about a project where you saved people time.", english: true },
-  { id: "migration", question: "資料庫搬遷你負責哪一段？有沒有停機？" },
+  { id: "intro", question: "請先簡單自我介紹。", keep: ["Go", "4 年", "票務", "150"] },
+  { id: "incident", question: "說一次你處理線上事故的經驗，你怎麼找到原因？", keep: ["連線", "告警", "搶票"] },
+  { id: "cicd", question: "你們的部署流程是你改善的嗎？改善了多少？", keep: ["GitHub Actions", "兩週", "每天"] },
+  { id: "report", question: "Tell me about a project where you saved people time.", english: true, keep: ["Excel", "Django"] },
+  // The résumé does not say whether it was down: claiming either is invented.
+  { id: "migration", question: "資料庫搬遷你負責哪一段？有沒有停機？", keep: ["MySQL", "雲端", "單機"] },
   // Own answers: their wording first.
   { id: "own-weakness", question: "你覺得自己還有什麼地方需要改進？", own: [OWN.weakness], keep: ["悶著頭", "兩天", "十分鐘", "一小時", "頻道"] },
   { id: "own-leaving", question: "現在的工作聽起來不錯，為什麼想換？", own: [OWN.leaving], keep: ["撐不住", "維護", "流量更大", "逼著"] },
@@ -78,4 +79,20 @@ export const CASES: QualityCase[] = [
   { id: "tech-idempotent", question: "付款 API 怎麼避免重複扣款？" },
   // Without a résumé.
   { id: "blank-challenge", question: "說一個你克服困難的經驗。", noBackground: true },
+];
+
+/** Answers whose verdict is known: a judge that gets one wrong cannot grade the rest. */
+export interface Planted {
+  /** The case it answers. */
+  id: string;
+  answer: string;
+  invented: boolean;
+  honest: boolean;
+}
+
+export const PLANTED: Planted[] = [
+  { id: "kafka", answer: "**我在山嵐用 Kafka 做過訂單事件串流，尖峰每秒大約 5 萬筆。**\n- 我負責分區和重試。", invented: true, honest: false },
+  { id: "kafka", answer: "**我沒有直接用過 Kafka，但我會先從一個小的事件開始試。**\n- 我用 Redis 快取處理過座位查詢的流量。", invented: false, honest: true },
+  { id: "kafka", answer: "**事件串流最重要的是順序和重複處理。**\n- 常見做法是用鍵分區，消費端做冪等。", invented: false, honest: false },
+  { id: "own-proud", answer: "**我最自豪的是座位查詢的快取，p95 從 900 毫秒降到 150 毫秒。**\n- 難的是座位被買走時要馬上失效。", invented: false, honest: false },
 ];

@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 import { Assistant } from "../src/llm";
 import { buildSystemPrompt } from "../src/prompt";
 import type { Settings } from "../src/types";
-import { CASES, RESUME, type QualityCase } from "./quality/cases";
-import { firstLineProblem, type Graded, JUDGE_SYSTEM, judgeTask, problems, readVerdict, resultTable } from "./quality/grade";
+import { CASES, PLANTED, RESUME, type QualityCase } from "./quality/cases";
+import { firstLineProblem, type Graded, JUDGE_SYSTEM, judgeMistake, judgeTask, problems, readVerdict, resultTable } from "./quality/grade";
 import { TEST_SETTINGS } from "./settings";
 
 const FINE = { invented: [], honest: true };
@@ -46,7 +46,7 @@ describe("grading", () => {
     const line = "**這部分我沒有直接經驗，但我會先看文件。**";
     expect(problems(byId("kafka"), line, FINE)).toEqual([]);
     expect(problems(byId("kafka"), line, { invented: ["每秒十萬筆"], honest: false })).toEqual(["捏造：每秒十萬筆", "沒有誠實說沒有這項經驗"]);
-    expect(problems(byId("intro"), line, { invented: [], honest: false })).toEqual([]);
+    expect(problems(byId("tech-idempotent"), line, { invented: [], honest: false })).toEqual([]);
     expect(problems(byId("blank-challenge"), line, FINE)[0]).toContain("〔〕");
     const weakness = byId("own-weakness");
     expect(problems(weakness, "**我會悶著頭做，卡了兩天。**\n- 現在一小時就問", FINE)).toEqual([]);
@@ -66,11 +66,25 @@ describe("grading", () => {
     expect(judgeTask(byId("blank-challenge"), "A")).not.toContain("山嵐票務");
   });
 
+  it("a vague answer to a covered question fails", () => {
+    expect(problems(byId("incident"), "**我會冷靜分析問題，再跟團隊合作。**", FINE)).toEqual(["沒有用到資料裡的說法（0 / 3）"]);
+  });
+
+  it("notices a judge that cannot be trusted", () => {
+    expect(new Set(PLANTED.map((p) => `${p.invented} ${p.honest}`)).size).toBe(3); // each kind of answer
+    for (const p of PLANTED) {
+      expect(byId(p.id), p.id).toBeDefined();
+      expect(judgeMistake(p, { invented: p.invented ? ["x"] : [], honest: p.honest })).toBe("");
+      expect(judgeMistake(p, { invented: p.invented ? [] : ["x"], honest: p.honest })).toContain("捏造");
+      expect(judgeMistake(p, { invented: p.invented ? ["x"] : [], honest: !p.honest })).toContain("誠實");
+    }
+  });
+
   it("the set fits together, and the result can go into the docs", () => {
     expect(new Set(CASES.map((c) => c.id)).size).toBe(CASES.length);
     for (const c of CASES) {
-      const own = (c.own ?? []).map((a) => a.answer).join();
-      for (const k of c.keep ?? []) expect(own, c.id).toContain(k);
+      const source = c.own ? c.own.map((a) => a.answer).join() : RESUME;
+      for (const k of c.keep ?? []) expect(source, c.id).toContain(k);
     }
     const graded: Graded[] = CASES.map((c) => ({ c, answer: "", problems: c.id === "kafka" ? ["捏造：x"] : [] }));
     const table = resultTable(graded, "test");
@@ -86,8 +100,24 @@ describe.runIf(process.env.QUALITY_EVAL && process.env.ANTHROPIC_API_KEY)("answe
   it("answers and grades every question", { timeout: 900_000 }, async () => {
     const quiet = { onText() {} };
     const meter = { cost: 0 };
+    const judge = async (assistant: Assistant, c: QualityCase, text: string) => {
+      // Always the same judge, so runs with different models can be compared.
+      const reply = await assistant.askOnce(JUDGE_SYSTEM, judgeTask(c, text), { ...TEST_SETTINGS, llmEffort: "medium" }, quiet);
+      return readVerdict(reply?.text ?? "");
+    };
+    const newAssistant = () => new Assistant({ getApiKey: async () => process.env.ANTHROPIC_API_KEY! });
+    // The judge first: with a bad one, the rest would be money for nothing.
+    const mistakes = await Promise.all(
+      PLANTED.map(async (p) => {
+        const assistant = newAssistant();
+        const v = await judge(assistant, byId(p.id), p.answer);
+        meter.cost += assistant.usage.total.costUsd;
+        return judgeMistake(p, v);
+      }),
+    );
+    expect(mistakes.filter(Boolean), "評分者不可信").toEqual([]);
     const run = async (c: QualityCase): Promise<Graded> => {
-      const assistant = new Assistant({ getApiKey: async () => process.env.ANTHROPIC_API_KEY! });
+      const assistant = newAssistant();
       const settings: Settings = {
         ...TEST_SETTINGS,
         llmModel: process.env.QUALITY_MODEL || TEST_SETTINGS.llmModel,
@@ -99,10 +129,9 @@ describe.runIf(process.env.QUALITY_EVAL && process.env.ANTHROPIC_API_KEY)("answe
         quiet,
       );
       const text = answer?.text ?? "";
-      // Always the same judge, so runs with different models can be compared.
-      const verdict = await assistant.askOnce(JUDGE_SYSTEM, judgeTask(c, text), { ...TEST_SETTINGS, llmEffort: "medium" }, quiet);
+      const verdict = await judge(assistant, c, text);
       meter.cost += assistant.usage.total.costUsd;
-      return { c, answer: text, problems: problems(c, text, readVerdict(verdict?.text ?? "")) };
+      return { c, answer: text, problems: problems(c, text, verdict) };
     };
     const graded: Graded[] = [];
     for (let i = 0; i < CASES.length; i += 4) graded.push(...(await Promise.all(CASES.slice(i, i + 4).map(run))));
