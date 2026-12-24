@@ -12,7 +12,8 @@ import { Assistant } from "./llm";
 import { SetupWizard, shouldAutoOpen } from "./wizard";
 import { renderMarkdown } from "./markdown";
 import { Glossary } from "./glossary";
-import { AnswerBankPanel, ReportButtons, type SaveAnswer } from "./answerBank";
+import { AnswerBankPanel, reportAnswers, ReportButtons, type SaveAnswer } from "./answerBank";
+import { PracticeList } from "./practiceList";
 import { KnowledgePanel } from "./knowledge";
 import { MockInterview, type PracticeTurn } from "./mockInterview";
 import { REPORT_TRANSCRIPT_CHARS, reportInput } from "./report";
@@ -185,6 +186,7 @@ export class App {
   private readonly bank: AnswerBankPanel;
   private readonly reportButtons: ReportButtons;
   readonly mock: MockInterview;
+  private readonly practice: PracticeList;
   private readonly recovery: Recovery;
   /** End-to-end latency of answers (#36, settings → 診斷). */
   readonly latency: LatencyTracker;
@@ -219,6 +221,7 @@ export class App {
       if (!result.ok) this.showBanner(result.text, "error");
       return result;
     });
+    this.practice = new PracticeList(this.backend, (msg) => this.showBanner(`沒辦法記下要再練的題目：${msg}`, "error"));
     this.mock = new MockInterview(doc, {
       settings: () => this.settings,
       ask: (system, content, sink) => this.assistant.askOnce(system, content, this.settings, sink),
@@ -227,6 +230,8 @@ export class App {
       stopListening: () => this.backend.stopListening().catch((e) => this.showBanner(String(e), "error")),
       isListening: () => this.listening,
       saveAnswer,
+      weakQuestions: () => this.practice.of(this.settings.promptPreset),
+      mastered: (question) => void this.practice.remove(question),
       closed: (turns) => {
         this.applyAppearance(this.settings);
         this.renderStatus();
@@ -448,6 +453,7 @@ export class App {
     this.wizard.bind();
     this.mock.bind();
     this.el("#btn-mock").addEventListener("click", () => void this.openMock());
+    this.el("#practice-clear").addEventListener("click", () => void this.practice.clear().then(() => this.renderPractice()));
     this.el("#answer").addEventListener("click", (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLElement>(".copy-code");
       if (!btn) return;
@@ -1832,6 +1838,12 @@ export class App {
     await this.mock.open();
   }
 
+  private async renderPractice(): Promise<void> {
+    const n = (await this.practice.all()).length;
+    this.el("#practice").hidden = !n;
+    this.el("#practice-count").textContent = `已記下 ${n} 題沒答好的，下次用同一個模式練習時會先出。`;
+  }
+
   private async startMicOnly(): Promise<boolean> {
     try {
       if (this.settings.sttEngine === "whisper") this.showLoadingBanner();
@@ -1922,6 +1934,10 @@ export class App {
       if (!this.answerText.trim()) this.answerText = "（沒有回答內容）";
       else this.log.push({ time: new Date(), label: question && !reuse ? `${label}｜${question}` : label, answer: this.answerText, screenshot, coding: this.answerCoding, knowledge, sources });
       this.recovery.touch();
+      // The questions that went badly come first in the next mock interview (#79).
+      if (report && !result.notice) {
+        void this.practice.add(reportAnswers(this.answerText).filter((q) => q.weak).map((q) => ({ question: q.question, reason: q.weak, preset: report.preset })));
+      }
       this.showSources(sources);
       this.renderHistoryNav();
       this.renderAnswer();
@@ -1957,6 +1973,7 @@ export class App {
     void this.loadDevices(false);
     void this.knowledge.refresh();
     void this.bank.refresh();
+    void this.renderPractice();
     this.el("#anthropic-status").textContent = SOURCE_LABEL[keys.anthropic];
     this.el("#deepgram-status").textContent = SOURCE_LABEL[keys.deepgram];
     this.el("#proxy-status").textContent = SOURCE_LABEL[keys.proxy];

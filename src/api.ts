@@ -73,6 +73,10 @@ export interface Backend {
   /** Default size, top-left of the primary monitor. */
   resetWindow(): Promise<void>;
   appVersion(): Promise<string>;
+  /** Questions to practise again (#79), encrypted; see practiceList.ts. */
+  practiceLoad(): Promise<string | null>;
+  /** Empty = delete the file. */
+  practiceSave(content: string): Promise<void>;
   /** Crash recovery (#75): what the last run left; see recovery.ts. */
   recoveryLoad(): Promise<{ meeting: string | null; damaged: boolean }>;
   /** Replace the saved meeting; empty deletes it. */
@@ -124,6 +128,8 @@ export const tauriBackend: Backend = {
   startResize: () => getCurrentWindow().startResizeDragging("SouthEast"),
   resetWindow: () => invoke("reset_window"),
   appVersion: () => getVersion(),
+  practiceLoad: () => invoke("practice_load"),
+  practiceSave: (content) => invoke("practice_save", { content }),
   recoveryLoad: () => invoke("recovery_load"),
   recoverySave: (content) => invoke("recovery_save", { content }),
   recoveryDecided: () => invoke("recovery_decided"),

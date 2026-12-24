@@ -5,31 +5,20 @@
 //! it) and encrypted by the caller's [`Cipher`]. Without encryption nothing is
 //! written: this is what other people said.
 
+use crate::sealed_file::{Content, SealedFile};
 use std::fs::{self, File, TryLockError};
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 const FILE: &str = "meeting.bin";
 const LOCK: &str = "meeting.lock";
-/// First bytes of the file, with the format version.
-const MAGIC: &[u8] = b"AOAM1\n";
 /// Nobody continues a meeting this old; it is deleted unread.
 pub const MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// Windows frees the lock of a crashed process a little later, so a quick
 /// restart has to wait before it takes the lock for another running copy.
 const LOCK_WAIT: Duration = Duration::from_secs(2);
-/// Far more than hours of speech; more means something is wrong.
-pub const MAX_BYTES: usize = 32 * 1024 * 1024;
-
-type Convert = fn(&[u8]) -> Result<Vec<u8>, String>;
-
-/// Encryption for this Windows account (DPAPI in the app).
-#[derive(Clone, Copy)]
-pub struct Cipher {
-    pub seal: Convert,
-    pub open: Convert,
-}
+pub use crate::sealed_file::{Cipher, MAX_BYTES};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Left {
@@ -42,7 +31,7 @@ pub enum Left {
 
 pub struct Recovery {
     dir: PathBuf,
-    cipher: Cipher,
+    file: SealedFile,
     /// Held while the app runs. None: another copy of the app has it, so the
     /// file is that one's meeting and this copy leaves it alone.
     lock: Option<File>,
@@ -57,18 +46,10 @@ impl Recovery {
         Self {
             lock: lock(dir),
             dir: dir.to_path_buf(),
-            cipher,
+            file: SealedFile::new(dir.join(FILE), cipher),
             undecided: false,
             finished: false,
         }
-    }
-
-    fn file(&self) -> PathBuf {
-        self.dir.join(FILE)
-    }
-
-    fn temp(&self) -> PathBuf {
-        self.dir.join(FILE).with_extension("tmp")
     }
 
     fn active(&self) -> bool {
@@ -85,29 +66,25 @@ impl Recovery {
         if !self.active() {
             return Ok(Left::Nothing);
         }
-        let _ = fs::remove_file(self.temp()); // a crash in the middle of a save
-        let changed = match fs::metadata(self.file()) {
+        let _ = fs::remove_file(self.file.temp()); // a crash in the middle of a save
+        let changed = match fs::metadata(&self.file.path) {
             Ok(m) => m.modified()?,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Left::Nothing),
             Err(e) => return Err(e),
         };
         // A clock that was set back gives an error here: then it is not old.
         if now.duration_since(changed).is_ok_and(|age| age > MAX_AGE) {
-            self.delete()?;
+            self.file.delete()?;
             return Ok(Left::Nothing);
         }
-        let bytes = fs::read(self.file())?;
-        let text = bytes
-            .strip_prefix(MAGIC)
-            .and_then(|sealed| (self.cipher.open)(sealed).ok())
-            .and_then(|plain| String::from_utf8(plain).ok());
-        match text {
-            Some(text) => {
+        match self.file.read()? {
+            Content::Nothing => Ok(Left::Nothing),
+            Content::Text(text) => {
                 self.undecided = true;
                 Ok(Left::Meeting(text))
             }
-            None => {
-                self.delete()?;
+            Content::Damaged => {
+                self.file.delete()?;
                 Ok(Left::Damaged)
             }
         }
@@ -123,29 +100,13 @@ impl Recovery {
         if !self.active() {
             return Ok(());
         }
-        if content.len() > MAX_BYTES {
-            return Err("內容太大".into());
-        }
-        let sealed = (self.cipher.seal)(content.as_bytes())?;
-        let write = || -> io::Result<()> {
-            let mut f = File::create(self.temp())?;
-            f.write_all(MAGIC)?;
-            f.write_all(&sealed)?;
-            // A power cut after the rename must not leave an empty file.
-            f.sync_all()?;
-            drop(f);
-            fs::rename(self.temp(), self.file())
-        };
-        write().map_err(|e| {
-            let _ = fs::remove_file(self.temp());
-            e.to_string()
-        })
+        self.file.save(content)
     }
 
     /// The meeting was cleared: nothing to come back to.
     pub fn clear(&self) -> io::Result<()> {
         if self.active() {
-            self.delete()?;
+            self.file.delete()?;
         }
         Ok(())
     }
@@ -159,14 +120,7 @@ impl Recovery {
         if self.undecided {
             return Ok(());
         }
-        self.delete()
-    }
-
-    fn delete(&self) -> io::Result<()> {
-        match fs::remove_file(self.file()) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
-        }
+        self.file.delete()
     }
 }
 
@@ -246,7 +200,7 @@ mod tests {
         };
         let r = Recovery::new(dir.path(), broken);
         assert_eq!(r.save("x"), Err("no key".into()));
-        assert!(!dir.path().join(FILE).exists() && !r.temp().exists());
+        assert!(!dir.path().join(FILE).exists() && !r.file.temp().exists());
     }
 
     #[test]
@@ -330,11 +284,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let r = Recovery::new(dir.path(), FLIP);
         r.save("whole").unwrap();
-        fs::write(r.temp(), b"AOAM1\nhal").unwrap();
+        fs::write(r.file.temp(), b"AOAM1\nhal").unwrap();
         crash(r);
         let mut r = Recovery::new(dir.path(), FLIP);
         assert_eq!(r.load(SystemTime::now()).unwrap(), meeting("whole"));
-        assert!(!r.temp().exists());
+        assert!(!r.file.temp().exists());
     }
 
     #[test]

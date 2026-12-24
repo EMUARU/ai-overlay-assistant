@@ -106,9 +106,11 @@ const REPORT = `# 會後報告 2026-12-24
 - **我的回答重點**：太急。
 - **改進建議**：舉例。
 - **整理後的答案**：我做事比較急，後來我會先寫計畫。
+- **下次先練**：
 ### 2. Why us?
 - **我的回答重點**：沒有回答。
 - **改進建議**：先查公司。
+- **下次先練**：完全**沒有**回答。
 ### 3. 遇過的困難？
 - **整理後的答案：** 我們的結帳
   常常逾時。
@@ -121,9 +123,9 @@ const REPORT = `# 會後報告 2026-12-24
 describe("answers of a report", () => {
   it("reads each question and only what follows the label", () => {
     expect(reportAnswers(REPORT)).toEqual([
-      { question: "你最大的缺點是什麼？", answer: "我做事比較急，後來我會先寫計畫。" },
-      { question: "Why us?", answer: "" },
-      { question: "遇過的困難？", answer: "我們的結帳\n常常逾時。" },
+      { question: "你最大的缺點是什麼？", answer: "我做事比較急，後來我會先寫計畫。", weak: "" },
+      { question: "Why us?", answer: "", weak: "完全沒有回答。" },
+      { question: "遇過的困難？", answer: "我們的結帳\n常常逾時。", weak: "" },
     ]);
     expect(reportAnswers(REPORT.replace("# 會後報告", "# 別的"))).toEqual([]);
   });

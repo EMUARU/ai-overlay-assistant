@@ -3,19 +3,23 @@
 // answer_bank.rs.
 
 import type { Backend } from "./api";
-import { OWN_WORDS } from "./report";
+import { OWN_WORDS, PRACTISE } from "./report";
 import type { OwnAnswer } from "./types";
 
 export interface QuestionAndAnswer {
   question: string;
   /** "" = the report has nothing to keep for this question. */
   answer: string;
+  /** Why it should be practised again (#79); "" = it went well enough. */
+  weak: string;
 }
 
 const plain = (s: string) => s.replace(/\*\*|`/g, "").trim();
 
 const NUMBERED = /^\d+\s*[.、．]\s*/;
-const OWN_LINE = new RegExp(`^[-*]\\s+\\*\\*${OWN_WORDS}\\s*[：:]?\\s*\\*\\*\\s*[：:]?\\s*(.*)$`);
+const point = (label: string) => new RegExp(`^[-*]\\s+\\*\\*${label}\\s*[：:]?\\s*\\*\\*\\s*[：:]?\\s*(.*)$`);
+const OWN_LINE = point(OWN_WORDS);
+const WEAK_LINE = point(PRACTISE);
 
 /** Every numbered question of a report with what the user said, in order; none in any other answer. */
 export function reportAnswers(markdown: string): QuestionAndAnswer[] {
@@ -28,7 +32,7 @@ export function reportAnswers(markdown: string): QuestionAndAnswer[] {
     if (heading) {
       reading = false;
       inQuestion = heading[1] === "###" && NUMBERED.test(heading[2]);
-      if (inQuestion) out.push({ question: plain(heading[2].replace(NUMBERED, "")), answer: "" });
+      if (inQuestion) out.push({ question: plain(heading[2].replace(NUMBERED, "")), answer: "", weak: "" });
       continue;
     }
     if (!inQuestion) continue;
@@ -36,7 +40,11 @@ export function reportAnswers(markdown: string): QuestionAndAnswer[] {
     if (own) {
       out[out.length - 1].answer = plain(own[1]);
       reading = true;
-    } else if (/^[-*]\s/.test(line)) reading = false;
+    } else if (/^[-*]\s/.test(line)) {
+      reading = false;
+      const weak = WEAK_LINE.exec(line);
+      if (weak) out[out.length - 1].weak = plain(weak[1]);
+    }
     // The model may break the line although it was asked not to.
     else if (reading && line.trim()) out[out.length - 1].answer = `${out[out.length - 1].answer}\n${plain(line)}`.trim();
   }

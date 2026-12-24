@@ -33,6 +33,8 @@ const MOVE_STEP: i32 = 60;
 pub struct AppState {
     log: logging::Log,
     recovery: recovery::Shared,
+    /// Questions to practise again (#79), encrypted.
+    practice: overlay_core::sealed_file::SealedFile,
     settings: Mutex<Settings>,
     settings_path: PathBuf,
     /// Last window position and size (window_state, UX §8.8).
@@ -655,6 +657,30 @@ fn answers_search(
     state.answers.search(&question).map_err(|e| e.to_string())
 }
 
+/// Questions to practise again (#79), as the page wrote them. A damaged file
+/// is nothing to keep: the next report fills the list again.
+#[tauri::command]
+fn practice_load(state: State<'_, AppState>) -> Result<Option<String>, String> {
+    use overlay_core::sealed_file::Content;
+    match state.practice.read().map_err(|e| e.to_string())? {
+        Content::Text(text) => Ok(Some(text)),
+        Content::Nothing => Ok(None),
+        Content::Damaged => {
+            tracing::warn!("the list of questions to practise can't be read");
+            Ok(None)
+        }
+    }
+}
+
+/// Empty = nothing left to practise, so the file goes too.
+#[tauri::command]
+fn practice_save(content: String, state: State<'_, AppState>) -> Result<(), String> {
+    if content.is_empty() {
+        return state.practice.delete().map_err(|e| e.to_string());
+    }
+    state.practice.save(&content)
+}
+
 /// Runs on the main thread, so it must not wait for the `session` lock while
 /// a model loads (#83).
 fn toggle_listening(app: &AppHandle) {
@@ -1124,6 +1150,10 @@ pub fn run() {
             app.manage(AppState {
                 log,
                 // Not the roaming folder: that can be copied to a server.
+                practice: overlay_core::sealed_file::SealedFile::new(
+                    app.path().app_local_data_dir()?.join("practice.bin"),
+                    recovery::DPAPI,
+                ),
                 recovery: Arc::new(Mutex::new(overlay_core::recovery::Recovery::new(
                     &app.path().app_local_data_dir()?.join("recovery"),
                     recovery::DPAPI,
@@ -1259,6 +1289,8 @@ pub fn run() {
             reset_window,
             quit_app,
             frontend_ready,
+            practice_load,
+            practice_save,
             recovery::recovery_load,
             recovery::recovery_save,
             recovery::recovery_decided,
