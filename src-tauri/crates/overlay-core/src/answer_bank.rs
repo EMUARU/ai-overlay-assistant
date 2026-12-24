@@ -137,7 +137,7 @@ impl AnswerBank {
             // A damaged file is left alone here: Settings tells the user.
             let answers = self.load()?.unwrap_or_default();
             *index = Some(Index::of(answers.into_iter().enumerate().map(|(i, a)| {
-                let title = with_topics(&a.question);
+                let title = with_topics(&a.question, &topics(&a.question, true));
                 let snippet = Snippet {
                     name: a.id,
                     heading: a.question,
@@ -147,12 +147,22 @@ impl AnswerBank {
                 (title, snippet)
             })));
         }
+        let asked = topics(question, false);
         let found = index
             .as_ref()
-            .map(|i| i.search(&with_topics(question)))
+            .map(|i| i.search(&with_topics(question, &asked)))
             .unwrap_or_default();
+        // An answer about the user is only for the same kind of question:
+        // "這個架構的缺點" shares a word with "你的缺點", nothing else.
+        let same = question_id(question);
+        let fits = |saved: &Snippet| {
+            let id = Some(&saved.name);
+            let saved = topics(&saved.heading, true);
+            saved.is_empty() || same.as_ref() == id || saved.iter().any(|t| asked.contains(t))
+        };
         Ok(found
             .into_iter()
+            .filter(fits)
             .take(MAX_PICKED)
             .map(|s| OwnAnswer {
                 id: s.name,
@@ -227,158 +237,128 @@ fn question_id(question: &str) -> Option<String> {
     (!plain.is_empty()).then(|| hex::encode(&Sha256::digest(plain.as_bytes())[..8]))
 }
 
-/// Questions that interviews ask in many wordings and in two languages. The
-/// search compares words, so each kind gets a word of its own on both sides.
-const TOPICS: &[(&str, &[&str])] = &[
-    (
-        "topicintro",
-        &[
-            "自我介紹",
-            "介紹你自己",
-            "介紹一下自己",
-            "介紹一下你自己",
-            "介紹自己",
-            "about yourself",
-            "introduce yourself",
+/// One kind of personal question that interviews ask in many wordings and in
+/// two languages. The search compares words, so each kind gets a word of its
+/// own on both sides. English is matched as whole words.
+struct Topic {
+    name: &'static str,
+    /// Enough on their own.
+    sure: &'static [&'static str],
+    /// Also said about systems ("這個架構的缺點"): they need [`PERSON`] and no [`THING`].
+    unsure: &'static [&'static str],
+}
+
+#[rustfmt::skip]
+const TOPICS: &[Topic] = &[
+    Topic {
+        name: "topicintro",
+        sure: &["自我介紹", "介紹你自己", "介紹一下自己", "介紹一下你自己", "介紹自己", "about yourself", "introduce yourself"],
+        unsure: &[],
+    },
+    Topic {
+        name: "topicweakness",
+        sure: &["不足的地方"],
+        unsure: &["缺點", "弱點", "需要改進", "weakness", "weaknesses", "area of improvement", "areas for improvement"],
+    },
+    Topic {
+        name: "topicstrength",
+        sure: &["長處"],
+        unsure: &["優點", "強項", "優勢", "strength", "strengths", "good at"],
+    },
+    Topic {
+        name: "topicleaving",
+        sure: &["離職", "換工作", "跳槽", "leave your", "leaving your", "left your", "change jobs", "changing jobs", "new job"],
+        unsure: &["離開"],
+    },
+    Topic {
+        name: "topicmotive",
+        sure: &[
+            "想加入", "想來我們", "選擇我們", "對我們公司", "對這個職位", "吸引你", "why do you want to work", "why do you want to join",
+            "why us", "why this company", "why our company", "interested in this", "interested in our",
         ],
-    ),
-    (
-        "topicweakness",
-        &[
-            "缺點",
-            "弱點",
-            "不足的地方",
-            "需要改進",
-            "weakness",
-            "area of improvement",
-            "areas for improvement",
-        ],
-    ),
-    (
-        "topicstrength",
-        &["優點", "強項", "長處", "優勢", "strength", "good at"],
-    ),
-    (
-        "topicleaving",
-        &[
-            "離職",
-            "換工作",
-            "離開",
-            "跳槽",
-            "leave your",
-            "leaving",
-            "left your",
-            "change jobs",
-            "new job",
-        ],
-    ),
-    (
-        "topicmotive",
-        &[
-            "想加入",
-            "想來我們",
-            "選擇我們",
-            "對我們公司",
-            "對這個職位",
-            "吸引你",
-            "why do you want to work",
-            "why do you want to join",
-            "why us",
-            "why this company",
-            "why our company",
-            "interested in this",
-            "interested in our",
-        ],
-    ),
-    (
-        "topicfailure",
-        &["失敗", "犯錯", "犯過", "搞砸", "挫折", "fail", "mistake"],
-    ),
-    (
-        "topicchallenge",
-        &[
-            "挑戰",
-            "困難",
-            "難題",
-            "最難",
-            "challeng",
-            "difficult",
-            "hardest",
-            "toughest",
-        ],
-    ),
-    (
-        "topicconflict",
-        &["衝突", "意見不", "不同意", "爭執", "吵架", "conflict", "disagree"],
-    ),
-    (
-        "topicsalary",
-        &["薪水", "薪資", "待遇", "年薪", "月薪", "salary", "compensation"],
-    ),
-    (
-        "topiccareer",
-        &[
-            "職涯",
-            "生涯",
-            "年後",
-            "未來三",
-            "未來五",
-            "five years",
-            "career goal",
-            "career plan",
-            "long-term goal",
-        ],
-    ),
-    (
-        "topicproud",
-        &[
-            "成就感",
-            "自豪",
-            "驕傲",
-            "最大的成就",
-            "proud",
-            "accomplishment",
-            "achievement",
-        ],
-    ),
-    (
-        "topicpressure",
-        &[
-            "壓力",
-            "時程很趕",
-            "很趕",
-            "under pressure",
-            "stress",
-            "tight deadline",
-        ],
-    ),
-    (
-        "topicleading",
-        &[
-            "帶團隊",
-            "帶人",
-            "帶新人",
-            "領導",
-            "管理團隊",
-            "指導",
-            "lead a team",
-            "leadership",
-            "led a team",
-            "mentor",
-        ],
-    ),
+        unsure: &[],
+    },
+    Topic {
+        name: "topicfailure",
+        sure: &["搞砸", "挫折", "you failed", "犯過"],
+        unsure: &["失敗", "犯錯", "failed", "failure", "failures", "mistake", "mistakes"],
+    },
+    Topic {
+        name: "topicchallenge",
+        sure: &[],
+        unsure: &["挑戰", "困難", "難題", "最難", "challenge", "challenges", "challenging", "difficult", "hardest", "toughest"],
+    },
+    Topic {
+        name: "topicconflict",
+        sure: &["意見不合", "意見不同", "意見不一", "爭執", "吵架", "disagree", "disagreed", "disagreement"],
+        unsure: &["衝突", "不同意", "conflict", "conflicts"],
+    },
+    Topic {
+        name: "topicsalary",
+        sure: &["薪水", "薪資", "年薪", "月薪", "salary"],
+        unsure: &["待遇", "compensation"],
+    },
+    Topic {
+        name: "topiccareer",
+        sure: &["職涯", "生涯", "see yourself", "career goal", "career goals", "career plan", "career plans", "long-term goal", "long-term goals"],
+        unsure: &["年後", "未來三", "未來五", "five years"],
+    },
+    Topic {
+        name: "topicproud",
+        sure: &["成就感", "自豪", "驕傲", "最大的成就", "proud", "proudest", "accomplishment", "accomplishments"],
+        unsure: &["achievement", "achievements"],
+    },
+    Topic {
+        name: "topicpressure",
+        sure: &["抗壓", "很趕", "under pressure", "under stress", "handle stress", "deal with stress", "tight deadline", "tight deadlines"],
+        unsure: &["壓力", "stress", "pressure"],
+    },
+    Topic {
+        name: "topicleading",
+        sure: &["帶團隊", "帶人", "帶新人", "領導", "管理團隊", "lead a team", "leadership", "led a team"],
+        unsure: &["指導", "mentor", "mentored"],
+    },
 ];
 
-fn with_topics(question: &str) -> String {
+/// The question is about the user or something that happened to them.
+#[rustfmt::skip]
+const PERSON: &[&str] = &["你", "您", "自己", "經驗", "經歷", "遇過", "you", "your", "yourself", "a time"];
+/// The question is about something technical, also with 你 in it ("你覺得這個架構…").
+#[rustfmt::skip]
+const THING: &[&str] = &[
+    "架構", "設計", "方案", "做法", "寫法", "這題", "這段", "演算法", "框架", "服務", "頁面", "畫面", "測試", "流量", "使用者", "優缺點",
+    "合併", "版本", "雜湊", "資料庫", "索引", "快取", "節點", "伺服器", "architecture", "design", "approach", "solution", "algorithm",
+    "framework", "service", "services", "server", "servers", "system", "systems", "test", "tests", "testing", "merge", "hash", "database",
+    "cache", "node", "nodes",
+];
+
+/// `word` is in `text` (lowercase); English only as whole words, so that
+/// "test" is not found in "latest".
+fn contains(text: &str, word: &str) -> bool {
+    text.match_indices(word).any(|(at, _)| {
+        let edge = |c: Option<char>| !c.is_some_and(|c| c.is_ascii_alphanumeric());
+        !word.is_ascii()
+            || (edge(text[..at].chars().next_back()) && edge(text[at + word.len()..].chars().next()))
+    })
+}
+
+/// The kinds a question belongs to. A saved question counts as being about the
+/// user even when it does not say so ("壓力大的時候怎麼處理？").
+fn topics(question: &str, saved: bool) -> Vec<&'static str> {
     let lower = question.to_lowercase();
-    let topics = TOPICS
+    let any = |words: &[&str]| words.iter().any(|w| contains(&lower, w));
+    // "Redis 的缺點" is about Redis; "壓力大怎麼辦" can only be about the user.
+    let nothing_named = !lower.contains(|c: char| c.is_ascii_alphabetic());
+    let personal = (saved || nothing_named || any(PERSON)) && !any(THING);
+    TOPICS
         .iter()
-        .filter(|(_, words)| words.iter().any(|w| lower.contains(w)))
-        .map(|(topic, _)| *topic);
-    std::iter::once(question)
-        .chain(topics)
-        .collect::<Vec<_>>()
-        .join(" ")
+        .filter(|t| any(t.sure) || (personal && any(t.unsure)))
+        .map(|t| t.name)
+        .collect()
+}
+
+fn with_topics(question: &str, topics: &[&str]) -> String {
+    format!("{question} {}", topics.join(" "))
 }
 
 #[cfg(test)]
@@ -538,6 +518,26 @@ mod tests {
         ("How does garbage collection work?", -1),
         ("聽得到我的聲音嗎？", -1),
         ("資料庫的索引怎麼選？", -1),
+        // Personal words about technical things (review of PR 115).
+        ("這個架構的缺點是什麼？", -1),
+        ("你覺得這個架構的缺點是什麼？", -1),
+        ("微服務跟單體各有什麼優缺點？", -1),
+        ("Redis 的缺點是什麼？", -1),
+        ("What are the weaknesses of this design?", -1),
+        ("你會怎麼做 stress test？", -1),
+        ("壓力測試要怎麼設計？", -1),
+        ("How do you handle failover in this design?", -1),
+        ("How do you deal with server failures?", -1),
+        ("這題最困難的部分在哪？", -1),
+        ("如果使用者離開頁面要怎麼存狀態？", -1),
+        ("三年後的流量怎麼估？", -1),
+        ("雜湊衝突怎麼處理？", -1),
+        ("git merge conflict 你怎麼解？", -1),
+        // Still found, not only in the words of the list above.
+        ("為什麼想離開現在的公司？", 3),
+        ("說一次失敗的經驗。", 5),
+        ("你有什麼需要改進的地方？", 1),
+        ("壓力大怎麼辦？", 11),
     ];
 
     #[test]
