@@ -310,7 +310,7 @@ const TOPICS: &[Topic] = &[
     },
     Topic {
         name: "topicpressure",
-        sure: &["抗壓", "很趕", "under pressure", "under stress", "handle stress", "deal with stress", "tight deadline", "tight deadlines"],
+        sure: &["抗壓", "很趕", "壓力大", "面對壓力", "under pressure", "under stress", "handle stress", "deal with stress", "tight deadline", "tight deadlines"],
         unsure: &["壓力", "stress", "pressure"],
     },
     Topic {
@@ -322,7 +322,7 @@ const TOPICS: &[Topic] = &[
 
 /// The question is about the user or something that happened to them.
 #[rustfmt::skip]
-const PERSON: &[&str] = &["你", "您", "自己", "經驗", "經歷", "遇過", "you", "your", "yourself", "a time"];
+const PERSON: &[&str] = &["你", "您", "自己", "經驗", "經歷", "遇過", "現在的公司", "目前的公司", "上一份工作", "you", "your", "yourself", "a time"];
 /// The question is about something technical, also with 你 in it ("你覺得這個架構…").
 #[rustfmt::skip]
 const THING: &[&str] = &[
@@ -342,14 +342,27 @@ fn contains(text: &str, word: &str) -> bool {
     })
 }
 
+/// "Redis 的缺點", also in "你覺得 Redis 的缺點": the weakness of something else.
+fn owned_by_something(text: &str) -> bool {
+    ["缺點", "弱點", "優點", "強項", "優勢"].iter().any(|word| {
+        text.match_indices(word).any(|(at, _)| {
+            let owner = text[..at].trim_end().trim_end_matches("最大的");
+            owner.strip_suffix('的').is_some_and(|o| {
+                let o = o.trim_end();
+                !["你", "您", "自己", "本人", "個人", "身上", "工作上"]
+                    .iter()
+                    .any(|p| o.ends_with(p))
+            })
+        })
+    })
+}
+
 /// The kinds a question belongs to. A saved question counts as being about the
 /// user even when it does not say so ("壓力大的時候怎麼處理？").
 fn topics(question: &str, saved: bool) -> Vec<&'static str> {
     let lower = question.to_lowercase();
     let any = |words: &[&str]| words.iter().any(|w| contains(&lower, w));
-    // "Redis 的缺點" is about Redis; "壓力大怎麼辦" can only be about the user.
-    let nothing_named = !lower.contains(|c: char| c.is_ascii_alphabetic());
-    let personal = (saved || nothing_named || any(PERSON)) && !any(THING);
+    let personal = (saved || any(PERSON)) && !any(THING) && !owned_by_something(&lower);
     TOPICS
         .iter()
         .filter(|t| any(t.sure) || (personal && any(t.unsure)))
@@ -538,6 +551,14 @@ mod tests {
         ("說一次失敗的經驗。", 5),
         ("你有什麼需要改進的地方？", 1),
         ("壓力大怎麼辦？", 11),
+        // Nouns that no list can name (second review).
+        ("你覺得 Redis 的缺點是什麼？", -1),
+        ("遞迴的缺點是什麼？", -1),
+        ("樂觀鎖跟悲觀鎖哪個比較好，各自的缺點？", -1),
+        ("多執行緒最難的地方在哪？", -1),
+        ("分散式交易有什麼挑戰？", -1),
+        ("你自己最大的弱點呢？", 1),
+        ("你工作上的優點是什麼？", 2),
     ];
 
     #[test]
