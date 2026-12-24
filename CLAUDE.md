@@ -40,7 +40,8 @@ index.html, src/              frontend (Vite + TS, no framework)
   compact.ts                  compact mode: first line of the answer + status light
   markdown.ts                 marked + DOMPurify (model output is untrusted)
   api.ts                      Backend interface over Tauri invoke/listen (faked in tests)
-tests/                        vitest (jsdom for DOM tests); properties.test.ts = random input (fast-check)
+tests/                        vitest (jsdom for DOM tests); properties.test.ts = random input (fast-check);
+                              quality/ = answer quality set for the real model, on request (docs/qa/ANSWER-QUALITY.md)
 scripts/release.ts            version check + changelog notes (CI and release.yml)
 scripts/soak.ts               2-hour run of the installed app: memory curve, recognition alive (soak.yml, weekly)
 scripts/notices.ts            THIRD-PARTY-NOTICES for the installer; fails on a license not in src-tauri/about.toml
