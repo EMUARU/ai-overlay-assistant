@@ -6,6 +6,7 @@ import type {
   DeviceList,
   ExtractedDoc,
   KnowledgeDoc,
+  OwnAnswer,
   ModelStatus,
   MonitorOption,
   Screenshot,
@@ -47,6 +48,13 @@ export interface Backend {
   knowledgeRemove(id: string): Promise<void>;
   /** The few passages that fit a question, picked locally; empty when none does (#52). */
   knowledgeSearch(question: string): Promise<Snippet[]>;
+  /** The user's own answers (#114), newest first. */
+  answersList(): Promise<OwnAnswer[]>;
+  /** Add an answer, or change the one with the id `edited`; `replaced`: the same question had another one. */
+  answersSave(edited: string | null, question: string, answer: string): Promise<{ id: string; replaced: boolean }>;
+  answersRemove(id: string): Promise<void>;
+  /** Own answers to questions of the same kind, best first. */
+  answersSearch(question: string): Promise<OwnAnswer[]>;
   /** Turn all global hotkeys off while a hotkey field is being recorded. */
   setHotkeysSuspended(suspended: boolean): Promise<void>;
   uiState(): Promise<UiState>;
@@ -99,6 +107,10 @@ export const tauriBackend: Backend = {
   knowledgeAdd: (fileName, bytes) => invoke("knowledge_add", bytes, { headers: { "x-file-name": encodeURIComponent(fileName) } }),
   knowledgeRemove: (id) => invoke("knowledge_remove", { id }),
   knowledgeSearch: (question) => invoke("knowledge_search", { question }),
+  answersList: () => invoke("answers_list"),
+  answersSave: (edited, question, answer) => invoke("answers_save", { edited, question, answer }),
+  answersRemove: (id) => invoke("answers_remove", { id }),
+  answersSearch: (question) => invoke("answers_search", { question }),
   setHotkeysSuspended: (suspended) => invoke("set_hotkeys_suspended", { suspended }),
   uiState: () => invoke("ui_state"),
   setClickThrough: (enabled) => invoke("set_click_through", { enabled }),

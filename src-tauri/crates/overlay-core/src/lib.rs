@@ -5,6 +5,7 @@
 //! to real devices, windows and events.
 
 pub mod accuracy;
+pub mod answer_bank;
 pub mod deepgram;
 pub mod document;
 pub mod dsp;

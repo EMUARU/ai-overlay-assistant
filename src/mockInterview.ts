@@ -2,6 +2,7 @@
 // into the microphone (or types), gets a score and advice, and a report at
 // the end. Apart from the meeting: its own view, no auto answers, no memory.
 
+import { SAVE_LABEL, type SaveAnswer } from "./answerBank";
 import { renderMarkdown } from "./markdown";
 import type { AnswerResult, AnswerSink } from "./llm";
 import { joinText } from "./transcript";
@@ -97,6 +98,8 @@ export interface MockHost {
   startListening(): Promise<boolean>;
   stopListening(): Promise<void>;
   isListening(): boolean;
+  /** Keep an answer in the answer bank (#114). */
+  saveAnswer: SaveAnswer;
   /** The practice closed; with answers, a report can be made. */
   closed(turns: PracticeTurn[]): void;
 }
@@ -142,6 +145,10 @@ export class MockInterview {
   bind(): void {
     this.el("#mock-end").addEventListener("click", () => void this.close());
     this.el("#mock-main").addEventListener("click", () => void this.main());
+    this.el("#mock-save").addEventListener("click", () => void this.saveAnswer());
+    this.answer.addEventListener("input", () => {
+      if (this.phase === "graded") this.offerSave();
+    });
   }
 
   async open(): Promise<void> {
@@ -210,6 +217,29 @@ export class MockInterview {
 
   onListening(): void {
     if (this.opened) this.render();
+  }
+
+  /** Graded: the answer, corrected by the user or not, can be kept. */
+  private async saveAnswer(): Promise<void> {
+    if (this.phase !== "graded") return;
+    const session = this.session;
+    const question = this.question;
+    const button = this.el<HTMLButtonElement>("#mock-save");
+    button.disabled = true;
+    const { ok, text } = await this.host.saveAnswer(question, this.answer.value.trim());
+    if (session !== this.session || question !== this.question) return;
+    if (ok) button.textContent = text;
+    else {
+      button.disabled = false;
+      this.say(text, true);
+    }
+  }
+
+  private offerSave(): void {
+    const button = this.el<HTMLButtonElement>("#mock-save");
+    button.hidden = this.phase !== "graded";
+    button.disabled = !this.answer.value.trim();
+    button.textContent = SAVE_LABEL;
   }
 
   private async askQuestion(): Promise<void> {
@@ -311,6 +341,7 @@ export class MockInterview {
 
   private setPhase(phase: Phase): void {
     this.phase = phase;
+    this.offerSave();
     this.say("");
     this.render();
   }
@@ -341,7 +372,7 @@ export class MockInterview {
               ? "我答完了"
               : "評分中…";
     button.disabled = !["answering", "graded", "failed"].includes(this.phase);
-    this.answer.readOnly = this.phase !== "answering";
+    this.answer.readOnly = this.phase !== "answering" && this.phase !== "graded";
     this.el("#mock-end").textContent = this.turns.length || this.ungraded ? "結束並看報告" : "結束練習";
     const mic = this.host.isListening() ? this.interim || "麥克風聆聽中，也可以打字。" : "麥克風沒有開，請打字回答。";
     this.el("#mock-mic").textContent = this.phase === "answering" || this.phase === "settling" ? mic : "";

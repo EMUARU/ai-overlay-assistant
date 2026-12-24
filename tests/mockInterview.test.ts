@@ -54,6 +54,8 @@ describe("practice", () => {
   let listening: boolean;
   let ended: PracticeTurn[] | null;
   let mock: MockInterview;
+  let saved: [string, string][];
+  let saveFails: boolean;
 
   beforeEach(async () => {
     vi.useFakeTimers();
@@ -62,6 +64,8 @@ describe("practice", () => {
     asked = [];
     listening = false;
     ended = null;
+    saved = [];
+    saveFails = false;
     mock = new MockInterview(document, {
       settings: () => TEST_SETTINGS,
       ask: async (_system: string, content: string, sink: AnswerSink) => {
@@ -79,6 +83,11 @@ describe("practice", () => {
         listening = false;
       },
       isListening: () => listening,
+      saveAnswer: async (question, answer) => {
+        if (saveFails) return { ok: false, text: "沒有存入" };
+        saved.push([question, answer]);
+        return { ok: true, text: "已存入答案庫" };
+      },
       closed: (turns) => {
         ended = turns;
       },
@@ -121,6 +130,43 @@ describe("practice", () => {
     expect(listening).toBe(false);
     expect($("#mock-view").hidden).toBe(true);
     expect($("#main-view").hidden).toBe(false);
+  });
+
+  it("keeps a graded answer, corrected first or not (#114)", async () => {
+    mock.bind();
+    const save = $("#mock-save") as HTMLButtonElement;
+    const type = (text: string) => {
+      answer().value = text;
+      answer().dispatchEvent(new Event("input"));
+    };
+    replies = ["請自我介紹", "**6 / 10** 可以\n<next>為什麼離職？", "**8 / 10**"];
+    await mock.open();
+    type("我做後端");
+    expect(save.hidden).toBe(true); // not before it is graded
+    const graded = mock.main();
+    await vi.advanceTimersByTimeAsync(GRACE_MS.deepgram);
+    await graded;
+    expect(save.hidden).toBe(false);
+    expect(answer().readOnly).toBe(false);
+    save.click();
+    await vi.waitFor(() => expect(save.textContent).toBe("已存入答案庫"));
+    expect(save.disabled).toBe(true);
+    type("我做後端五年");
+    expect(save.textContent).toBe("存入答案庫");
+    saveFails = true;
+    save.click();
+    await vi.waitFor(() => expect(save.disabled).toBe(false));
+    expect($("#mock-view").textContent).toContain("沒有存入");
+    saveFails = false;
+    save.click();
+    await vi.waitFor(() => expect(saved).toEqual([["請自我介紹", "我做後端"], ["請自我介紹", "我做後端五年"]]));
+    type(" ");
+    expect(save.disabled).toBe(true);
+    await mock.main();
+    expect(save.hidden).toBe(true);
+    // The report is about what was said, not about the corrected text.
+    await mock.close();
+    expect(ended).toEqual([{ question: "請自我介紹", answer: "我做後端" }]);
   });
 
   it("waits for the last words, but not forever", async () => {

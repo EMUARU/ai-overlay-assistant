@@ -231,6 +231,7 @@ graph LR
 | #20 即時翻譯 | `src/translate.ts`（節流佇列，只送「對方」定稿句） | 每句定稿多一次 Claude 呼叫（節流、可關） | 是：用 Claude 或 STT 供應商的翻譯（PRD Q3） |
 | #21 術語解釋 | `src/glossary.ts`（快取） | 使用者點擊時送一個詞給 Claude；同一詞不重送 | 否 |
 | #22 知識庫 | `overlay_core::knowledge`：本機切段、存放、關鍵字比對；`src/knowledge.ts`：設定頁清單 | 只把挑中的片段放進提示詞，整個資料庫不上傳 | ADR 0014 |
+| #114 答案庫 | `overlay_core::answer_bank`：存放與比對；`src/answerBank.ts`：設定頁清單、報告的「存入答案庫」 | 同上，最多 2 則 | ADR 0014 |
 | #23 待辦 | `prompt.ts` 新模式 | 同摘要 | 否 |
 | #24 多螢幕 | `screen.rs` 依設定選螢幕；`settings.rs` 新欄位 | 無 | 否 |
 | #25 主題 | CSS 變數 + `settings.rs` 新欄位 | 無 | 否 |

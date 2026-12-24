@@ -225,3 +225,10 @@ export interface Snippet {
   passage: number;
   text: string;
 }
+
+/** One of the user's own answers (#114, overlay-core answer_bank.rs). */
+export interface OwnAnswer {
+  id: string;
+  question: string;
+  answer: string;
+}

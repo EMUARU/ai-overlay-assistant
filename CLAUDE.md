@@ -26,6 +26,7 @@ index.html, src/              frontend (Vite + TS, no framework)
   hotkeys.ts                  hotkey names, defaults, conflict / duplicate checks (mirror of settings.rs)
   codingLayout.ts             technical-interview answer sections (approach / code / complexity / tests)
   knowledge.ts                knowledge base file list in Settings
+  answerBank.ts               the user's own answers: list in Settings, 存入答案庫 in a report
   sources.ts                  which knowledge base passages an answer used (last line, taken out)
   mockInterview.ts            mock interview: ask, hear the microphone, grade, report
   translate.ts                live translation of the other side's lines (small model, queue)
@@ -62,6 +63,7 @@ src-tauri/
     document.rs               PDF / DOCX / TXT / MD text extraction for resume import (local only)
     knowledge.rs              knowledge base: split documents into passages, store locally
     knowledge_search.rs       keyword search (BM25, CJK bigrams) that picks passages for a question
+    answer_bank.rs            the user's own answers: store, and pick those for the same kind of question
     latency.rs                speech-end -> final-text latency on the monotonic clock
     logs.rs                   local log: rotating files, keys redacted, diagnostics zip
     mirror.rs                 hide the window while the display is duplicated to a projector

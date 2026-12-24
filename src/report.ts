@@ -7,6 +7,9 @@ import type { PromptPreset } from "./types";
 /** The whole meeting, not only the part live answers use: about 8 hours of speech. */
 export const REPORT_TRANSCRIPT_CHARS = 200_000;
 
+/** The point of each question that can go into the answer bank (#114). */
+export const OWN_WORDS = "整理後的答案";
+
 export interface ReportInput {
   preset: PromptPreset;
   /** Local date, e.g. 2026-12-22. */
@@ -39,6 +42,8 @@ const QUESTIONS = [
   "### 1. 對方的問題（整理成一句通順的話）",
   "- **我的回答重點**：我實際說了什麼，1–2 句；沒有回答就寫「沒有回答」。",
   "- **改進建議**：具體到下次可以怎麼說（少了哪個數字、順序、例子），不要空泛的稱讚。",
+  // Read by answerBank.ts: the label must stay as it is.
+  `- **${OWN_WORDS}**：把我實際說的整理成下次可以直接說的答案：只用我說過的內容、例子和措辭，用我當時說的語言，去掉贅字，150 字內，寫在同一行；沒有回答就省略這一點。`,
 ].join("\n");
 
 const TODOS = "## 待辦事項\nMarkdown 勾選清單，一項一行：`- [ ] 負責人：事項（期限）`；沒提到負責人或期限就省略那部分；沒有待辦就省略這一段。";
@@ -79,7 +84,7 @@ export function reportTask(r: ReportInput = { preset: "interview", date: "", hea
   ];
   if (!r.heardMe) {
     notes.push(
-      "- 這場沒有收到我的聲音（沒開麥克風）：在最前面說明這一點，不要評分；「我的回答重點」一律寫「沒有收到我的聲音」，「改進建議」改成「可以這樣回答」。",
+      "- 這場沒有收到我的聲音（沒開麥克風）：在最前面說明這一點，不要評分；「我的回答重點」一律寫「沒有收到我的聲音」，「改進建議」改成「可以這樣回答」，不寫「整理後的答案」。",
     );
   }
   if (r.practice) notes.push("- 這是模擬練習：「對方」是 AI 面試官。");
