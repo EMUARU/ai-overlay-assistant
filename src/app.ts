@@ -743,6 +743,10 @@ export class App {
     else if (this.stalled) {
       text = "辨識好像停住了，點這裡重新聽（逐字稿會保留）";
       action = () => this.restartListening({ fresh: true });
+    } else if (this.answerWaiting) {
+      text = "有新的自動回答，點這裡查看";
+      kind = "info";
+      action = () => this.closeSettings();
     } else if (this.lowMic) {
       text = "麥克風收音很小，點這裡調整";
       action = () => this.openTuningInSettings("me");
@@ -2080,6 +2084,10 @@ export class App {
           if (!current()) return;
           if (lat !== null) this.latency.firstToken(lat);
           raw += delta;
+          if (auto && this.settingsOpen && !this.answerWaiting) {
+            this.answerWaiting = true;
+            this.renderStatus();
+          }
           this.answerText = citeSources ? splitSources(raw).text : raw;
           this.renderAnswer();
         },
@@ -2127,6 +2135,9 @@ export class App {
   private get settingsOpen(): boolean {
     return !this.el("#settings-view").hidden;
   }
+
+  /** An automatic answer came while the settings hide the main view. */
+  private answerWaiting = false;
 
   /** Fields changed in the form and not saved yet. */
   private readonly unsaved = new Set<string>();
@@ -2269,6 +2280,10 @@ export class App {
     this.el("#settings-view").hidden = true;
     this.el("#main-view").hidden = false;
     this.applyAppearance(this.settings);
+    if (this.answerWaiting) {
+      this.answerWaiting = false;
+      this.renderStatus();
+    }
     if (!this.unsaved.size) return;
     this.unsaved.clear();
     this.showBanner("剛才改的設定沒有儲存。", "info", false, [

@@ -114,6 +114,12 @@ describe("the open settings form", () => {
     await vi.waitFor(() => expect($("#answer").textContent).toContain("先談專案經驗"));
     expect($("#settings-view").hidden).toBe(false);
     expect(field("userContext").value).toBe("寫到一半");
+    // It says so, and one click shows the answer.
+    expect($("#notice").textContent).toBe("有新的自動回答，點這裡查看");
+    $("#notice").click();
+    expect($("#main-view").hidden).toBe(false);
+    expect($("#notice").textContent).not.toContain("自動回答");
+    expect($("#banner").textContent).toContain("沒有儲存");
   });
 
   it("dims or hides what the other choices make useless", async () => {
