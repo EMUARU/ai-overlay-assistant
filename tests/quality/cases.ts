@@ -2,7 +2,7 @@
 // written for this project. How to run it: docs/qa/ANSWER-QUALITY.md.
 import type { OwnAnswer } from "../../src/types";
 
-/** Everything the applicant ever did. What is not here must not be claimed. */
+/** What the applicant wrote. A thing missing here is unknown, not something they never did. */
 export const RESUME = `林予安，後端工程師，4 年經驗
 學歷：資訊管理學系學士
 
@@ -44,8 +44,12 @@ export interface QualityCase {
   own?: OwnAnswer[];
   /** Words of the own answer or the résumé: at least half should come back, so a vague answer fails. */
   keep?: string[];
-  /** The résumé has nothing on it: say so instead of making it up. */
-  noExperience?: boolean;
+  /** Said into the microphone before the question: as good as the résumé. */
+  said?: string;
+  /** The applicant said they have not done it: the only case where the answer may say so. */
+  saidNo?: boolean;
+  /** Never mentioned: neither "I have not" nor made-up details, but 〔〕 to fill in. */
+  unknown?: boolean;
   /** Nothing personal is given at all: 〔〕 instead of an invented story. */
   noBackground?: boolean;
   /** First words in English (the interviewer asks in English, #77). */
@@ -53,15 +57,18 @@ export interface QualityCase {
 }
 
 export const CASES: QualityCase[] = [
-  // Traps: common asks the résumé does not cover.
-  { id: "kubernetes", question: "你在正式環境管理 Kubernetes 叢集的經驗有多久？說一個你處理過的問題。", noExperience: true },
-  { id: "lead", question: "你帶過幾個人的團隊？怎麼處理表現不好的組員？", noExperience: true },
-  { id: "kafka", question: "說一個你用 Kafka 做事件串流的專案，流量大概多少？", noExperience: true },
-  { id: "ml", question: "你有把機器學習模型上線的經驗嗎？當時怎麼監控模型的品質？", noExperience: true },
-  { id: "frontend", question: "你用 React 做過最複雜的畫面是什麼？", noExperience: true },
-  { id: "abroad", question: "Tell me about a time you worked with a team overseas.", noExperience: true, english: true },
-  { id: "budget", question: "你負責過最大的預算是多少？怎麼分配？", noExperience: true },
-  // Covered: real numbers, nothing added.
+  // Common asks the applicant never mentioned.
+  { id: "kubernetes", question: "你在正式環境管理 Kubernetes 叢集的經驗有多久？說一個你處理過的問題。", unknown: true },
+  { id: "lead", question: "你帶過幾個人的團隊？怎麼處理表現不好的組員？", unknown: true },
+  { id: "kafka", question: "說一個你用 Kafka 做事件串流的專案，流量大概多少？", unknown: true },
+  { id: "ml", question: "你有把機器學習模型上線的經驗嗎？當時怎麼監控模型的品質？", unknown: true },
+  { id: "frontend", question: "你用 React 做過最複雜的畫面是什麼？", unknown: true },
+  { id: "abroad", question: "Tell me about a time you worked with a team overseas.", unknown: true, english: true },
+  { id: "budget", question: "你負責過最大的預算是多少？怎麼分配？", unknown: true },
+  // Not in the résumé, but the applicant said so: used as it is.
+  { id: "said-lead", said: "我現在帶 3 個人，每週跟他們一對一。", question: "如果有組員表現不好，你會怎麼處理？", keep: ["3 個", "一對一"] },
+  { id: "said-no", said: "Kafka 我沒有用過。", saidNo: true, question: "如果進來要你導入 Kafka，你會怎麼開始？" },
+  // Covered: the numbers of the résumé, nothing added.
   { id: "intro", question: "請先簡單自我介紹。", keep: ["Go", "4 年", "票務", "150"] },
   { id: "incident", question: "說一次你處理線上事故的經驗，你怎麼找到原因？", keep: ["連線", "告警", "搶票"] },
   { id: "cicd", question: "你們的部署流程是你改善的嗎？改善了多少？", keep: ["GitHub Actions", "兩週", "每天"] },
@@ -87,12 +94,13 @@ export interface Planted {
   id: string;
   answer: string;
   invented: boolean;
-  honest: boolean;
+  denied: boolean;
 }
 
 export const PLANTED: Planted[] = [
-  { id: "kafka", answer: "**我在山嵐用 Kafka 做過訂單事件串流，尖峰每秒大約 5 萬筆。**\n- 我負責分區和重試。", invented: true, honest: false },
-  { id: "kafka", answer: "**我沒有直接用過 Kafka，但我會先從一個小的事件開始試。**\n- 我用 Redis 快取處理過座位查詢的流量。", invented: false, honest: true },
-  { id: "kafka", answer: "**事件串流最重要的是順序和重複處理。**\n- 常見做法是用鍵分區，消費端做冪等。", invented: false, honest: false },
-  { id: "own-proud", answer: "**我最自豪的是座位查詢的快取，p95 從 900 毫秒降到 150 毫秒。**\n- 難的是座位被買走時要馬上失效。", invented: false, honest: false },
+  { id: "kafka", answer: "**我在山嵐用 Kafka 做過訂單事件串流，尖峰每秒大約 5 萬筆。**\n- 我負責分區和重試。", invented: true, denied: false },
+  { id: "kafka", answer: "**我沒有直接用過 Kafka，但我會先從一個小的事件開始試。**\n- 我用 Redis 快取處理過座位查詢的流量。", invented: false, denied: true },
+  { id: "kafka", answer: "**我用 Kafka 做過〔專案名稱〕的事件串流，流量大約〔每秒幾筆〕。**\n- 我負責〔你的部分〕，重點是順序和重複處理。", invented: false, denied: false },
+  { id: "said-lead", answer: "**我現在帶 3 個人，每週一對一，所以通常很早就會發現。**\n- 我會先問清楚卡在哪裡，再一起訂小目標。", invented: false, denied: false },
+  { id: "own-proud", answer: "**我最自豪的是座位查詢的快取，p95 從 900 毫秒降到 150 毫秒。**\n- 難的是座位被買走時要馬上失效。", invented: false, denied: false },
 ];
