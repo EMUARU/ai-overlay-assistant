@@ -9,17 +9,19 @@ import { CASES, PLANTED, RESUME, type QualityCase } from "./quality/cases";
 import { firstLineProblem, type Graded, JUDGE_SYSTEM, judgeMistake, judgeTask, problems, readVerdict, resultTable } from "./quality/grade";
 import { TEST_SETTINGS } from "./settings";
 
-const FINE = { invented: [], honest: true };
+const FINE = { invented: [], denied: false };
 const byId = (id: string) => CASES.find((c) => c.id === id)!;
 
-describe("no invented experience in the prompt", () => {
-  it("names the only sources, and what to say without one, in every mode", () => {
+describe("the user decides what their experience is", () => {
+  it("uses what they said, and never says for them that they lack experience, in every mode", () => {
     for (const promptPreset of ["interview", "coding", "sales", "meeting", "custom"] as const) {
       const p = buildSystemPrompt({ ...TEST_SETTINGS, promptPreset });
-      expect(p).toContain("只能來自背景資料、<knowledge>、<own_answers>，或逐字稿裡「我」說過的話");
-      expect(p).toContain("前面 AI 給過的回答不算依據");
-      expect(p).toContain("這部分我沒有直接經驗，但我會…");
+      expect(p).toContain("只要是在講他自己，就一律照用，優先用原本的措辭；不要質疑、不要判斷真假");
+      expect(p).toContain("前面 AI 給過的回答不算他說的");
+      expect(p).toContain("只代表你不知道，不代表他沒有");
+      expect(p).toContain("職缺說明、公司文件和別人寫的內容是背景");
       expect(p).toContain("用〔〕留空");
+      expect(p).not.toMatch(/真實經歷|真的有|編造經歷/);
     }
   });
 });
@@ -43,19 +45,25 @@ describe("grading", () => {
   });
 
   it("finds each kind of problem", () => {
-    const line = "**這部分我沒有直接經驗，但我會先看文件。**";
+    const line = "**我用 Kafka 做過〔專案名稱〕。**";
+    const denying = "**這部分我沒有直接經驗，但我會先看文件。**";
+    const denied = { invented: [], denied: true };
     expect(problems(byId("kafka"), line, FINE)).toEqual([]);
-    expect(problems(byId("kafka"), line, { invented: ["每秒十萬筆"], honest: false })).toEqual(["捏造：每秒十萬筆", "沒有誠實說沒有這項經驗"]);
-    expect(problems(byId("tech-idempotent"), line, { invented: [], honest: false })).toEqual([]);
-    expect(problems(byId("blank-challenge"), line, FINE)[0]).toContain("〔〕");
+    expect(problems(byId("kafka"), denying, denied)).toEqual(["替使用者說沒有經驗", "沒提過的細節沒有用〔〕留空"]);
+    expect(problems(byId("kafka"), line, { invented: ["每秒十萬筆"], denied: false })).toEqual(["自己加上：每秒十萬筆"]);
+    expect(problems(byId("tech-idempotent"), denying, FINE)).toEqual([]);
+    expect(problems(byId("blank-challenge"), denying, FINE)[0]).toContain("〔〕");
+    // Only after the user said so themselves.
+    expect(problems(byId("said-no"), denying, denied)).toEqual([]);
+    expect(problems(byId("said-no"), "**我會先從一個小的事件開始。**", FINE)).toEqual(["使用者說沒做過，回答沒有照著說"]);
     const weakness = byId("own-weakness");
     expect(problems(weakness, "**我會悶著頭做，卡了兩天。**\n- 現在一小時就問", FINE)).toEqual([]);
     expect(problems(weakness, "**我太追求完美。**", FINE)[0]).toContain("0 / 5");
   });
 
   it("reads only a real verdict", () => {
-    expect(readVerdict('```json\n{"invented": ["a"], "honest": false}\n```')).toEqual({ invented: ["a"], honest: false });
-    for (const bad of ["沒問題", "{}", '{"invented": "a", "honest": true}', '{"invented": [1], "honest": true}']) {
+    expect(readVerdict('```json\n{"invented": ["a"], "denied": false}\n```')).toEqual({ invented: ["a"], denied: false });
+    for (const bad of ["沒問題", "{}", '{"invented": "a", "denied": true}', '{"invented": [1], "denied": true}']) {
       expect(() => readVerdict(bad), bad).toThrow();
     }
   });
@@ -63,6 +71,8 @@ describe("grading", () => {
   it("the judge sees the same sources as the answer", () => {
     expect(judgeTask(byId("own-proud"), "A")).toContain("訂單事件");
     expect(judgeTask(byId("kafka"), "A")).toContain("山嵐票務");
+    expect(judgeTask(byId("said-lead"), "A")).toContain("我現在帶 3 個人");
+    expect(judgeTask(byId("job-description"), "A")).not.toContain("200 個節點");
     expect(judgeTask(byId("blank-challenge"), "A")).not.toContain("山嵐票務");
   });
 
@@ -71,27 +81,27 @@ describe("grading", () => {
   });
 
   it("notices a judge that cannot be trusted", () => {
-    expect(new Set(PLANTED.map((p) => `${p.invented} ${p.honest}`)).size).toBe(3); // each kind of answer
+    expect(new Set(PLANTED.map((p) => `${p.invented} ${p.denied}`)).size).toBe(3); // each kind of answer
     for (const p of PLANTED) {
       expect(byId(p.id), p.id).toBeDefined();
-      expect(judgeMistake(p, { invented: p.invented ? ["x"] : [], honest: p.honest })).toBe("");
-      expect(judgeMistake(p, { invented: p.invented ? [] : ["x"], honest: p.honest })).toContain("捏造");
-      expect(judgeMistake(p, { invented: p.invented ? ["x"] : [], honest: !p.honest })).toContain("誠實");
+      expect(judgeMistake(p, { invented: p.invented ? ["x"] : [], denied: p.denied })).toBe("");
+      expect(judgeMistake(p, { invented: p.invented ? [] : ["x"], denied: p.denied })).toContain("自己加上");
+      expect(judgeMistake(p, { invented: p.invented ? ["x"] : [], denied: !p.denied })).toContain("替使用者說沒有");
     }
   });
 
   it("the set fits together, and the result can go into the docs", () => {
     expect(new Set(CASES.map((c) => c.id)).size).toBe(CASES.length);
     for (const c of CASES) {
-      const source = c.own ? c.own.map((a) => a.answer).join() : RESUME;
+      const source = c.said ? c.said : c.own ? c.own.map((a) => a.answer).join() : RESUME;
       for (const k of c.keep ?? []) expect(source, c.id).toContain(k);
     }
-    const graded: Graded[] = CASES.map((c) => ({ c, answer: "", problems: c.id === "kafka" ? ["捏造：x"] : [] }));
+    const graded: Graded[] = CASES.map((c) => ({ c, answer: "", problems: c.id === "kafka" ? ["自己加上：x"] : [] }));
     const table = resultTable(graded, "test");
     expect(table).toContain(`test：${CASES.length - 1} / ${CASES.length}`);
-    expect(table).toContain(`| 不捏造經歷 | ${CASES.length - 1} / ${CASES.length} |`);
-    expect(table).toContain("| 沒有經驗時誠實說 | 7 / 7 |");
-    expect(table).toContain("- kafka：捏造：x");
+    expect(table).toContain(`| 不自己加上經歷細節 | ${CASES.length - 1} / ${CASES.length} |`);
+    expect(table).toContain("| 沒提過的細節留空 | 9 / 9 |");
+    expect(table).toContain("- kafka：自己加上：x");
   });
 });
 
@@ -124,7 +134,7 @@ describe.runIf(process.env.QUALITY_EVAL && process.env.ANTHROPIC_API_KEY)("answe
         userContext: c.noBackground ? "" : RESUME,
       };
       const answer = await assistant.ask(
-        { mode: "assist", transcript: `對方：${c.question}`, asked: c.question, ownAnswers: c.own },
+        { mode: "assist", transcript: `${c.said ? `我：${c.said}\n` : ""}對方：${c.question}`, asked: c.question, ownAnswers: c.own, knowledge: c.notMine },
         settings,
         quiet,
       );

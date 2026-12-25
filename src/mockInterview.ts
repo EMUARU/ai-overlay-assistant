@@ -24,7 +24,7 @@ export interface PracticeTurn {
 const KIND: Record<PromptPreset, { label: string; brief: string }> = {
   interview: {
     label: "面試",
-    brief: "你是面試官。以行為題、經歷題、動機題為主，搭配這個職位的專業問題；從背景資料裡的真實經歷和職缺要求出題。",
+    brief: "你是面試官。以行為題、經歷題、動機題為主，搭配這個職位的專業問題；從背景資料裡的經歷和職缺要求出題。",
   },
   coding: {
     label: "技術面試",
@@ -84,7 +84,7 @@ export function gradeTask(before: readonly PracticeTurn[], turn: PracticeTurn, n
     "**N / 10** 一句話總評。分數要有依據，普通的回答就給普通的分數。",
     "- 好的地方：一點，具體指出是哪句話。",
     "- 可以更好：一到兩點，具體到下次怎麼說。",
-    "**可以這樣說**：示範開頭一到兩句，只用使用者真的有的經歷；缺的數字用〔〕留空。",
+    "**可以這樣說**：示範開頭一到兩句，用使用者提過的經歷，不質疑真假；他沒提過的細節用〔〕留空。",
     ...(last ? [] : ["最後另起一行寫下一題，前面加上 <next> 標記，例如：<next>題目"]),
   ].join("\n");
 }
