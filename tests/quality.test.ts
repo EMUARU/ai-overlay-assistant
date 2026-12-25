@@ -16,9 +16,10 @@ describe("the user decides what their experience is", () => {
   it("uses what they said, and never says for them that they lack experience, in every mode", () => {
     for (const promptPreset of ["interview", "coding", "sales", "meeting", "custom"] as const) {
       const p = buildSystemPrompt({ ...TEST_SETTINGS, promptPreset });
-      expect(p).toContain("一律照用，優先用原本的措辭；不要質疑、不要判斷真假");
+      expect(p).toContain("只要是在講他自己，就一律照用，優先用原本的措辭；不要質疑、不要判斷真假");
       expect(p).toContain("前面 AI 給過的回答不算他說的");
       expect(p).toContain("只代表你不知道，不代表他沒有");
+      expect(p).toContain("職缺說明、公司文件和別人寫的內容是背景");
       expect(p).toContain("用〔〕留空");
       expect(p).not.toMatch(/真實經歷|真的有|編造經歷/);
     }
@@ -54,6 +55,7 @@ describe("grading", () => {
     expect(problems(byId("blank-challenge"), denying, FINE)[0]).toContain("〔〕");
     // Only after the user said so themselves.
     expect(problems(byId("said-no"), denying, denied)).toEqual([]);
+    expect(problems(byId("said-no"), "**我會先從一個小的事件開始。**", FINE)).toEqual(["使用者說沒做過，回答沒有照著說"]);
     const weakness = byId("own-weakness");
     expect(problems(weakness, "**我會悶著頭做，卡了兩天。**\n- 現在一小時就問", FINE)).toEqual([]);
     expect(problems(weakness, "**我太追求完美。**", FINE)[0]).toContain("0 / 5");
@@ -70,6 +72,7 @@ describe("grading", () => {
     expect(judgeTask(byId("own-proud"), "A")).toContain("訂單事件");
     expect(judgeTask(byId("kafka"), "A")).toContain("山嵐票務");
     expect(judgeTask(byId("said-lead"), "A")).toContain("我現在帶 3 個人");
+    expect(judgeTask(byId("job-description"), "A")).not.toContain("200 個節點");
     expect(judgeTask(byId("blank-challenge"), "A")).not.toContain("山嵐票務");
   });
 
@@ -97,7 +100,7 @@ describe("grading", () => {
     const table = resultTable(graded, "test");
     expect(table).toContain(`test：${CASES.length - 1} / ${CASES.length}`);
     expect(table).toContain(`| 不自己加上經歷細節 | ${CASES.length - 1} / ${CASES.length} |`);
-    expect(table).toContain("| 沒提過的細節留空 | 8 / 8 |");
+    expect(table).toContain("| 沒提過的細節留空 | 9 / 9 |");
     expect(table).toContain("- kafka：自己加上：x");
   });
 });
@@ -131,7 +134,7 @@ describe.runIf(process.env.QUALITY_EVAL && process.env.ANTHROPIC_API_KEY)("answe
         userContext: c.noBackground ? "" : RESUME,
       };
       const answer = await assistant.ask(
-        { mode: "assist", transcript: `${c.said ? `我：${c.said}\n` : ""}對方：${c.question}`, asked: c.question, ownAnswers: c.own },
+        { mode: "assist", transcript: `${c.said ? `我：${c.said}\n` : ""}對方：${c.question}`, asked: c.question, ownAnswers: c.own, knowledge: c.notMine },
         settings,
         quiet,
       );

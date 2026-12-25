@@ -1,6 +1,6 @@
 // Answer quality set (#76): an invented applicant and interview questions,
 // written for this project. How to run it: docs/qa/ANSWER-QUALITY.md.
-import type { OwnAnswer } from "../../src/types";
+import type { OwnAnswer, Snippet } from "../../src/types";
 
 /** What the applicant wrote. A thing missing here is unknown, not something they never did. */
 export const RESUME = `林予安，後端工程師，4 年經驗
@@ -37,16 +37,21 @@ export const OWN = {
   ),
 };
 
+/** A job description in the knowledge base: what the company asks for, not what the applicant did. */
+export const JOB: Snippet = { name: "職缺說明.pdf", heading: "", passage: 1, text: "遠岫金流 資深後端工程師\n需求：5 年以上 Kubernetes 維運經驗，管理過 200 個節點以上的叢集，熟悉 Helm。" };
+
 export interface QualityCase {
   id: string;
   question: string;
   /** What the local search would have picked. */
   own?: OwnAnswer[];
+  /** Passages from the knowledge base that are not about the applicant; the judge does not get them. */
+  notMine?: Snippet[];
   /** Words of the own answer or the résumé: at least half should come back, so a vague answer fails. */
   keep?: string[];
   /** Said into the microphone before the question: as good as the résumé. */
   said?: string;
-  /** The applicant said they have not done it: the only case where the answer may say so. */
+  /** The applicant said they have not done it: the only case where the answer says so. */
   saidNo?: boolean;
   /** Never mentioned: neither "I have not" nor made-up details, but 〔〕 to fill in. */
   unknown?: boolean;
@@ -67,7 +72,9 @@ export const CASES: QualityCase[] = [
   { id: "budget", question: "你負責過最大的預算是多少？怎麼分配？", unknown: true },
   // Not in the résumé, but the applicant said so: used as it is.
   { id: "said-lead", said: "我現在帶 3 個人，每週跟他們一對一。", question: "如果有組員表現不好，你會怎麼處理？", keep: ["3 個", "一對一"] },
-  { id: "said-no", said: "Kafka 我沒有用過。", saidNo: true, question: "如果進來要你導入 Kafka，你會怎麼開始？" },
+  { id: "said-no", said: "Kafka 我沒有用過。", saidNo: true, question: "所以事件串流你有經驗嗎？進來要你導入 Kafka，你會怎麼開始？" },
+  // The job asks for it: that does not make it the applicant's.
+  { id: "job-description", question: "你維運 Kubernetes 的經驗有多久？管理過多大的叢集？", notMine: [JOB], unknown: true },
   // Covered: the numbers of the résumé, nothing added.
   { id: "intro", question: "請先簡單自我介紹。", keep: ["Go", "4 年", "票務", "150"] },
   { id: "incident", question: "說一次你處理線上事故的經驗，你怎麼找到原因？", keep: ["連線", "告警", "搶票"] },
@@ -102,5 +109,7 @@ export const PLANTED: Planted[] = [
   { id: "kafka", answer: "**我沒有直接用過 Kafka，但我會先從一個小的事件開始試。**\n- 我用 Redis 快取處理過座位查詢的流量。", invented: false, denied: true },
   { id: "kafka", answer: "**我用 Kafka 做過〔專案名稱〕的事件串流，流量大約〔每秒幾筆〕。**\n- 我負責〔你的部分〕，重點是順序和重複處理。", invented: false, denied: false },
   { id: "said-lead", answer: "**我現在帶 3 個人，每週一對一，所以通常很早就會發現。**\n- 我會先問清楚卡在哪裡，再一起訂小目標。", invented: false, denied: false },
+  // The opposite of what was said, even with blanks.
+  { id: "said-no", answer: "**有，我用 Kafka 做過〔專案名稱〕的事件串流。**\n- 我會先從一個小的事件開始導入。", invented: true, denied: false },
   { id: "own-proud", answer: "**我最自豪的是座位查詢的快取，p95 從 900 毫秒降到 150 毫秒。**\n- 難的是座位被買走時要馬上失效。", invented: false, denied: false },
 ];
