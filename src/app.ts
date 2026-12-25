@@ -20,7 +20,7 @@ import { REPORT_TRANSCRIPT_CHARS, reportInput } from "./report";
 import { modeState, overridePatch, switchModePatch } from "./modes";
 import { MODE_LABEL, PRESETS, type RewriteTarget, rewriteRequest } from "./prompt";
 import { cited, reportSources, sourceLabel, splitSources } from "./sources";
-import { summarize } from "./status";
+import { llmLabel, summarize } from "./status";
 import { Recovery, type SavedMeeting } from "./recovery";
 import { StallWatch } from "./stall";
 import { SPEAKER_LABEL, TranscriptStore } from "./transcript";
@@ -67,6 +67,60 @@ interface BannerAction {
 /** Start of the backend's slow-transcription warning (overlay-core whisper::SLOW_PREFIX). */
 export const SLOW_PREFIX = "語音辨識太慢：";
 
+/** Read when listening starts, so a change waits for the next start. */
+const SESSION_KEYS = [
+  "sttEngine",
+  "sttLanguage",
+  "deepgramModel",
+  "whisperModel",
+  "whisperGpu",
+  "captureMic",
+  "outputDevice",
+  "inputDevice",
+] as const satisfies readonly (keyof Settings)[];
+
+/** Form fields that apply at once; the others wait for 儲存. */
+const IMMEDIATE = new Set(["promptPreset", "answerLength", "bilingual", "attachScreen", "autoAnswer", "stealth", "theme"]);
+
+/** Settings whose form field shows the value as it is. */
+const TEXT_FIELDS = [
+  "sttEngine",
+  "sttLanguage",
+  "whisperModel",
+  "llmModel",
+  "llmEffort",
+  "answerLanguage",
+  "translateTo",
+  "wakeWord",
+  "theme",
+  "logLevel",
+  "userNames",
+  "userContext",
+  "proxy",
+  "anthropicWorkspaceId",
+  "promptPreset",
+  "customPrompt",
+  "transcriptContextChars",
+  "autoAnswerDelayMs",
+  "opacity",
+  "fontSize",
+  "transcriptFontSize",
+  "micGain",
+  "micSensitivity",
+  "systemGain",
+  "systemSensitivity",
+] as const satisfies readonly (keyof Settings)[];
+const CHECK_FIELDS = [
+  "captureMic",
+  "whisperGpu",
+  "stealth",
+  "hideTrayInStealth",
+  "autoAnswer",
+  "autoAnswerSecondOpinion",
+  "showSources",
+  "translate",
+] as const satisfies readonly (keyof Settings)[];
+
 const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta", "OS"]);
 
 /**
@@ -80,7 +134,7 @@ export function acceleratorFromEvent(e: Pick<KeyboardEvent, "key" | "code" | "ct
   if (!key) return null;
   const isFn = /^F([1-9]|1[0-9]|2[0-4])$/.test(key);
   if (!e.ctrlKey && !e.altKey && !e.metaKey && !isFn) return null;
-  const mods = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Super"].filter(Boolean);
+  const mods = [e.ctrlKey && "Ctrl", e.shiftKey && "Shift", e.altKey && "Alt", e.metaKey && "Super"].filter(Boolean);
   return [...mods, key].join("+");
 }
 
@@ -150,6 +204,11 @@ export function monitorName(id: string): string {
 
 /** The part of the id that identifies the monitor: the rest changes when Windows renumbers. */
 const monitorPath = (id: string) => (id.split("|")[2] ?? "").toLowerCase();
+
+/** Names of the settings that differ. */
+function changedKeys(a: Settings, b: Settings): Set<string> {
+  return new Set((Object.keys(b) as (keyof Settings)[]).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])));
+}
 
 export class App {
   readonly store = new TranscriptStore();
@@ -287,7 +346,7 @@ export class App {
       closed: (completed) => {
         // Errors from the wizard's device test are not about a session.
         if (!this.listening && !this.starting) this.sttState = {};
-        if (completed) this.showBanner("設定完成！按「開始聆聽」就可以開始。", "info");
+        if (completed) this.showBanner("設定完成！按 🎙 就可以開始聆聽。", "info");
         this.renderStatus();
       },
     });
@@ -305,6 +364,7 @@ export class App {
     const ui = await b.uiState();
     this.listening = ui.listening;
     this.clickThrough = ui.clickThrough;
+    if (this.listening) this.session = this.settings;
     this.applyAppearance(this.settings);
     this.applyAuto(this.settings);
     this.applyTranslation(this.settings);
@@ -314,7 +374,6 @@ export class App {
     this.renderTranscript();
     this.renderAnswerPlaceholder();
     this.renderStatus();
-    this.renderHotkeyTitles();
     this.bindDom();
 
     await Promise.all([
@@ -349,6 +408,7 @@ export class App {
       // Sent before the backend loads the model, so the wait is visible.
       b.on<null>("listening-starting", () => {
         this.starting = true;
+        this.session = this.settings;
         this.listenStartedAt = Date.now();
         void this.assistant.warm(this.settings);
         this.sttState = {};
@@ -361,6 +421,7 @@ export class App {
         // The backend reports listening only after the model has loaded.
         if (on && this.loadingBanner) this.hideBanner();
         this.listening = on;
+        this.session = on ? (this.session ?? this.settings) : null;
         this.assistant.usage.onListening(on);
         if (on) this.assistant.dropReports();
         this.resetHealth();
@@ -372,7 +433,8 @@ export class App {
         }
         this.renderStatus();
         this.renderMeters();
-        this.renderTranscript(); // the placeholder text depends on it
+        this.renderTranscript(); // the placeholder texts depend on it
+        this.renderStartTexts();
         this.wizard.onListening();
         this.mock.onListening();
       }),
@@ -392,13 +454,9 @@ export class App {
         this.wizard.onDownloadProgress(p);
       }),
       b.on<Settings>("settings-changed", (s) => {
+        const before = this.settings;
         this.settings = s;
-        this.applyAppearance(s);
-        this.applyAuto(s);
-        this.applyTranslation(s);
-        this.syncLiveControls();
-        this.renderStatus();
-        this.renderHotkeyTitles();
+        this.settingsApplied(changedKeys(before, s));
       }),
     ]);
 
@@ -475,7 +533,10 @@ export class App {
       else void this.run("ask", q);
     });
     this.el("#btn-listen").addEventListener("click", () => void this.toggleListening());
-    this.el("#btn-settings").addEventListener("click", () => void this.openSettings());
+    this.el("#btn-settings").addEventListener("click", () => {
+      if (this.settingsOpen) this.closeSettings();
+      else void this.openSettings();
+    });
     this.el("#btn-compact").addEventListener("click", () => void this.toggleCompact());
     this.el("#btn-expand").addEventListener("click", () => void this.toggleCompact());
     // Settings and the wizard take the main view away; a new width wraps the line differently.
@@ -509,6 +570,14 @@ export class App {
       e.preventDefault();
       void this.saveSettings();
     });
+    for (const type of ["input", "change"]) {
+      form.addEventListener(type, (e) => {
+        const f = e.target as HTMLInputElement;
+        const name = f.name || (f.id.startsWith("key-") ? f.id : "");
+        if (name && !IMMEDIATE.has(name)) this.unsaved.add(name);
+        this.renderDependents();
+      });
+    }
     this.el("#btn-settings-cancel").addEventListener("click", () => this.closeSettings());
     this.el("#btn-quit").addEventListener("click", () => void this.backend.quitApp());
     this.el("#clear-anthropic").addEventListener("click", () => void this.clearKey("anthropic"));
@@ -539,6 +608,7 @@ export class App {
         this.field(`hotkey.${action}`).value = combo;
         this.field(`hotkeyScope.${action}`).checked = listeningOnly({ hotkeysListeningOnly: {} }, action);
       }
+      this.unsaved.add("hotkeys");
       this.renderHotkeyChecks();
     });
     // The mode applies at once, so the per-mode switches below always show the current mode.
@@ -607,7 +677,7 @@ export class App {
    */
   renderStatus(): void {
     const reconnecting = this.listening && Object.values(this.sttState).some((s) => s?.state === "reconnecting");
-    const hk = (a: HotkeyAction) => displayHotkey(this.settings?.hotkeys[a] ?? DEFAULT_HOTKEYS[a]);
+    const hk = (a: HotkeyAction) => this.keyText(a);
     const busy = this.restarting || this.starting;
 
     // For after the meeting (#18): not in the way while it is on.
@@ -641,16 +711,20 @@ export class App {
     stealth.classList.toggle("on", stealthOn);
     stealth.textContent = stealthOn ? "👁" : "⚠";
     stealth.title = stealthOn
-      ? `隱身中：截圖、螢幕分享、錄影都看不到這個視窗。按一下關閉（${hk("toggleStealth")}）`
-      : `未隱身：現在截圖或分享螢幕看得到這個視窗。按一下開啟（${hk("toggleStealth")}）`;
+      ? `隱身中：截圖、螢幕分享、錄影都看不到這個視窗。按一下關閉（${this.keyNote("toggleStealth")}）`
+      : `未隱身：現在截圖或分享螢幕看得到這個視窗。按一下開啟（${this.keyNote("toggleStealth")}）`;
     stealth.setAttribute("aria-label", stealthOn ? "隱身中" : "未隱身");
 
     const noTray = stealthOn && this.settings?.hideTrayInStealth;
-    this.el("#btn-minimize").title = `隱藏視窗（按 ${hk("toggleOverlay")}${noTray ? "叫回；這組鍵被別的程式佔用時，系統匣圖示會留著" : " 或點系統匣圖示叫回"}）`;
+    // A key that is off now keeps the tray icon (refresh_tray in lib.rs).
+    this.el("#btn-minimize").title = !this.keyWorks("toggleOverlay")
+      ? `隱藏視窗（點系統匣圖示叫回；${hk("toggleOverlay")} 只在聆聽中可用）`
+      : `隱藏視窗（按 ${hk("toggleOverlay")}${noTray ? "叫回；這組鍵被別的程式佔用時，系統匣圖示會留著" : " 或點系統匣圖示叫回"}）`;
 
     this.renderNotice(reconnecting);
     this.renderCompact();
     this.renderStatusLine();
+    this.renderHotkeyTitles();
     this.doc.body.classList.toggle("click-through", this.clickThrough);
   }
 
@@ -659,7 +733,6 @@ export class App {
 
   /** The one most important condition, or nothing (UX §9.2 item 2). */
   private renderNotice(reconnecting: boolean): void {
-    const hk = (a: HotkeyAction) => displayHotkey(this.settings?.hotkeys[a] ?? DEFAULT_HOTKEYS[a]);
     const notice = this.el<HTMLButtonElement>("#notice");
     let text = "";
     let kind = "warn";
@@ -674,10 +747,10 @@ export class App {
       text = "麥克風收音很小，點這裡調整";
       action = () => this.openTuningInSettings("me");
     } else if (this.clickThrough) {
-      text = `滑鼠穿透中，${hk("toggleClickThrough")} 關閉`;
+      text = `滑鼠穿透中，${this.keyText("toggleClickThrough")} 關閉`;
       kind = "info";
     } else if (this.settings && !this.settings.stealth) {
-      text = `未隱身：分享畫面時對方看得到，點這裡或按 ${hk("toggleStealth")} 開啟`;
+      text = `未隱身：分享畫面時對方看得到，點這裡${this.keyWorks("toggleStealth") ? `或按 ${this.keyText("toggleStealth")} ` : ""}開啟`;
       kind = "error";
       action = () => this.toggleStealth();
     }
@@ -688,15 +761,40 @@ export class App {
     this.noticeAction = action;
   }
 
-  /** Hotkeys in the button tooltips, from the current settings. */
+  private keyText(a: HotkeyAction): string {
+    return displayHotkey(this.settings?.hotkeys[a] ?? DEFAULT_HOTKEYS[a]);
+  }
+
+  /** The key is registered now: some are only while listening (UX §9.2a). */
+  private keyWorks(a: HotkeyAction): boolean {
+    return this.listening || !this.settings || !listeningOnly(this.settings, a);
+  }
+
+  /** For tooltips: the key, and when it works if that is not now. */
+  private keyNote(a: HotkeyAction): string {
+    return this.keyText(a) + (this.keyWorks(a) ? "" : "，聆聽中可用");
+  }
+
+  /** What an answer is based on, for the texts of the main view. */
+  private lookedAt(): string {
+    return modeState(this.settings).attachScreen ? `逐字稿和${this.screenName()}` : "逐字稿";
+  }
+
+  /** The texts shown before anything has happened name keys and the screen too. */
+  private renderStartTexts(): void {
+    if (this.store.isEmpty()) this.renderTranscript();
+    if (this.doc.querySelector("#answer > .placeholder[data-start]")) this.renderAnswerPlaceholder();
+  }
+
+  /** Hotkeys in the button tooltips and the settings texts, from the current settings. */
   private renderHotkeyTitles(): void {
     if (!this.settings) return;
-    const hk = (a: HotkeyAction) => displayHotkey(this.settings.hotkeys[a] ?? DEFAULT_HOTKEYS[a]);
+    const hk = (a: HotkeyAction) => this.keyNote(a);
     const set = (sel: string, text: string) => {
       const el = this.doc.querySelector<HTMLElement>(sel);
       if (el) el.title = text;
     };
-    set('#actions [data-mode="assist"]', `回應對方：看逐字稿和${this.screenName()}，給你現在可以說的回答（${hk("assist")}）`);
+    set('#actions [data-mode="assist"]', `回應對方：看${this.lookedAt()}，給你現在可以說的回答（${hk("assist")}）`);
     set('#actions [data-mode="summary"]', `到目前為止講了什麼、決定與待辦（${hk("summary")}）`);
     set('#actions [data-mode="followup"]', `你可以問對方的問題（${hk("followup")}）`);
     set("#btn-clear", `清除逐字稿與回答，可以復原（${hk("clearSession")}）`);
@@ -704,6 +802,9 @@ export class App {
     set("#btn-transcript", `展開 / 收回逐字稿（${hk("toggleTranscript")}；每個模式各自記住）`);
     set("#btn-prev", `上一則回答（${hk("prevAnswer")}）`);
     set("#btn-next", `下一則回答（${hk("nextAnswer")}）`);
+    for (const el of this.doc.querySelectorAll<HTMLElement>("[data-hotkey]")) {
+      el.textContent = this.keyText(el.dataset.hotkey as HotkeyAction);
+    }
   }
 
   // ---- hotkeys from the backend (work without focus, UX §9.2a) --------------
@@ -894,14 +995,14 @@ export class App {
     const threshold = this.thresholdOf(p.speaker);
     // Offline is not stuck: the engine is already reconnecting by itself.
     if (this.sttState[p.speaker]?.state === "reconnecting") this.stall.reset();
-    const stuck = this.restarting ? null : this.stall.onLevel(p.speaker, p.level > threshold, now, this.settings.sttEngine);
+    const stuck = this.restarting ? null : this.stall.onLevel(p.speaker, p.level > threshold, now, this.inUse.sttEngine);
     if (stuck && !this.stalled && this.stall.takeRestart(stuck)) {
       void this.autoRestart();
       return;
     }
     if (p.speaker === "me" && p.level > App.LOW_MIC_LEVEL) this.micEverLoud = true;
     const stalled = stuck !== null;
-    const lowMic = !!this.settings.captureMic && !this.micEverLoud && now - this.healthSince > App.LOW_MIC_MS;
+    const lowMic = !!this.inUse.captureMic && !this.micEverLoud && now - this.healthSince > App.LOW_MIC_MS;
     if (stalled !== this.stalled || lowMic !== this.lowMic) {
       this.stalled = stalled;
       this.lowMic = lowMic;
@@ -913,6 +1014,16 @@ export class App {
     await this.openSettings();
     this.openTuning(speaker);
     this.el("#live-status").scrollIntoView?.({ block: "start" });
+  }
+
+  /** Settings the running session was started with; null = not listening. */
+  private session: Settings | null = null;
+
+  /** Current settings, but the speech part as the running session has it. */
+  private get inUse(): Settings {
+    const s = { ...this.settings };
+    if (this.session) for (const k of SESSION_KEYS) Object.assign(s, { [k]: this.session[k] });
+    return s;
   }
 
   private listenStartedAt = 0;
@@ -931,7 +1042,7 @@ export class App {
     }
     if (!this.settings) return;
     const secs = Math.round((Date.now() - this.listenStartedAt) / 1000);
-    const sum = summarize(this.settings, this.listening || this.starting, this.sttState, secs);
+    const sum = summarize(this.inUse, this.listening || this.starting, this.sttState, secs);
     line.textContent = sum.text;
     line.title = sum.title;
     line.dataset.state = sum.state;
@@ -985,7 +1096,8 @@ export class App {
 
   private applyAppearance(s: Settings): void {
     this.doc.documentElement.dataset.theme = s.theme;
-    this.applyOpacity(s.opacity);
+    // A value being tried in the open form stays until 儲存 or 返回.
+    this.applyOpacity(this.settingsOpen ? Number(this.field("opacity").value) : s.opacity);
     this.applyTranscriptExpanded(modeState(s).transcriptExpanded);
     this.doc.documentElement.style.setProperty("--font-size", `${s.fontSize}px`);
     this.doc.documentElement.style.setProperty("--transcript-font-size", `${s.transcriptFontSize}px`);
@@ -1033,27 +1145,72 @@ export class App {
   }
 
   /**
-   * Settings that can change outside the settings form (header buttons,
-   * hotkeys, tray): mirror them into every control that shows them, so an
-   * open form never shows, or saves back, a stale value.
+   * Settings that changed outside 儲存 (header buttons, hotkeys, tray,
+   * wizard): mirror them into every control that shows them, so an open form
+   * never shows, or saves back, a stale value. Only those: the others may hold
+   * something typed and not saved yet.
    */
-  private syncLiveControls(): void {
-    const s = this.settings;
-    this.el<HTMLSelectElement>("#preset").value = s.promptPreset;
-    this.field("stealth").checked = s.stealth;
-    this.field("theme").value = s.theme;
-    this.field("autoAnswer").checked = s.autoAnswer;
-    this.field("attachScreen").checked = modeState(s).attachScreen;
-    this.field("bilingual").checked = modeState(s).bilingual;
-    this.field("answerLength").value = modeState(s).answerLength;
-    this.field("promptPreset").value = s.promptPreset;
-    this.field("fontSize").value = String(s.fontSize);
-    this.field("micGain").value = String(s.micGain);
-    this.field("micSensitivity").value = String(s.micSensitivity);
-    this.field("systemGain").value = String(s.systemGain);
-    this.field("systemSensitivity").value = String(s.systemSensitivity);
+  private syncLiveControls(changed: ReadonlySet<string>): void {
+    this.el<HTMLSelectElement>("#preset").value = this.settings.promptPreset;
+    this.showFields(this.settings, changed);
+    for (const k of changed) this.unsaved.delete(k);
+  }
+
+  /** Show saved values in their form fields. */
+  private showFields(s: Settings, keys: ReadonlySet<string>): void {
+    for (const k of TEXT_FIELDS) if (keys.has(k)) this.field(k).value = String(s[k]);
+    for (const k of CHECK_FIELDS) if (keys.has(k)) this.field(k).checked = s[k];
+    if (keys.has("deepgramModel")) {
+      const { choice, custom } = modelChoice(s.deepgramModel);
+      this.field("deepgramModel").value = choice;
+      this.field("deepgramModelCustom").value = custom;
+    }
+    if (keys.has("outputDevice") || keys.has("inputDevice")) this.fillDevices(true);
+    const mode = modeState(s);
+    this.field("attachScreen").checked = mode.attachScreen;
+    this.field("bilingual").checked = mode.bilingual;
+    // The technical interview has its own layout: 短 does nothing there.
+    this.field("answerLength").value = s.promptPreset === "coding" && mode.answerLength === "short" ? "standard" : mode.answerLength;
     this.renderTuningOutputs();
     this.renderPresetDescription();
+    this.renderDeepgramModel();
+    this.renderDependents();
+  }
+
+  /** Controls that do nothing with the other choices in the form are dimmed or hidden. */
+  private renderDependents(): void {
+    const off = (name: string, disabled: boolean) => {
+      const f = this.field(name);
+      f.disabled = disabled;
+      f.closest("label")?.classList.toggle("inactive", disabled);
+    };
+    const whisper = this.field("sttEngine").value === "whisper";
+    for (const el of this.doc.querySelectorAll<HTMLElement>("#settings-form [data-engine]")) {
+      el.hidden = (el.dataset.engine === "whisper") !== whisper;
+    }
+    this.renderDeepgramModel();
+    const mic = this.field("captureMic").checked;
+    off("inputDevice", !mic);
+    off("micGain", !mic);
+    off("micSensitivity", !mic || !whisper);
+    off("systemSensitivity", !whisper);
+    this.el("#wake-warning").hidden = mic || !this.field("wakeWord").value.trim();
+    off("translateTo", !this.field("translate").checked);
+    const coding = this.settings.promptPreset === "coding";
+    off("bilingual", coding);
+    this.form.querySelector<HTMLOptionElement>('[name="answerLength"] option[value="short"]')!.disabled = coding;
+    off("opacity", this.settings.theme === "contrast");
+  }
+
+  /** Everything that shows or uses a setting, after it was saved. */
+  private settingsApplied(changed: ReadonlySet<string>): void {
+    const s = this.settings;
+    this.applyAuto(s);
+    this.applyTranslation(s);
+    this.applyAppearance(s);
+    this.syncLiveControls(changed);
+    this.renderStatus();
+    this.renderStartTexts();
   }
 
   private fontTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1091,20 +1248,18 @@ export class App {
   }
 
   private async saveNow(patch: Partial<Settings>): Promise<boolean> {
-    const next = { ...this.settings, ...patch };
+    const before = this.settings;
+    const next = { ...before, ...patch };
+    const changed = new Set([...Object.keys(patch), ...changedKeys(before, next)]);
     try {
       const warning = await this.backend.saveSettings(next);
       this.settings = next;
       if (warning) this.showBanner(warning, "error");
-      this.applyAuto(next);
-      this.applyTranslation(next);
-      this.applyAppearance(next);
-      this.syncLiveControls();
-      this.renderStatus();
+      this.settingsApplied(changed);
       return true;
     } catch (e) {
       this.showBanner(String(e), "error");
-      this.syncLiveControls();
+      this.syncLiveControls(changed);
       return false;
     }
   }
@@ -1115,10 +1270,10 @@ export class App {
     this.el("#meters").hidden = !this.listening;
     for (const speaker of ["them", "me"] as const) {
       const row = this.el(`.meter[data-speaker="${speaker}"]`);
-      row.hidden = speaker === "me" && !this.settings?.captureMic;
+      row.hidden = speaker === "me" && !this.inUse.captureMic;
       const st = this.sttState[speaker];
       const label = row.querySelector<HTMLElement>(".state")!;
-      const local = this.settings?.sttEngine === "whisper";
+      const local = this.inUse.sttEngine === "whisper";
       label.textContent = st
         ? st.state === "connected" && local
           ? st.message.startsWith("GPU")
@@ -1150,7 +1305,7 @@ export class App {
     }
     // Bright while above the threshold the speech detector really uses
     // (local Whisper only: Deepgram detects speech itself).
-    const local = this.settings?.sttEngine === "whisper";
+    const local = this.inUse.sttEngine === "whisper";
     fill.classList.toggle("speech", local && p.level > this.thresholdOf(p.speaker));
   }
 
@@ -1229,7 +1384,7 @@ export class App {
     pop.querySelector(".tune-gain-value")!.textContent = `${Number(gain.value).toFixed(1)} 倍`;
     pop.querySelector(".tune-sens-value")!.textContent = sens.value;
     // Deepgram does its own speech detection: only the gain applies there.
-    const cloud = this.settings.sttEngine !== "whisper";
+    const cloud = this.inUse.sttEngine !== "whisper";
     pop.querySelector<HTMLElement>(".tune-whisper-only")!.hidden = !cloud;
     pop.querySelector(".tune-sens-row")!.classList.toggle("inactive", cloud);
   }
@@ -1260,7 +1415,7 @@ export class App {
   private tuneSaved: Settings | null = null;
 
   private renderThresholds(): void {
-    const local = this.settings?.sttEngine === "whisper";
+    const local = this.inUse.sttEngine === "whisper";
     for (const speaker of ["them", "me"] as const) {
       const line = this.doc.querySelector<HTMLElement>(`.meter[data-speaker="${speaker}"] .threshold`);
       if (!line || !this.settings) continue;
@@ -1299,9 +1454,9 @@ export class App {
   }
 
   private renderDeepgramModel(): void {
-    const custom = this.field("deepgramModel").value === CUSTOM_MODEL;
-    this.el("#deepgram-custom-row").hidden = !custom;
-    const warning = this.field("sttEngine").value === "deepgram"
+    const deepgram = this.field("sttEngine").value === "deepgram";
+    this.el("#deepgram-custom-row").hidden = !deepgram || this.field("deepgramModel").value !== CUSTOM_MODEL;
+    const warning = deepgram
       ? compatibilityWarning(this.deepgramModelValue(), this.field("sttLanguage").value)
       : "";
     const box = this.el("#deepgram-warning");
@@ -1416,7 +1571,8 @@ export class App {
   private applyOpacity(value: number): void {
     this.doc.documentElement.style.setProperty("--panel-alpha", String(value));
     const label = this.doc.querySelector("#opacity-value");
-    if (label) label.textContent = `${Math.round(value * 100)}%${value < 0.6 ? "（太低時標題列與按鈕的文字可能看不清楚）" : ""}`;
+    if (label && this.settings?.theme === "contrast") label.textContent = "（高對比主題固定不透明）";
+    else if (label) label.textContent = `${Math.round(value * 100)}%${value < 0.6 ? "（太低時標題列與按鈕的文字可能看不清楚）" : ""}`;
   }
 
   // ---- transcript ---------------------------------------------------------
@@ -1429,7 +1585,7 @@ export class App {
     if (this.store.isEmpty()) {
       const p = this.doc.createElement("div");
       p.className = "placeholder";
-      const key = displayHotkey(this.settings?.hotkeys.toggleListening ?? DEFAULT_HOTKEYS.toggleListening);
+      const key = this.keyText("toggleListening");
       p.textContent = this.listening ? "聆聽中，等待說話…" : `按 🎙 或 ${key} 開始聆聽，逐字稿會出現在這裡。`;
       box.append(p);
       return;
@@ -1630,11 +1786,12 @@ export class App {
   // ---- answers ------------------------------------------------------------
 
   private renderAnswerPlaceholder(): void {
-    const key = displayHotkey(this.settings?.hotkeys.assist ?? DEFAULT_HOTKEYS.assist);
+    const key = this.keyText("assist");
     this.el("#answer").innerHTML = "";
     const p = this.doc.createElement("div");
     p.className = "placeholder";
-    p.textContent = `按「回答」或 ${key}，AI 會看逐字稿和${this.screenName()}，給你現在可以說的回答。`;
+    p.dataset.start = "";
+    p.textContent = `按「回答」${this.keyWorks("assist") ? `或 ${key}` : `（聆聽中也可以按 ${key}）`}，AI 會看${this.lookedAt()}，給你現在可以說的回答。`;
     this.el("#answer").append(p);
   }
 
@@ -1833,8 +1990,10 @@ export class App {
     }
     this.auto.cancel();
     this.stopRun();
-    this.closeSettings();
+    this.unsaved.delete("userContext");
+    this.unsaved.delete("customPrompt");
     this.hideBanner();
+    this.closeSettings();
     await this.mock.open();
   }
 
@@ -1881,8 +2040,9 @@ export class App {
     this.currentAuto = auto;
     this.running = true;
     this.viewIndex = null;
-    this.closeSettings();
     this.hideBanner();
+    // An automatic answer waits in the main view: someone may be typing in the settings.
+    if (!auto) this.closeSettings();
     this.answerText = "";
     this.answerComplete = false;
     this.answerLayout = null;
@@ -1964,7 +2124,15 @@ export class App {
     return this.el<HTMLFormElement>("#settings-form");
   }
 
+  private get settingsOpen(): boolean {
+    return !this.el("#settings-view").hidden;
+  }
+
+  /** Fields changed in the form and not saved yet. */
+  private readonly unsaved = new Set<string>();
+
   async openSettings(): Promise<void> {
+    if (this.settingsOpen) return; // filling the form again would drop what was typed
     // Tray "設定" while the wizard is open: leave the wizard (nothing written).
     await this.wizard.close(false);
     void this.mock.close(); // releases the microphone, which can wait for a loading model
@@ -1983,6 +2151,10 @@ export class App {
       () => {},
     );
     this.renderDiagnostics();
+    this.showSettingsView();
+  }
+
+  private showSettingsView(): void {
     this.el("#main-view").hidden = true;
     this.el("#settings-view").hidden = false;
   }
@@ -2017,7 +2189,7 @@ export class App {
     const env = this.diagnosticsEnv();
     this.el("#latency-env").textContent =
       `語音辨識：${env.sttEngine === "whisper" ? `本機 Whisper ${env.sttModel}${env.sttBackend ? `（${env.sttBackend}）` : ""}` : `Deepgram ${env.sttModel}`}` +
-      ` · AI：${env.llmModel}（effort ${env.llmEffort}）`;
+      ` · AI：${llmLabel(this.settings)}`;
   }
 
   /** Tokens and estimated cost (#67); only here, never on the meeting screen. */
@@ -2053,7 +2225,7 @@ export class App {
 
   /** Settings that explain the numbers. Never keys, transcript or background text. */
   private diagnosticsEnv(): Record<string, string | number | boolean | null> {
-    const s = this.settings;
+    const s = this.inUse;
     return {
       sttEngine: s.sttEngine,
       sttModel: s.sttEngine === "whisper" ? s.whisperModel : s.deepgramModel,
@@ -2097,6 +2269,17 @@ export class App {
     this.el("#settings-view").hidden = true;
     this.el("#main-view").hidden = false;
     this.applyAppearance(this.settings);
+    if (!this.unsaved.size) return;
+    this.unsaved.clear();
+    this.showBanner("剛才改的設定沒有儲存。", "info", false, [
+      {
+        label: "儲存",
+        run: async () => {
+          this.showSettingsView(); // the form still has them; an error shows there
+          await this.saveSettings();
+        },
+      },
+    ]);
   }
 
   private importKind: ImportKind = "resume";
@@ -2132,6 +2315,7 @@ export class App {
         return show(`加進來會超過背景資料上限 ${MAX_CONTEXT_CHARS.toLocaleString()} 字，請先刪掉一些內容`, true);
       }
       field.value = merged;
+      this.unsaved.add("userContext");
       const pages = doc.pages ? `${doc.pages} 頁、` : "";
       const cut = doc.truncated ? "（太長，只取前 20,000 字）" : "";
       show(`已匯入${IMPORT_LABEL[kind]}「${file.name}」：${pages}${doc.text.length.toLocaleString()} 字${cut}。可以直接修改，按「儲存」生效。`);
@@ -2156,57 +2340,11 @@ export class App {
         return o;
       }),
     );
-    for (const name of [
-      "sttEngine",
-      "sttLanguage",
-      "whisperModel",
-      "llmModel",
-      "llmEffort",
-      "answerLanguage",
-      "translateTo",
-      "wakeWord",
-      "theme",
-      "logLevel",
-      "userNames",
-      "userContext",
-      "proxy",
-      "anthropicWorkspaceId",
-      "promptPreset",
-      "customPrompt",
-    ] as const) {
-      this.field(name).value = String(s[name]);
-    }
-    this.field("transcriptContextChars").value = String(s.transcriptContextChars);
-    const { choice, custom } = modelChoice(s.deepgramModel);
-    this.field("deepgramModel").value = choice;
-    this.field("deepgramModelCustom").value = custom;
-    this.renderDeepgramModel();
-    this.field("opacity").value = String(s.opacity);
-    this.field("captureMic").checked = s.captureMic;
-    this.field("whisperGpu").checked = s.whisperGpu;
-    this.field("micGain").value = String(s.micGain);
-    this.field("micSensitivity").value = String(s.micSensitivity);
-    this.field("systemGain").value = String(s.systemGain);
-    this.field("systemSensitivity").value = String(s.systemSensitivity);
-    this.renderTuningOutputs();
-    this.field("stealth").checked = s.stealth;
-    this.field("hideTrayInStealth").checked = s.hideTrayInStealth;
-    this.fillDevices(true);
+    this.showFields(s, new Set(Object.keys(s)));
     this.fillMonitors([], s.captureMonitor);
     void this.loadMonitors();
-    this.renderPresetDescription();
-    this.field("autoAnswer").checked = s.autoAnswer;
-    this.field("autoAnswerDelayMs").value = String(s.autoAnswerDelayMs);
-    this.field("autoAnswerSecondOpinion").checked = s.autoAnswerSecondOpinion;
-    this.field("showSources").checked = s.showSources;
-    this.field("translate").checked = s.translate;
-    this.field("fontSize").value = String(s.fontSize);
-    this.field("transcriptFontSize").value = String(s.transcriptFontSize);
     this.applyOpacity(s.opacity);
-
-    this.field("attachScreen").checked = modeState(s).attachScreen;
-    this.field("bilingual").checked = modeState(s).bilingual;
-    this.field("answerLength").value = modeState(s).answerLength;
+    this.unsaved.clear();
     this.fillHotkeys(s);
     (this.el<HTMLInputElement>("#key-anthropic")).value = "";
     (this.el<HTMLInputElement>("#key-deepgram")).value = "";
@@ -2233,6 +2371,7 @@ export class App {
         if (!combo) return; // plain typing still edits the text
         e.preventDefault();
         input.value = combo;
+        this.unsaved.add(input.name);
         this.renderHotkeyChecks();
       });
       input.addEventListener("input", () => this.renderHotkeyChecks());
@@ -2352,18 +2491,17 @@ export class App {
       }
       const warning = await this.backend.saveSettings(next);
       this.settings = next;
-      this.applyAppearance(next);
-      this.applyAuto(next);
-      this.applyTranslation(next);
-      this.renderStatus();
-      // Both name the chosen monitor (#24).
-      this.renderHotkeyTitles();
-      if (this.doc.querySelector("#answer > .placeholder")) this.renderAnswerPlaceholder();
+      this.settingsApplied(new Set());
+      this.unsaved.clear();
       this.closeSettings();
       this.hideBanner();
       // A taken hotkey matters more than the restart hint, and must stay until read.
       if (warning) this.showBanner(warning, "error");
-      else if (this.listening) this.showBanner("語音辨識設定會在下次開始聆聽時生效。", "info");
+      else if (this.listening && this.session && SESSION_KEYS.some((k) => next[k] !== this.session![k])) {
+        this.showBanner("聲音與語音辨識的變更，重新聽之後才會生效。", "info", true, [
+          { label: "現在重新聽", run: () => this.restartListening() },
+        ]);
+      }
       return true;
     } catch (e) {
       errBox.textContent = String(e);

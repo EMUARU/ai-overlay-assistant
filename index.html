@@ -242,19 +242,19 @@
               <select name="promptPreset" id="settings-preset"></select>
             </label>
             <p id="preset-description" class="muted"></p>
-            <label>回答長度（這個模式，立即生效；會議中可用快捷鍵把上一個回答改短或展開）
+            <label><span>回答長度（這個模式，立即生效；會議中按 <span data-hotkey="shorter"></span> 改短、<span data-hotkey="longer"></span> 展開上一個回答）</span>
               <select name="answerLength">
                 <option value="short">短：提詞卡，看一眼就能講（技術面試不適用）</option>
                 <option value="standard">標準</option>
                 <option value="long">長：展開步驟與例子</option>
               </select>
             </label>
-            <label class="check"><input type="checkbox" name="bilingual" />這個模式用雙語回答：對方用英文問時，第一行是能直接說的英文，下一行是中文意思（技術面試不適用，立即生效）</label>
+            <label class="check"><input type="checkbox" name="bilingual" />這個模式用雙語回答：對方用英文問時，第一行是能直接說的英文，下一行是它的意思（用下面的回答語言；技術面試不適用，立即生效）</label>
             <label class="check"><input type="checkbox" name="attachScreen" />這個模式附上畫面：回答、自動回答、輸入框的問題都會附上截圖（立即生效）</label>
             <label>要看哪個螢幕
               <select name="captureMonitor" id="capture-monitor"></select>
             </label>
-            <label>自訂指示（會加在模式之後；選「自訂…」時只用這段）
+            <label>自訂指示（會加在模式之後；選「自訂…」時用通用格式加上這段）
               <textarea name="customPrompt" rows="4" placeholder="例如：回答要附一個我做過的專案當例子；數字用阿拉伯數字；先講結論。"></textarea>
             </label>
             <label>背景資料（履歷、職缺說明、會議議程）
@@ -314,7 +314,7 @@
                 <option value="high">高（較慢、較周全）</option>
               </select>
             </label>
-            <label>回答語言 <input name="answerLanguage" /></label>
+            <label>回答語言 <input name="answerLanguage" placeholder="例如：繁體中文、English、日本語" /></label>
             <label>逐字稿上下文長度（字） <input type="number" name="transcriptContextChars" min="500" max="50000" step="500" /></label>
           </details>
 
@@ -334,29 +334,6 @@
 
           <details open>
             <summary>聲音與語音辨識</summary>
-            <label>對方的聲音來源（播放裝置；會錄下這個裝置播出的聲音）
-              <select name="outputDevice" id="output-device"></select>
-            </label>
-            <label class="check"><input type="checkbox" name="captureMic" />同時聆聽我的麥克風（逐字稿標示「我」）</label>
-            <label>麥克風
-              <select name="inputDevice" id="input-device"></select>
-            </label>
-            <label>麥克風音量（增益，0.5–8 倍）<output id="mic-gain-value"></output>
-              <input type="range" name="micGain" min="0.5" max="8" step="0.1" />
-            </label>
-            <label title="只影響本機 Whisper：決定多小聲還算在說話。">麥克風語音偵測靈敏度（1 只聽大聲 – 10 連小聲都聽）<output id="mic-sens-value"></output>
-              <input type="range" name="micSensitivity" min="1" max="10" step="1" />
-            </label>
-            <label>系統聲音音量（增益，0.5–4 倍）<output id="system-gain-value"></output>
-              <input type="range" name="systemGain" min="0.5" max="4" step="0.1" />
-            </label>
-            <label title="只影響本機 Whisper。">系統聲音語音偵測靈敏度（1–10）<output id="system-sens-value"></output>
-              <input type="range" name="systemSensitivity" min="1" max="10" step="1" />
-            </label>
-            <div class="row">
-              <button type="button" id="btn-refresh-devices" class="small">重新整理裝置</button>
-              <span class="muted">開始聆聽後，這一頁最上方的音量條會跳動，表示有收到聲音。</span>
-            </div>
             <label>引擎
               <select name="sttEngine">
                 <option value="deepgram">Deepgram 雲端串流（延遲最低）</option>
@@ -373,23 +350,47 @@
                 <option value="ko">한국어</option>
               </select>
             </label>
-            <label>Deepgram 模型
+            <label data-engine="deepgram">Deepgram 模型
               <select name="deepgramModel" id="deepgram-model"></select>
             </label>
             <label id="deepgram-custom-row" hidden>自訂模型名稱 <input name="deepgramModelCustom" placeholder="例如 nova-3-general" /></label>
             <p id="deepgram-warning" class="error-text" role="alert" hidden></p>
-            <label>Whisper 模型
+            <label data-engine="whisper">Whisper 模型
               <select name="whisperModel" id="whisper-model"></select>
             </label>
-            <label class="check" title="用顯示卡（Vulkan：NVIDIA、AMD、Intel 都支援）跑 Whisper，通常快好幾倍。沒有顯示卡時自動改用 CPU。遇到當機或辨識異常時可以關掉。"><input type="checkbox" name="whisperGpu" />用 GPU 加速 Whisper（沒有顯示卡時自動改用 CPU）</label>
-            <div class="row">
+            <label class="check" data-engine="whisper" title="用顯示卡（Vulkan：NVIDIA、AMD、Intel 都支援）跑 Whisper，通常快好幾倍。沒有顯示卡時自動改用 CPU。遇到當機或辨識異常時可以關掉。"><input type="checkbox" name="whisperGpu" />用 GPU 加速 Whisper（沒有顯示卡時自動改用 CPU）</label>
+            <div class="row" data-engine="whisper">
               <button type="button" id="btn-download" class="small">下載所選模型</button>
               <button type="button" id="btn-cancel-download" class="small" hidden>取消下載</button>
               <span id="download-status" class="muted"></span>
             </div>
+            <label>對方的聲音來源（播放裝置；會錄下這個裝置播出的聲音）
+              <select name="outputDevice" id="output-device"></select>
+            </label>
+            <label class="check"><input type="checkbox" name="captureMic" />同時聆聽我的麥克風（逐字稿標示「我」）</label>
+            <label>麥克風
+              <select name="inputDevice" id="input-device"></select>
+            </label>
+            <label>麥克風音量（增益，0.5–8 倍）<output id="mic-gain-value"></output>
+              <input type="range" name="micGain" min="0.5" max="8" step="0.1" />
+            </label>
+            <label title="決定多小聲還算在說話。">麥克風語音偵測靈敏度（1 只聽大聲 – 10 連小聲都聽；只對本機 Whisper 有效）<output id="mic-sens-value"></output>
+              <input type="range" name="micSensitivity" min="1" max="10" step="1" />
+            </label>
+            <label>系統聲音音量（增益，0.5–4 倍）<output id="system-gain-value"></output>
+              <input type="range" name="systemGain" min="0.5" max="4" step="0.1" />
+            </label>
+            <label>系統聲音語音偵測靈敏度（1–10；只對本機 Whisper 有效）<output id="system-sens-value"></output>
+              <input type="range" name="systemSensitivity" min="1" max="10" step="1" />
+            </label>
+            <div class="row">
+              <button type="button" id="btn-refresh-devices" class="small">重新整理裝置</button>
+              <span class="muted">開始聆聽後，這一頁最上方的音量條會跳動，表示有收到聲音。</span>
+            </div>
             <label>喚醒詞（對麥克風說出來就會回答；留空 = 關閉）
               <input name="wakeWord" maxlength="40" placeholder="例如：小幫手" />
             </label>
+            <p id="wake-warning" class="error-text" role="alert" hidden>喚醒詞要用麥克風聽，請勾選上面的「同時聆聽我的麥克風」。</p>
             <p class="muted">要開啟「同時聆聽我的麥克風」。單獨說這個詞，前後稍微停一下才算；夾在句子裡不算。用語音辨識的語言挑一個平常不會說到的詞，存好後先試一次辨識得準不準。這個詞不會出現在逐字稿，也不會送給 AI。</p>
             <label class="check"><input type="checkbox" name="translate" />把對方說的話翻譯出來，顯示在逐字稿原文下方</label>
             <label>翻譯成
@@ -407,8 +408,8 @@
           <details open>
             <summary>隱身與外觀</summary>
             <label class="check"><input type="checkbox" name="stealth" />隱身模式：截圖、螢幕分享、錄影都看不到這個視窗（立即生效）</label>
-            <p class="muted">和標題列 👁 按鈕、快捷鍵、系統匣選單是同一個開關。要自己截圖或錄影示範時暫時關掉，用完再打開。</p>
-            <label class="check"><input type="checkbox" name="hideTrayInStealth" />隱身時隱藏系統匣圖示（分享整個螢幕時，工作列看得到圖示；用「顯示 / 隱藏視窗」快捷鍵叫回視窗）</label>
+            <p class="muted">和標題列 👁 按鈕、快捷鍵 <span data-hotkey="toggleStealth"></span>、系統匣選單是同一個開關。要自己截圖或錄影示範時暫時關掉，用完再打開。</p>
+            <label class="check"><input type="checkbox" name="hideTrayInStealth" /><span>隱身時隱藏系統匣圖示（分享整個螢幕時，工作列看得到圖示；按 <span data-hotkey="toggleOverlay"></span> 叫回視窗）</span></label>
             <label>主題（立即生效）
               <select name="theme">
                 <option value="dark">深色</option>

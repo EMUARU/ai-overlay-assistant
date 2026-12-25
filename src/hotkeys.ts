@@ -1,10 +1,10 @@
 // Hotkey names, defaults and checks for the settings page (UX §9.2a).
-// Mirrors overlay-core settings.rs (`Hotkeys::default`, scopes) and
-// src-tauri/src/hotkeys.rs (`label`).
+// Mirrors overlay-core settings.rs: `Hotkeys::default`, scopes and
+// `HotkeyAction::label`.
 
 import type { HotkeyAction, Hotkeys, Settings } from "./types";
 
-/** Display order and names (keep in step with `label()` in src-tauri/src/hotkeys.rs). */
+/** Display order and names (keep in step with `HotkeyAction::label` in settings.rs). */
 export const HOTKEY_LABELS: Record<HotkeyAction, string> = {
   assist: "回答",
   summary: "摘要",
@@ -171,12 +171,48 @@ const VK_NAMES: Record<number, string> = {
   222: "Quote",
 };
 
-/** "Ctrl+Shift+Alt+Comma" → "Ctrl+Shift+Alt+," for tooltips. */
+/** Modifiers in the order the app writes them. */
+const MODIFIERS: [string, string][] = [
+  ["ctrl", "Ctrl"],
+  ["shift", "Shift"],
+  ["alt", "Alt"],
+  ["super", "Win"],
+];
+
+/** What is printed on the key, for names that are not it. */
+const KEY_TEXT: Record<string, string> = {
+  comma: ",",
+  period: ".",
+  minus: "-",
+  equal: "=",
+  semicolon: ";",
+  slash: "/",
+  backslash: "\\",
+  backquote: "`",
+  quote: "'",
+  bracketleft: "[",
+  bracketright: "]",
+  up: "↑",
+  down: "↓",
+  left: "←",
+  right: "→",
+  space: "空白鍵",
+  numpadadd: "數字鍵盤 +",
+  numpadsubtract: "數字鍵盤 -",
+  numpadmultiply: "數字鍵盤 *",
+  numpaddivide: "數字鍵盤 /",
+  numpaddecimal: "數字鍵盤 .",
+};
+
+/** "Ctrl+Alt+Shift+Comma" → "Ctrl+Shift+Alt+,": one spelling for every text that names a key. */
 export function displayHotkey(combo: string): string {
-  return combo
-    .replace(/Comma$/, ",")
-    .replace(/Period$/, ".")
-    .replace(/Minus$/, "-")
-    .replace(/Equal$/, "=")
-    .replace(/Arrow(Up|Down|Left|Right)$/, (_, d: string) => ({ Up: "↑", Down: "↓", Left: "←", Right: "→" })[d] ?? d);
+  const norm = normalizeHotkey(combo).split("+");
+  const key = norm.pop() ?? "";
+  const typed = combo.split("+").pop()?.trim() ?? "";
+  const text =
+    KEY_TEXT[key] ??
+    /^(?:key|digit)(\w)$/.exec(key)?.[1].toUpperCase() ??
+    /^numpad(\d)$/.exec(key)?.[1].replace(/^/, "數字鍵盤 ") ??
+    (typed.length === 1 ? typed.toUpperCase() : typed);
+  return [...MODIFIERS.filter(([m]) => norm.includes(m)).map(([, name]) => name), text].join("+");
 }

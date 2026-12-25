@@ -18,40 +18,17 @@ pub fn parse_all(hotkeys: &Hotkeys) -> Result<Vec<(HotkeyAction, Shortcut)>, Vec
     let mut ids: HashMap<u32, HotkeyAction> = HashMap::new();
     for (action, s) in &ok {
         if let Some(prev) = ids.insert(s.id(), *action) {
-            errors.push(format!("快捷鍵重複：{prev:?} 與 {action:?}"));
+            errors.push(format!(
+                "快捷鍵重複：「{}」與「{}」",
+                prev.label(),
+                action.label()
+            ));
         }
     }
     if errors.is_empty() {
         Ok(ok)
     } else {
         Err(errors)
-    }
-}
-
-/// The action's name as the settings page shows it (keep in step with
-/// `HOTKEY_LABELS` in src/hotkeys.ts).
-pub fn label(action: HotkeyAction) -> &'static str {
-    match action {
-        HotkeyAction::Assist => "回答",
-        HotkeyAction::Summary => "摘要",
-        HotkeyAction::Followup => "反問",
-        HotkeyAction::ScrollUp => "回答往上捲",
-        HotkeyAction::ScrollDown => "回答往下捲",
-        HotkeyAction::PrevAnswer => "上一則回答",
-        HotkeyAction::NextAnswer => "下一則回答",
-        HotkeyAction::ToggleTranscript => "逐字稿展開 / 收回",
-        HotkeyAction::ToggleCompact => "精簡 / 完整",
-        HotkeyAction::ToggleClickThrough => "滑鼠穿透",
-        HotkeyAction::ClearSession => "清除",
-        HotkeyAction::MoveUp => "視窗往上移",
-        HotkeyAction::MoveDown => "視窗往下移",
-        HotkeyAction::MoveLeft => "視窗往左移",
-        HotkeyAction::MoveRight => "視窗往右移",
-        HotkeyAction::ToggleListening => "開始 / 停止聆聽",
-        HotkeyAction::ToggleOverlay => "顯示 / 隱藏視窗",
-        HotkeyAction::ToggleStealth => "隱身開 / 關",
-        HotkeyAction::Shorter => "上一個回答改短",
-        HotkeyAction::Longer => "上一個回答展開",
     }
 }
 
@@ -112,7 +89,7 @@ pub fn register_each<E: std::fmt::Display>(
                     .find(|(a, _)| a == action)
                     .map(|(_, c)| c.to_string())
                     .unwrap_or_default();
-                failed.push(format!("{combo}（{}）", label(*action)));
+                failed.push(format!("{combo}（{}）", action.label()));
             }
         }
     }

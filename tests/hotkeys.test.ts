@@ -16,8 +16,8 @@ describe("hotkeys mirror the backend", () => {
     expect(Object.keys(DEFAULT_HOTKEYS)).toHaveLength(20);
   });
 
-  it("labels equal label() in src-tauri/src/hotkeys.rs", () => {
-    const src = rust("src-tauri/src/hotkeys.rs");
+  it("labels equal HotkeyAction::label in settings.rs", () => {
+    const src = rust("src-tauri/crates/overlay-core/src/settings.rs");
     for (const [action, label] of Object.entries(HOTKEY_LABELS)) {
       const variant = action[0].toUpperCase() + action.slice(1);
       expect(src, action).toContain(`HotkeyAction::${variant} => "${label}"`);
@@ -69,5 +69,15 @@ describe("displayHotkey", () => {
     expect(displayHotkey("Ctrl+Shift+Alt+Comma")).toBe("Ctrl+Shift+Alt+,");
     expect(displayHotkey("Ctrl+Shift+Alt+Period")).toBe("Ctrl+Shift+Alt+.");
     expect(displayHotkey("Ctrl+Shift+Alt+ArrowUp")).toBe("Ctrl+Shift+Alt+↑");
+  });
+
+  it("writes any combo the same way, however it was typed", () => {
+    expect(displayHotkey("alt+control+shift+KeyQ")).toBe("Ctrl+Shift+Alt+Q");
+    expect(displayHotkey("Super+Digit1")).toBe("Win+1");
+    expect(displayHotkey("Ctrl+Backslash")).toBe("Ctrl+\\");
+    expect(displayHotkey("Ctrl+NumpadAdd")).toBe("Ctrl+數字鍵盤 +");
+    expect(displayHotkey("Ctrl+Numpad7")).toBe("Ctrl+數字鍵盤 7");
+    expect(displayHotkey("F9")).toBe("F9");
+    expect(displayHotkey("Ctrl+Shift+Alt+PageUp")).toBe("Ctrl+Shift+Alt+PageUp");
   });
 });

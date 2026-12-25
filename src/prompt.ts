@@ -135,24 +135,30 @@ export const LENGTH_RULE: Record<AnswerLength, string> = {
  * Bilingual answers (#77): the model decides per question, because one
  * interview can switch languages. The rest stays in the answer language.
  */
-export const BILINGUAL_RULE = [
+const bilingualText = (language: string) => [
   "雙語回答：對方這一題用英文問時，開頭改成固定兩行（這兩行優先於「一律用某種語言回答」），其他照原本的格式與回答語言：",
   "- 第一行：可以直接照著唸的英文（粗體），用簡單的字和短句，專有名詞照原文。回答長度是「短」時，改成 3–6 個英文關鍵詞或一句英文短句。",
-  "- 第二行：只有一行，這句英文的繁體中文意思（不要粗體，前面不加標籤）。",
-  "這兩行取代原本格式的第一行（粗體那句或提詞卡的關鍵詞），下面直接接原本格式的其餘部分，不要再用中文把同一句寫一次。",
+  `- 第二行：只有一行，這句英文的${language}意思（不要粗體，前面不加標籤）。`,
+  "這兩行取代原本格式的第一行（粗體那句或提詞卡的關鍵詞），下面直接接原本格式的其餘部分，不要再把同一句寫一次。",
   "對方用中文問時（夾雜英文術語也算中文），不要用這個格式。",
 ].join("\n");
+export const BILINGUAL_RULE = bilingualText("繁體中文");
+
+/** Answers are in English already: a second line would repeat the first. */
+const ENGLISH = /^\s*(en|en-\w+|english\b.*|英[文語].*)\s*$/i;
 
 /**
  * Like `lengthRule`: only for answers, and sent with the turn. Not in the
  * technical-interview mode, whose layout is decided by its first line.
  */
 export function bilingualRule(
-  s: Pick<Settings, "promptPreset"> & Partial<Pick<Settings, "modeOverrides">>,
+  s: Pick<Settings, "promptPreset"> & Partial<Pick<Settings, "modeOverrides" | "answerLanguage">>,
   mode: Mode,
 ): string {
+  const language = s.answerLanguage?.trim() || "繁體中文";
+  if (ENGLISH.test(language)) return "";
   if ((mode !== "assist" && mode !== "ask") || s.promptPreset === "coding") return "";
-  return modeState({ promptPreset: s.promptPreset, modeOverrides: s.modeOverrides ?? {} }).bilingual ? BILINGUAL_RULE : "";
+  return modeState({ promptPreset: s.promptPreset, modeOverrides: s.modeOverrides ?? {} }).bilingual ? bilingualText(language) : "";
 }
 
 /** Typed in the question box: rewrite the last answer instead of asking (#65). */
@@ -194,7 +200,7 @@ function rewriteTask(r: RewriteTarget): string {
   return [
     how,
     "只根據 <answer> 和原本的題目重寫，不要改答逐字稿裡更新的問題；不要說「好的」或解釋你改了什麼。",
-    "如果 <answer> 開頭是一行英文、下一行是它的中文意思，兩行都保留這個格式。",
+    "如果 <answer> 開頭是一行英文、下一行是它的意思，兩行都保留這個格式。",
     `原本的題目：${r.label}`,
     "<answer>",
     r.answer.trim(),
