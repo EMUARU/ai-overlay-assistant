@@ -434,6 +434,12 @@ button.notice.clickable:hover { text-decoration: underline; background: transpar
 .hotkey-row .hotkey-scope { font-size: 11px; color: var(--muted); }
 .hotkey-row .hotkey-check { grid-column: 2 / -1; font-size: 11px; }
 .hotkey-row .hotkey-check:empty { display: none; }
+/* Narrow window: the keys get a line of their own, or only "Ctrl+Shift+" would show. */
+@media (max-width: 420px) {
+  .hotkey-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .hotkey-row input:not([type=checkbox]) { grid-row: 2; grid-column: 1 / -1; }
+  .hotkey-row .hotkey-check { grid-column: 1 / -1; }
+}
 .hotkey-row.dup input:not([type=checkbox]) { border-color: var(--danger); }
 .hotkey-row.dup .hotkey-check { color: var(--danger); }
 .hotkey-row.conflict input:not([type=checkbox]) { border-color: var(--warn); }
@@ -444,7 +450,7 @@ button.notice.clickable:hover { text-decoration: underline; background: transpar
 .wizard-head #wizard-count { color: var(--muted); font-weight: 400; margin-left: 4px; }
 .wizard-dots { flex: 1; color: var(--accent); letter-spacing: 2px; font-size: 10px; }
 .wizard .indent { margin-left: 22px; }
-.wizard .inactive { opacity: 0.45; }
+:is(.wizard, #settings-form) .inactive { opacity: 0.45; }
 .wizard-step { display: flex; flex-direction: column; gap: 6px; }
 .wizard .wizard-foot { margin-top: auto; padding-top: 6px; }
 .wizard-foot .spacer { flex: 1; }

@@ -157,7 +157,7 @@ describe("App", () => {
     emit("transcript", { speaker: "them", text: "hello", isFinal: true, start: 0, duration: 1 });
     $("#btn-clear").click();
     expect(document.querySelectorAll("#transcript .line")).toHaveLength(0);
-    expect($("#answer").textContent).toContain("按「回答」或 Ctrl+Shift+Alt+Enter");
+    expect($("#answer").textContent).toContain("按「回答」（聆聽中也可以按 Ctrl+Shift+Alt+Enter）");
   });
 
   it("settings round trip: fill, edit, save", async () => {
@@ -756,14 +756,14 @@ describe("acceleratorFromEvent", () => {
   it("records the key the backend will register, whatever the layout", () => {
     const mods = { ctrlKey: true, shiftKey: true, altKey: true };
     const rec = (code: string, keyCode: number) => acceleratorFromEvent(ev({ key: "x", code, keyCode, ...mods }));
-    expect(rec("KeyQ", 65)).toBe("Ctrl+Alt+Shift+A"); // AZERTY: labelled A
-    expect(rec("KeyY", 90)).toBe("Ctrl+Alt+Shift+Z"); // QWERTZ: labelled Z
-    expect(rec("Equal", 222)).toBe("Ctrl+Alt+Shift+Quote"); // JIS "^" is VK_OEM_7
-    expect(rec("Semicolon", 187)).toBe("Ctrl+Alt+Shift+Equal"); // JIS ";" is VK_OEM_PLUS
-    expect(rec("NumpadSubtract", 109)).toBe("Ctrl+Alt+Shift+NumpadSubtract");
-    expect(rec("NumpadEnter", 13)).toBe("Ctrl+Alt+Shift+Enter"); // same virtual key
-    expect(rec("Numpad9", 33)).toBe("Ctrl+Alt+Shift+PageUp"); // NumLock off
-    expect(rec("KeyS", 229)).toBe("Ctrl+Alt+Shift+S"); // IME active
+    expect(rec("KeyQ", 65)).toBe("Ctrl+Shift+Alt+A"); // AZERTY: labelled A
+    expect(rec("KeyY", 90)).toBe("Ctrl+Shift+Alt+Z"); // QWERTZ: labelled Z
+    expect(rec("Equal", 222)).toBe("Ctrl+Shift+Alt+Quote"); // JIS "^" is VK_OEM_7
+    expect(rec("Semicolon", 187)).toBe("Ctrl+Shift+Alt+Equal"); // JIS ";" is VK_OEM_PLUS
+    expect(rec("NumpadSubtract", 109)).toBe("Ctrl+Shift+Alt+NumpadSubtract");
+    expect(rec("NumpadEnter", 13)).toBe("Ctrl+Shift+Alt+Enter"); // same virtual key
+    expect(rec("Numpad9", 33)).toBe("Ctrl+Shift+Alt+PageUp"); // NumLock off
+    expect(rec("KeyS", 229)).toBe("Ctrl+Shift+Alt+S"); // IME active
   });
   it("ignores plain typing and lone modifiers", () => {
     expect(acceleratorFromEvent(ev({ key: "a", code: "KeyA" }))).toBeNull();
@@ -837,6 +837,8 @@ describe("unified controls (#33, UX §8)", () => {
     expect($("#tune-popover .tune-whisper-only").hidden).toBe(false);
     (backend.getSettings as ReturnType<typeof vi.fn>).mockResolvedValue({ ...defaults, sttEngine: "whisper" });
     emit("settings-changed", { ...defaults, sttEngine: "whisper" });
+    emit("listening", false); // the running session keeps its engine
+    emit("listening", true);
     ($('.tune[data-speaker="them"]') as HTMLElement).click(); // close
     ($('.tune[data-speaker="them"]') as HTMLElement).click(); // reopen
     expect($("#tune-popover .tune-whisper-only").hidden).toBe(true);
@@ -1751,7 +1753,7 @@ describe("recording a hotkey in Settings (#65 real-machine feedback)", () => {
     input.focus();
     expect(backend.setHotkeysSuspended).toHaveBeenLastCalledWith(true);
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "S", code: "KeyS", ctrlKey: true, shiftKey: true, altKey: true }));
-    expect(input.value).toBe("Ctrl+Alt+Shift+S");
+    expect(input.value).toBe("Ctrl+Shift+Alt+S");
     input.blur();
     expect(backend.setHotkeysSuspended).toHaveBeenLastCalledWith(false);
     input.focus();

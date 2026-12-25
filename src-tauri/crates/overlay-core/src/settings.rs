@@ -138,6 +138,33 @@ pub enum HotkeyAction {
 }
 
 impl HotkeyAction {
+    /// The action's name as the settings page shows it (keep in step with
+    /// `HOTKEY_LABELS` in src/hotkeys.ts).
+    pub fn label(self) -> &'static str {
+        match self {
+            HotkeyAction::Assist => "回答",
+            HotkeyAction::Summary => "摘要",
+            HotkeyAction::Followup => "反問",
+            HotkeyAction::ScrollUp => "回答往上捲",
+            HotkeyAction::ScrollDown => "回答往下捲",
+            HotkeyAction::PrevAnswer => "上一則回答",
+            HotkeyAction::NextAnswer => "下一則回答",
+            HotkeyAction::ToggleTranscript => "逐字稿展開 / 收回",
+            HotkeyAction::ToggleCompact => "精簡 / 完整",
+            HotkeyAction::ToggleClickThrough => "滑鼠穿透",
+            HotkeyAction::ClearSession => "清除",
+            HotkeyAction::MoveUp => "視窗往上移",
+            HotkeyAction::MoveDown => "視窗往下移",
+            HotkeyAction::MoveLeft => "視窗往左移",
+            HotkeyAction::MoveRight => "視窗往右移",
+            HotkeyAction::ToggleListening => "開始 / 停止聆聽",
+            HotkeyAction::ToggleOverlay => "顯示 / 隱藏視窗",
+            HotkeyAction::ToggleStealth => "隱身開 / 關",
+            HotkeyAction::Shorter => "上一個回答改短",
+            HotkeyAction::Longer => "上一個回答展開",
+        }
+    }
+
     /// Default scope (UX §9.2a): meeting actions only while listening, so the
     /// keys go back to other programs otherwise; three stay registered.
     pub fn listening_only_by_default(self) -> bool {
@@ -626,12 +653,16 @@ impl Settings {
         let mut seen: Vec<(String, HotkeyAction)> = Vec::new();
         for (action, combo) in self.hotkeys.entries() {
             if combo.trim().is_empty() {
-                errors.push(format!("快捷鍵 {action:?} 不可為空"));
+                errors.push(format!("「{}」的快捷鍵不可為空", action.label()));
                 continue;
             }
             let norm = normalize_hotkey(combo);
             if let Some((_, other)) = seen.iter().find(|(n, _)| *n == norm) {
-                errors.push(format!("快捷鍵 {combo} 同時用在 {other:?} 與 {action:?}"));
+                errors.push(format!(
+                    "快捷鍵 {combo} 同時用在「{}」與「{}」",
+                    other.label(),
+                    action.label()
+                ));
             } else {
                 seen.push((norm, action));
             }
@@ -786,7 +817,7 @@ mod tests {
         let mut s = Settings::default();
         s.hotkeys.assist = "control+shift+alt+h".into();
         let errs = s.validate().unwrap_err();
-        assert!(errs.iter().any(|e| e.contains("同時用在")), "{errs:?}");
+        assert!(errs.iter().any(|e| e.contains("同時用在「")), "{errs:?}");
     }
 
     #[test]

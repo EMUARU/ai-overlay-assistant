@@ -251,8 +251,15 @@ describe("bilingual answers (#77)", () => {
     expect(lines[1]).toMatch(/第一行.*直接照著唸的英文/);
     expect(lines[2]).toMatch(/第二行.*只有一行.*中文意思/);
     // They replace the format's own first line, or it would be said three times.
-    expect(lines[3]).toMatch(/取代原本格式的第一行.*不要再用中文把同一句寫一次/);
+    expect(lines[3]).toMatch(/取代原本格式的第一行.*不要再把同一句寫一次/);
     expect(lines[4]).toMatch(/中文問時.*不要用這個格式/);
+  });
+
+  it("the second line is in the answer language; an English answer needs none", () => {
+    const on = { promptPreset: "interview" as const };
+    expect(bilingualRule({ ...on, answerLanguage: "日本語" }, "assist")).toContain("這句英文的日本語意思");
+    expect(bilingualRule({ ...on, answerLanguage: "日本語" }, "assist")).not.toContain("繁體中文");
+    for (const answerLanguage of ["English", "en-US", "英文", "英語（美式）"]) expect(bilingualRule({ ...on, answerLanguage }, "assist")).toBe("");
   });
 
   it("is on in 面試, off elsewhere, and each mode remembers its own choice", () => {
